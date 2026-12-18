@@ -1,0 +1,777 @@
+import {
+  ArrowDown,
+  ArrowUp,
+  BookOpen,
+  ChevronLeft,
+  ChevronRight,
+  Copy,
+  FilePlus2,
+  GripVertical,
+  LayoutGrid,
+  Palette,
+  Plus,
+  Presentation,
+  Save,
+  Scissors,
+  Trash2,
+} from 'lucide-react';
+import { useMemo, useState } from 'react';
+import type {
+  BrandProfile,
+  InstallManifest,
+  InstallSlide,
+  PlayDocument,
+  PlaybookConfig,
+} from '../../types/playbook';
+import {
+  createCoverSlide,
+  createPlayCardSlide,
+  createPlayGridSlide,
+  createSectionDividerSlide,
+  getSlideTypeLabel,
+  reorderSlides,
+  resolveBrandForInstall,
+} from '../../utils/installDeck';
+import { ScaledSlidePreview } from './ScaledSlidePreview';
+import { SlideInspector } from './SlideInspector';
+
+interface InstallsViewProps {
+  installs: InstallManifest[];
+  selectedInstallId: string | null;
+  onSelectInstallId: (installId: string | null) => void;
+  plays: PlayDocument[];
+  thumbnails: Record<string, string>;
+  config: PlaybookConfig | null;
+  brandLogos: Record<string, string>;
+  onSaveInstall: (
+    manifest: InstallManifest,
+    options?: { silent?: boolean },
+  ) => Promise<InstallManifest>;
+  onCreateInstall: (opts: {
+    title: string;
+    teamLevel: string;
+    brandId?: string;
+  }) => Promise<InstallManifest>;
+  onDeleteInstall: (installId: string) => Promise<void>;
+  onSwitchBrand: (brandId: string) => Promise<void>;
+  onOpenBrandsModal: () => void;
+  onOpenPlayInEditor: (playId: string) => void;
+}
+
+export function InstallsView({
+  installs,
+  selectedInstallId,
+  onSelectInstallId,
+  plays,
+  thumbnails,
+  config,
+  brandLogos,
+  onSaveInstall,
+  onCreateInstall,
+  onDeleteInstall,
+  onSwitchBrand,
+  onOpenBrandsModal,
+  onOpenPlayInEditor,
+}: InstallsViewProps) {
+  const activeInstallSource = useMemo(() => {
+    if (selectedInstallId) {
+      const found = installs.find((i) => i.id === selectedInstallId);
+      if (found) return found;
+    }
+    return installs[0] ?? null;
+  }, [installs, selectedInstallId]);
+
+  const sourceSyncKey = activeInstallSource
+    ? `${activeInstallSource.id}:${activeInstallSource.updatedAt}`
+    : 'none';
+  const [lastSyncKey, setLastSyncKey] = useState<string>(sourceSyncKey);
+  const [draft, setDraft] = useState<InstallManifest | null>(() =>
+    activeInstallSource ? structuredClone(activeInstallSource) : null,
+  );
+  const [selectedSlideId, setSelectedSlideId] = useState<string | null>(
+    () => activeInstallSource?.slides[0]?.id ?? null,
+  );
+  const [dirty, setDirty] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [dragIndex, setDragIndex] = useState<number | null>(null);
+  const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
+  const [newModalOpen, setNewModalOpen] = useState(false);
+  const [newTitle, setNewTitle] = useState('');
+  const [newTeamLevel, setNewTeamLevel] = useState('Varsity');
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+
+  // Sync draft when the selected manifest changes externally (e.g., Library Add/Open or brand switch)
+  if (sourceSyncKey !== lastSyncKey) {
+    setLastSyncKey(sourceSyncKey);
+    if (!activeInstallSource) {
+      setDraft(null);
+      setSelectedSlideId(null);
+    } else {
+      setDraft(structuredClone(activeInstallSource));
+      setSelectedSlideId((prevId) =>
+        prevId && activeInstallSource.slides.some((s) => s.id === prevId)
+          ? prevId
+          : (activeInstallSource.slides[0]?.id ?? null),
+      );
+    }
+    setDirty(false);
+  }
+
+  const playsById = useMemo(() => {
+    const map: Record<string, PlayDocument> = {};
+    for (const play of plays) {
+      map[play.id] = play;
+    }
+    return map;
+  }, [plays]);
+
+  const brands: BrandProfile[] = config?.brands ?? [];
+  const activeBrand = resolveBrandForInstall(config, draft?.brandId);
+  const activeBrandLogoUrl = brandLogos[activeBrand.id];
+
+  const selectedSlideIndex = useMemo(() => {
+    if (!draft || draft.slides.length === 0) return -1;
+    const idx = draft.slides.findIndex((s) => s.id === selectedSlideId);
+    return idx >= 0 ? idx : 0;
+  }, [draft, selectedSlideId]);
+
+  const selectedSlide =
+    draft && selectedSlideIndex >= 0 ? draft.slides[selectedSlideIndex] : null;
+
+  const commitDraft = async (next: InstallManifest, autoSave = false) => {
+    setDraft(next);
+    if (autoSave) {
+      const saved = await onSaveInstall(next, { silent: true });
+      setDraft(structuredClone(saved));
+      setDirty(false);
+    } else {
+      setDirty(true);
+    }
+  };
+
+  const handleSaveManual = async () => {
+    if (!draft) return;
+    setSaving(true);
+    try {
+      const saved = await onSaveInstall(draft);
+      setDraft(structuredClone(saved));
+      setDirty(false);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleCreateNewDeck = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const created = await onCreateInstall({
+      title: newTitle.trim() || 'Week 1 Install',
+      teamLevel: newTeamLevel.trim() || 'Varsity',
+      brandId: config?.activeBrandId,
+    });
+    setNewModalOpen(false);
+    setNewTitle('');
+    onSelectInstallId(created.id);
+    setSelectedSlideId(created.slides[0]?.id ?? null);
+  };
+
+  const handleAddSlide = (slide: InstallSlide) => {
+    if (!draft) return;
+    const insertAt =
+      selectedSlideIndex >= 0 ? selectedSlideIndex + 1 : draft.slides.length;
+    const nextSlides = [...draft.slides];
+    nextSlides.splice(insertAt, 0, slide);
+    setSelectedSlideId(slide.id);
+    void commitDraft({ ...draft, slides: nextSlides }, true);
+  };
+
+  const handleUpdateSlide = (updated: InstallSlide) => {
+    if (!draft) return;
+    const nextSlides = draft.slides.map((s) => (s.id === updated.id ? updated : s));
+    setDraft({ ...draft, slides: nextSlides });
+    setDirty(true);
+  };
+
+  const handleReorder = (fromIndex: number, toIndex: number) => {
+    if (!draft || fromIndex === toIndex) return;
+    const nextSlides = reorderSlides(draft.slides, fromIndex, toIndex);
+    void commitDraft({ ...draft, slides: nextSlides }, true);
+  };
+
+  const handleDuplicateSlide = (index: number) => {
+    if (!draft) return;
+    const source = draft.slides[index];
+    if (!source) return;
+    const clone: InstallSlide = {
+      ...structuredClone(source),
+      id: crypto.randomUUID(),
+    };
+    const nextSlides = [...draft.slides];
+    nextSlides.splice(index + 1, 0, clone);
+    setSelectedSlideId(clone.id);
+    void commitDraft({ ...draft, slides: nextSlides }, true);
+  };
+
+  const handleDeleteSlide = (index: number) => {
+    if (!draft) return;
+    const removed = draft.slides[index];
+    const nextSlides = draft.slides.filter((_, idx) => idx !== index);
+    if (removed?.id === selectedSlideId) {
+      const nextActive = nextSlides[Math.min(index, nextSlides.length - 1)] ?? null;
+      setSelectedSlideId(nextActive?.id ?? null);
+    }
+    void commitDraft({ ...draft, slides: nextSlides }, true);
+  };
+
+  const handleChangeDeckBrand = async (nextBrandId: string) => {
+    await onSwitchBrand(nextBrandId);
+    if (!draft) return;
+    await commitDraft({ ...draft, brandId: nextBrandId }, true);
+  };
+
+  const handleConfirmDeleteInstall = async () => {
+    if (!draft) return;
+    const deletedId = draft.id;
+    setConfirmDeleteOpen(false);
+    await onDeleteInstall(deletedId);
+    const remaining = installs.filter((i) => i.id !== deletedId);
+    onSelectInstallId(remaining[0]?.id ?? null);
+  };
+
+  return (
+    <div className="flex flex-1 flex-col overflow-hidden bg-[#0B172A]">
+      {/* Top Install Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#253D63] bg-[#0F223D]/90 px-4 py-2.5">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex items-center gap-1.5">
+            <Presentation className="h-4 w-4 text-red-400" />
+            <select
+              id="select-active-install"
+              aria-label="Select install deck"
+              value={draft?.id ?? ''}
+              onChange={(e) => {
+                onSelectInstallId(e.target.value || null);
+              }}
+              className="max-w-[220px] rounded-lg border border-[#253D63] bg-[#0B172A] px-2.5 py-1.5 text-xs font-semibold text-white outline-none focus:border-[#B91C1C]"
+            >
+              {installs.length === 0 && <option value="">No installs yet</option>}
+              {installs.map((inst) => (
+                <option key={inst.id} value={inst.id}>
+                  {inst.title} ({inst.slides.length})
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <button
+            id="btn-new-install"
+            type="button"
+            onClick={() => setNewModalOpen(true)}
+            className="inline-flex items-center gap-1 rounded-lg bg-[#B91C1C] px-3 py-1.5 text-xs font-semibold text-white shadow transition hover:bg-[#991B1B]"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            <span>New Install</span>
+          </button>
+
+          {draft && (
+            <>
+              <input
+                id="input-install-title"
+                type="text"
+                aria-label="Install title"
+                value={draft.title}
+                onChange={(e) => {
+                  setDraft({ ...draft, title: e.target.value });
+                  setDirty(true);
+                }}
+                placeholder="Install Title"
+                className="w-48 rounded-lg border border-[#253D63] bg-[#0B172A] px-2.5 py-1.5 text-xs font-semibold text-white outline-none focus:border-[#B91C1C]"
+              />
+              <input
+                id="input-install-team-level"
+                type="text"
+                aria-label="Team level"
+                value={draft.teamLevel}
+                onChange={(e) => {
+                  setDraft({ ...draft, teamLevel: e.target.value });
+                  setDirty(true);
+                }}
+                placeholder="Level (Varsity)"
+                className="w-28 rounded-lg border border-[#253D63] bg-[#0B172A] px-2.5 py-1.5 text-xs text-slate-200 outline-none focus:border-[#B91C1C]"
+              />
+              <input
+                id="input-install-season-date"
+                type="date"
+                aria-label="Season or install date"
+                value={draft.seasonDate}
+                onChange={(e) => {
+                  setDraft({ ...draft, seasonDate: e.target.value });
+                  setDirty(true);
+                }}
+                className="rounded-lg border border-[#253D63] bg-[#0B172A] px-2.5 py-1.5 font-mono text-xs text-slate-200 outline-none focus:border-[#B91C1C]"
+              />
+            </>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {/* Brand Switcher */}
+          <div className="flex items-center gap-1.5 rounded-lg border border-[#253D63] bg-[#0B172A] px-2 py-1">
+            <span
+              className="h-3 w-3 rounded-xs border border-white/25"
+              style={{ backgroundColor: activeBrand.primaryColor }}
+            />
+            <span
+              className="h-3 w-3 rounded-xs border border-white/25"
+              style={{ backgroundColor: activeBrand.accentColor }}
+            />
+            <select
+              id="select-install-brand"
+              aria-label="Select brand profile"
+              value={activeBrand.id}
+              onChange={(e) => void handleChangeDeckBrand(e.target.value)}
+              className="bg-transparent text-xs font-semibold text-white outline-none"
+            >
+              {brands.map((brand) => (
+                <option key={brand.id} value={brand.id} className="bg-[#0F223D] text-white">
+                  {brand.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <button
+            id="btn-open-brands-modal"
+            type="button"
+            onClick={onOpenBrandsModal}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#253D63] bg-[#162C4E] px-2.5 py-1.5 text-xs font-semibold text-slate-200 transition hover:border-slate-400 hover:text-white"
+          >
+            <Palette className="h-3.5 w-3.5 text-red-400" />
+            <span>Brands</span>
+          </button>
+
+          {draft && (
+            <>
+              <button
+                id="btn-save-install"
+                type="button"
+                disabled={saving}
+                onClick={() => void handleSaveManual()}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold shadow transition ${
+                  dirty
+                    ? 'bg-[#B91C1C] text-white hover:bg-[#991B1B]'
+                    : 'border border-[#253D63] bg-[#162C4E] text-emerald-300 hover:bg-[#1E3A64]'
+                }`}
+              >
+                <Save className="h-3.5 w-3.5" />
+                <span>{saving ? 'Saving...' : dirty ? 'Save Install*' : 'Saved'}</span>
+              </button>
+
+              <button
+                id="btn-delete-install"
+                type="button"
+                aria-label="Delete install deck"
+                onClick={() => setConfirmDeleteOpen(true)}
+                className="rounded-lg border border-[#253D63] p-1.5 text-slate-400 transition hover:border-red-500/60 hover:text-red-300"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+
+      {/* Main Builder Area */}
+      {!draft ? (
+        <div className="flex flex-1 items-center justify-center p-6">
+          <div className="max-w-md rounded-2xl border border-dashed border-[#253D63] bg-[#0F223D]/70 p-10 text-center">
+            <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-xl bg-[#162C4E] text-red-400">
+              <Presentation className="h-6 w-6" />
+            </div>
+            <h2 className="font-display text-2xl font-bold text-white">
+              Build a 16:9 Install Deck
+            </h2>
+            <p className="mt-2 text-sm text-slate-300">
+              Combine Cover slides, Section Dividers, 1-Play A.C.T.S. Install Cards, and
+              2×2 / 3×2 Play Grids styled with your active team brand profile.
+            </p>
+            <button
+              id="btn-empty-new-install"
+              type="button"
+              onClick={() => setNewModalOpen(true)}
+              className="mt-6 inline-flex items-center gap-2 rounded-xl bg-[#B91C1C] px-5 py-2.5 text-sm font-semibold text-white shadow-lg transition hover:bg-[#991B1B]"
+            >
+              <Plus className="h-4 w-4" />
+              <span>Create First Install Deck</span>
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="flex flex-1 flex-col overflow-y-auto lg:flex-row lg:overflow-hidden">
+          {/* Left Rail: Slide Add + Drag-and-Drop Reorderable Slide List */}
+          <aside className="flex max-h-72 shrink-0 flex-col border-b border-[#253D63] bg-[#0F223D]/80 lg:max-h-none lg:w-64 lg:border-r lg:border-b-0 xl:w-72">
+            <div className="border-b border-[#253D63] p-3">
+              <div className="mb-2 flex items-center justify-between">
+                <span className="text-[11px] font-bold tracking-wider text-slate-400 uppercase">
+                  Add Slide Layout
+                </span>
+                <span className="font-mono text-[10px] text-slate-400">
+                  {draft.slides.length} slides
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  id="btn-add-slide-cover"
+                  type="button"
+                  onClick={() =>
+                    handleAddSlide(createCoverSlide(draft.title, draft.teamLevel))
+                  }
+                  className="flex items-center gap-1.5 rounded-lg border border-[#253D63] bg-[#0B172A] px-2.5 py-1.5 text-[11px] font-semibold text-slate-200 transition hover:border-[#B91C1C] hover:text-white"
+                >
+                  <BookOpen className="h-3.5 w-3.5 text-red-400" />
+                  <span>+ Cover</span>
+                </button>
+                <button
+                  id="btn-add-slide-divider"
+                  type="button"
+                  onClick={() => handleAddSlide(createSectionDividerSlide())}
+                  className="flex items-center gap-1.5 rounded-lg border border-[#253D63] bg-[#0B172A] px-2.5 py-1.5 text-[11px] font-semibold text-slate-200 transition hover:border-[#B91C1C] hover:text-white"
+                >
+                  <Scissors className="h-3.5 w-3.5 text-red-400" />
+                  <span>+ Divider</span>
+                </button>
+                <button
+                  id="btn-add-slide-play-card"
+                  type="button"
+                  onClick={() =>
+                    handleAddSlide(createPlayCardSlide(plays[0]?.id ?? ''))
+                  }
+                  className="flex items-center gap-1.5 rounded-lg border border-[#253D63] bg-[#0B172A] px-2.5 py-1.5 text-[11px] font-semibold text-slate-200 transition hover:border-[#B91C1C] hover:text-white"
+                >
+                  <FilePlus2 className="h-3.5 w-3.5 text-red-400" />
+                  <span>+ 1-Play</span>
+                </button>
+                <button
+                  id="btn-add-slide-play-grid"
+                  type="button"
+                  onClick={() =>
+                    handleAddSlide(
+                      createPlayGridSlide(
+                        '2x2',
+                        'Concept Overview',
+                        plays.slice(0, 4).map((p) => p.id),
+                      ),
+                    )
+                  }
+                  className="flex items-center gap-1.5 rounded-lg border border-[#253D63] bg-[#0B172A] px-2.5 py-1.5 text-[11px] font-semibold text-slate-200 transition hover:border-[#B91C1C] hover:text-white"
+                >
+                  <LayoutGrid className="h-3.5 w-3.5 text-red-400" />
+                  <span>+ Grid</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="flex-1 space-y-2.5 overflow-y-auto p-3">
+              {draft.slides.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-[#253D63] bg-[#0B172A]/60 p-4 text-center text-xs text-slate-400">
+                  No slides yet. Add a Cover, Divider, 1-Play Card, or Grid above.
+                </div>
+              ) : (
+                draft.slides.map((slide, idx) => {
+                  const isSelected = selectedSlide?.id === slide.id;
+                  const isDragOver = dragOverIndex === idx && dragIndex !== idx;
+
+                  return (
+                    <div
+                      key={slide.id}
+                      draggable
+                      onDragStart={(e) => {
+                        setDragIndex(idx);
+                        e.dataTransfer.effectAllowed = 'move';
+                        e.dataTransfer.setData('text/plain', String(idx));
+                      }}
+                      onDragOver={(e) => {
+                        e.preventDefault();
+                        e.dataTransfer.dropEffect = 'move';
+                        if (dragOverIndex !== idx) setDragOverIndex(idx);
+                      }}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        const from =
+                          dragIndex ?? Number.parseInt(e.dataTransfer.getData('text/plain'), 10);
+                        setDragIndex(null);
+                        setDragOverIndex(null);
+                        if (!Number.isNaN(from) && from !== idx) {
+                          handleReorder(from, idx);
+                        }
+                      }}
+                      onDragEnd={() => {
+                        setDragIndex(null);
+                        setDragOverIndex(null);
+                      }}
+                      className={`group rounded-xl border p-2 transition ${
+                        isSelected
+                          ? 'border-[#B91C1C] bg-[#162C4E] shadow-md'
+                          : isDragOver
+                            ? 'border-amber-400 bg-[#162C4E]/60'
+                            : 'border-[#253D63] bg-[#0B172A]/80 hover:border-slate-500'
+                      }`}
+                    >
+                      <button
+                        id={`btn-select-slide-${idx}`}
+                        type="button"
+                        onClick={() => setSelectedSlideId(slide.id)}
+                        className="block w-full text-left"
+                      >
+                        <div className="mb-1.5 flex items-center justify-between gap-1 text-[11px]">
+                          <span className="flex items-center gap-1 font-bold text-white">
+                            <GripVertical className="h-3.5 w-3.5 cursor-grab text-slate-400" />
+                            <span>#{idx + 1}</span>
+                            <span className="text-slate-300">{getSlideTypeLabel(slide)}</span>
+                          </span>
+                        </div>
+                        <div className="aspect-video w-full overflow-hidden rounded-md border border-[#253D63] bg-slate-900">
+                          <ScaledSlidePreview
+                            slide={slide}
+                            manifest={draft}
+                            brand={activeBrand}
+                            brandLogoUrl={activeBrandLogoUrl}
+                            playsById={playsById}
+                            thumbnails={thumbnails}
+                            slideNumber={idx + 1}
+                            totalSlides={draft.slides.length}
+                          />
+                        </div>
+                      </button>
+
+                      <div className="mt-1.5 flex items-center justify-end gap-1">
+                        <button
+                          id={`btn-slide-up-${idx}`}
+                          type="button"
+                          title="Move slide up"
+                          disabled={idx === 0}
+                          onClick={() => handleReorder(idx, idx - 1)}
+                          className="rounded p-1 text-slate-400 hover:bg-white/10 hover:text-white disabled:opacity-30"
+                        >
+                          <ArrowUp className="h-3 w-3" />
+                        </button>
+                        <button
+                          id={`btn-slide-down-${idx}`}
+                          type="button"
+                          title="Move slide down"
+                          disabled={idx === draft.slides.length - 1}
+                          onClick={() => handleReorder(idx, idx + 1)}
+                          className="rounded p-1 text-slate-400 hover:bg-white/10 hover:text-white disabled:opacity-30"
+                        >
+                          <ArrowDown className="h-3 w-3" />
+                        </button>
+                        <button
+                          id={`btn-slide-dup-${idx}`}
+                          type="button"
+                          title="Duplicate slide"
+                          onClick={() => handleDuplicateSlide(idx)}
+                          className="rounded p-1 text-slate-400 hover:bg-white/10 hover:text-white"
+                        >
+                          <Copy className="h-3 w-3" />
+                        </button>
+                        <button
+                          id={`btn-slide-del-${idx}`}
+                          type="button"
+                          title="Remove slide"
+                          onClick={() => handleDeleteSlide(idx)}
+                          className="rounded p-1 text-slate-400 hover:bg-red-500/20 hover:text-red-300"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </aside>
+
+          {/* Center: Live 16:9 Stage */}
+          <main className="flex min-h-[340px] min-w-0 flex-1 flex-col overflow-hidden bg-[#08111F] p-3 sm:p-5">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300">
+              <div className="flex items-center gap-2">
+                <span className="rounded bg-[#0F223D] px-2 py-0.5 font-mono text-[11px] font-semibold text-slate-200">
+                  16:9 Live Preview · 1920×1080
+                </span>
+                <span className="text-slate-400">
+                  Brand: <strong className="text-white">{activeBrand.name}</strong>
+                </span>
+              </div>
+
+              {draft.slides.length > 0 && (
+                <div className="flex items-center gap-2">
+                  <button
+                    id="btn-prev-slide"
+                    type="button"
+                    disabled={selectedSlideIndex <= 0}
+                    onClick={() => {
+                      const prev = draft.slides[selectedSlideIndex - 1];
+                      if (prev) setSelectedSlideId(prev.id);
+                    }}
+                    className="rounded-lg border border-[#253D63] bg-[#0F223D] p-1.5 text-slate-300 hover:text-white disabled:opacity-35"
+                  >
+                    <ChevronLeft className="h-4 w-4" />
+                  </button>
+                  <span className="font-mono text-xs text-slate-200">
+                    Slide {selectedSlideIndex + 1} of {draft.slides.length}
+                  </span>
+                  <button
+                    id="btn-next-slide"
+                    type="button"
+                    disabled={selectedSlideIndex >= draft.slides.length - 1}
+                    onClick={() => {
+                      const next = draft.slides[selectedSlideIndex + 1];
+                      if (next) setSelectedSlideId(next.id);
+                    }}
+                    className="rounded-lg border border-[#253D63] bg-[#0F223D] p-1.5 text-slate-300 hover:text-white disabled:opacity-35"
+                  >
+                    <ChevronRight className="h-4 w-4" />
+                  </button>
+                </div>
+              )}
+            </div>
+
+            <div className="flex flex-1 items-center justify-center overflow-hidden">
+              {selectedSlide ? (
+                <div className="h-full w-full overflow-hidden rounded-xl border border-[#253D63] bg-[#0B172A] p-3 shadow-2xl">
+                  <ScaledSlidePreview
+                    slide={selectedSlide}
+                    manifest={draft}
+                    brand={activeBrand}
+                    brandLogoUrl={activeBrandLogoUrl}
+                    playsById={playsById}
+                    thumbnails={thumbnails}
+                    slideNumber={selectedSlideIndex + 1}
+                    totalSlides={draft.slides.length}
+                  />
+                </div>
+              ) : (
+                <div className="rounded-2xl border border-dashed border-[#253D63] bg-[#0F223D]/60 px-8 py-12 text-center text-sm text-slate-400">
+                  Add a slide from the left rail to preview your 16:9 deck.
+                </div>
+              )}
+            </div>
+          </main>
+
+          {/* Right Rail: Slide Inspector */}
+          <SlideInspector
+            slide={selectedSlide}
+            plays={plays}
+            onUpdateSlide={handleUpdateSlide}
+            onOpenPlayInEditor={onOpenPlayInEditor}
+          />
+        </div>
+      )}
+
+      {/* New Install Modal */}
+      {newModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 px-4 backdrop-blur-xs">
+          <form
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="new-install-dialog-title"
+            onSubmit={handleCreateNewDeck}
+            className="w-full max-w-md space-y-4 rounded-2xl border border-[#253D63] bg-[#0F223D] p-6 shadow-2xl"
+          >
+            <h2 id="new-install-dialog-title" className="text-base font-bold text-white">
+              Create New Install Deck
+            </h2>
+            <div>
+              <label
+                htmlFor="input-create-install-title"
+                className="mb-1.5 block text-xs font-semibold text-slate-300"
+              >
+                Install Title
+              </label>
+              <input
+                id="input-create-install-title"
+                type="text"
+                required
+                value={newTitle}
+                onChange={(e) => setNewTitle(e.target.value)}
+                placeholder="e.g., Week 1 — Quick Game & RPO"
+                className="w-full rounded-lg border border-[#253D63] bg-[#0B172A] px-3 py-2 text-sm text-white placeholder-slate-500 outline-none focus:border-[#B91C1C]"
+              />
+            </div>
+            <div>
+              <label
+                htmlFor="input-create-install-level"
+                className="mb-1.5 block text-xs font-semibold text-slate-300"
+              >
+                Team Level
+              </label>
+              <input
+                id="input-create-install-level"
+                type="text"
+                value={newTeamLevel}
+                onChange={(e) => setNewTeamLevel(e.target.value)}
+                placeholder="Varsity / Bantam / Junior"
+                className="w-full rounded-lg border border-[#253D63] bg-[#0B172A] px-3 py-2 text-sm text-white outline-none focus:border-[#B91C1C]"
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                id="btn-cancel-create-install"
+                type="button"
+                onClick={() => setNewModalOpen(false)}
+                className="rounded-lg border border-[#253D63] px-4 py-2 text-xs font-semibold text-slate-300 hover:text-white"
+              >
+                Cancel
+              </button>
+              <button
+                id="btn-confirm-create-install"
+                type="submit"
+                className="rounded-lg bg-[#B91C1C] px-4 py-2 text-xs font-semibold text-white shadow hover:bg-[#991B1B]"
+              >
+                Create Deck
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Confirm Delete Install Modal */}
+      {confirmDeleteOpen && draft && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 px-4 backdrop-blur-xs">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="delete-install-title"
+            className="w-full max-w-sm rounded-2xl border border-[#253D63] bg-[#0F223D] p-6 shadow-2xl"
+          >
+            <h2 id="delete-install-title" className="text-base font-bold text-white">
+              Delete Install Deck?
+            </h2>
+            <p className="mt-2 text-sm text-slate-300">
+              Remove <strong className="text-white">{draft.title}</strong> from{' '}
+              <code className="font-mono text-xs">/installs/</code>? Your plays in{' '}
+              <code className="font-mono text-xs">/plays/</code> will not be deleted.
+            </p>
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                id="btn-cancel-delete-install"
+                type="button"
+                onClick={() => setConfirmDeleteOpen(false)}
+                className="rounded-lg border border-[#253D63] px-3.5 py-2 text-xs font-semibold text-slate-300 hover:text-white"
+              >
+                Cancel
+              </button>
+              <button
+                id="btn-confirm-delete-install"
+                type="button"
+                onClick={() => void handleConfirmDeleteInstall()}
+                className="rounded-lg bg-[#B91C1C] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#991B1B]"
+              >
+                Delete Deck
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

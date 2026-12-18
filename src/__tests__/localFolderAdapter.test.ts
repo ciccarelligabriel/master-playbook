@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { LocalFolderStorageAdapter } from '../storage/localFolderAdapter';
+import { MemoryStorageAdapter } from '../storage/memoryAdapter';
 import type { FormationTemplate, InstallManifest } from '../types/playbook';
 import { createNewPlay } from '../utils/defaults';
 
@@ -161,13 +162,70 @@ describe('LocalFolderStorageAdapter', () => {
       teamLevel: 'Varsity',
       brandId: 'default-studio',
       seasonDate: '2026-09-01',
-      slides: [{ id: 's1', type: 'play-card', playId: 'p1' }],
+      slides: [
+        {
+          id: 's0',
+          type: 'cover',
+          title: 'Week 1 Install',
+          teamLevel: 'Varsity',
+          subtitle: 'Base Offense',
+        },
+        {
+          id: 's-div',
+          type: 'section-divider',
+          title: 'Quick Game',
+          subtitle: 'Half-Slide',
+        },
+        { id: 's1', type: 'play-card', playId: 'p1', titleOverride: 'Stick Alert' },
+        {
+          id: 's2',
+          type: 'play-grid',
+          title: 'Overview',
+          gridLayout: '2x2',
+          playIds: ['p1'],
+        },
+      ],
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     };
     await adapter.saveInstall(install);
     const installs = await adapter.listInstalls();
     expect(installs).toHaveLength(1);
-    expect(installs[0].slides[0].playId).toBe('p1');
+    expect(installs[0].slides).toHaveLength(4);
+    const playCard = installs[0].slides[2];
+    expect(playCard.type).toBe('play-card');
+    if (playCard.type === 'play-card') {
+      expect(playCard.playId).toBe('p1');
+      expect(playCard.titleOverride).toBe('Stick Alert');
+    }
+
+    await adapter.deleteInstall('inst-1');
+    expect(await adapter.listInstalls()).toHaveLength(0);
+  });
+
+  it('saves, loads, and deletes brand logos in /brands/ across both adapters', async () => {
+    const root = new FakeDirectoryHandle('MasterPlaybook');
+    const localAdapter = new LocalFolderStorageAdapter(
+      root as unknown as FileSystemDirectoryHandle,
+    );
+    await localAdapter.initStructure();
+
+    const memoryAdapter = new MemoryStorageAdapter();
+    await memoryAdapter.initStructure();
+
+    const logoBlob = new Blob(['fake-logo-png'], { type: 'image/png' });
+
+    for (const adapter of [localAdapter, memoryAdapter]) {
+      await adapter.saveBrandLogo('barons-123.png', logoBlob);
+      const loaded = await adapter.getBrandLogoBlob('barons-123.png');
+      expect(loaded).not.toBeNull();
+      expect(await loaded?.text()).toBe('fake-logo-png');
+
+      await adapter.deleteBrandLogo('barons-123.png');
+      expect(await adapter.getBrandLogoBlob('barons-123.png')).toBeNull();
+    }
+
+    const brandsDir = await root.getDirectoryHandle('brands');
+    expect(brandsDir.hasFile('barons-123.png')).toBe(false);
   });
 });

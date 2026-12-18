@@ -1,12 +1,15 @@
 import { ChevronDown, ChevronUp, Filter, RotateCcw, Search, X } from 'lucide-react';
 import { useState } from 'react';
 import {
+  ACTIVE_RUN_OPTION_FILTERS,
   DIRECTIONS,
+  PASS_TEMPO_BUCKETS,
   PERSONNEL_OPTIONS,
+  PLAY_CATEGORIES,
   PROTECTIONS,
   READ_FILTERS,
   ROUTE_STRUCTURES,
-  TEMPO_BUCKETS,
+  RUN_SCHEMES,
   TIERS,
   type FilterState,
 } from '../../types/playbook';
@@ -21,16 +24,20 @@ interface FilterBarProps {
 }
 
 interface ChipGroupProps<T extends string> {
+  groupKey: string;
   label: string;
   options: readonly T[];
   selected: T[];
+  activeClassName?: string;
   onToggle: (value: T) => void;
 }
 
 function ChipGroup<T extends string>({
+  groupKey,
   label,
   options,
   selected,
+  activeClassName = 'border-[#B91C1C] bg-[#B91C1C] text-white shadow-sm',
   onToggle,
 }: ChipGroupProps<T>) {
   return (
@@ -41,15 +48,17 @@ function ChipGroup<T extends string>({
       <div className="flex flex-wrap gap-1.5">
         {options.map((opt) => {
           const active = selected.includes(opt);
+          const slug = opt.replace(/[^a-zA-Z0-9]/g, '-').toLowerCase();
           return (
             <button
               key={opt}
+              id={`filter-${groupKey}-${slug}`}
               type="button"
               aria-pressed={active}
               onClick={() => onToggle(opt)}
               className={`rounded-md border px-2.5 py-1 text-xs font-medium transition ${
                 active
-                  ? 'border-[#B91C1C] bg-[#B91C1C] text-white shadow-sm'
+                  ? activeClassName
                   : 'border-[#253D63] bg-[#0B172A]/80 text-slate-300 hover:border-slate-500 hover:text-white'
               }`}
             >
@@ -72,6 +81,11 @@ export function FilterBar({
   const [expanded, setExpanded] = useState(true);
   const activeCount = countActiveFilters(filters);
 
+  const onlyRun =
+    filters.playCategory.length === 1 && filters.playCategory[0] === 'Run';
+  const onlyPass =
+    filters.playCategory.length === 1 && filters.playCategory[0] === 'Pass';
+
   return (
     <section
       aria-label="Playbook Search and Filters"
@@ -87,11 +101,12 @@ export function FilterBar({
               type="text"
               value={filters.search}
               onChange={(e) => onChange({ ...filters, search: e.target.value })}
-              placeholder="Search play name, family/concept, formation, or coaching notes..."
+              placeholder="Search play name, run scheme, option key, formation, or coaching notes..."
               className="w-full rounded-lg border border-[#253D63] bg-[#0B172A] py-2 pr-9 pl-9 text-sm text-white placeholder-slate-400 outline-none transition focus:border-red-500/70 focus:ring-2 focus:ring-red-500/20"
             />
             {filters.search && (
               <button
+                id="btn-clear-search-text"
                 type="button"
                 aria-label="Clear search text"
                 onClick={() => onChange({ ...filters, search: '' })}
@@ -150,17 +165,104 @@ export function FilterBar({
         {expanded && totalCount > 0 && (
           <div className="space-y-2 rounded-xl border border-[#253D63]/80 bg-[#0B172A]/60 p-3">
             <ChipGroup
-              label="Tempo / Type"
-              options={TEMPO_BUCKETS}
-              selected={filters.tempoBucket}
+              groupKey="category"
+              label="Play Type"
+              options={PLAY_CATEGORIES}
+              selected={filters.playCategory}
               onToggle={(val) =>
                 onChange({
                   ...filters,
-                  tempoBucket: toggleFilterValue(filters.tempoBucket, val),
+                  playCategory: toggleFilterValue(filters.playCategory, val),
                 })
               }
             />
+
+            {!onlyPass && (
+              <>
+                <ChipGroup
+                  groupKey="run-scheme"
+                  label="Run Scheme"
+                  options={RUN_SCHEMES}
+                  selected={filters.runScheme}
+                  activeClassName="border-amber-500 bg-amber-600 text-white shadow-sm"
+                  onToggle={(val) =>
+                    onChange({
+                      ...filters,
+                      runScheme: toggleFilterValue(filters.runScheme, val),
+                    })
+                  }
+                />
+                <ChipGroup
+                  groupKey="run-option"
+                  label="Run Option"
+                  options={ACTIVE_RUN_OPTION_FILTERS}
+                  selected={filters.runOption}
+                  activeClassName="border-teal-500 bg-teal-600 text-white shadow-sm"
+                  onToggle={(val) =>
+                    onChange({
+                      ...filters,
+                      runOption: toggleFilterValue(filters.runOption, val),
+                    })
+                  }
+                />
+              </>
+            )}
+
+            {!onlyRun && (
+              <>
+                <ChipGroup
+                  groupKey="tempo"
+                  label="Pass Tempo"
+                  options={PASS_TEMPO_BUCKETS}
+                  selected={filters.tempoBucket.filter((b) => b !== 'Run') as (typeof PASS_TEMPO_BUCKETS)[number][]}
+                  onToggle={(val) =>
+                    onChange({
+                      ...filters,
+                      tempoBucket: toggleFilterValue(filters.tempoBucket, val),
+                    })
+                  }
+                />
+                <ChipGroup
+                  groupKey="structure"
+                  label="Structure"
+                  options={ROUTE_STRUCTURES}
+                  selected={filters.routeStructure}
+                  onToggle={(val) =>
+                    onChange({
+                      ...filters,
+                      routeStructure: toggleFilterValue(filters.routeStructure, val),
+                    })
+                  }
+                />
+                <ChipGroup
+                  groupKey="protection"
+                  label="Protection"
+                  options={PROTECTIONS}
+                  selected={filters.protection}
+                  onToggle={(val) =>
+                    onChange({
+                      ...filters,
+                      protection: toggleFilterValue(filters.protection, val),
+                    })
+                  }
+                />
+                <ChipGroup
+                  groupKey="read-filter"
+                  label="Read Filter"
+                  options={READ_FILTERS}
+                  selected={filters.readFilter}
+                  onToggle={(val) =>
+                    onChange({
+                      ...filters,
+                      readFilter: toggleFilterValue(filters.readFilter, val),
+                    })
+                  }
+                />
+              </>
+            )}
+
             <ChipGroup
+              groupKey="tier"
               label="Tier"
               options={TIERS}
               selected={filters.tier}
@@ -169,6 +271,7 @@ export function FilterBar({
               }
             />
             <ChipGroup
+              groupKey="personnel"
               label="Personnel"
               options={PERSONNEL_OPTIONS}
               selected={filters.personnel}
@@ -180,39 +283,7 @@ export function FilterBar({
               }
             />
             <ChipGroup
-              label="Structure"
-              options={ROUTE_STRUCTURES}
-              selected={filters.routeStructure}
-              onToggle={(val) =>
-                onChange({
-                  ...filters,
-                  routeStructure: toggleFilterValue(filters.routeStructure, val),
-                })
-              }
-            />
-            <ChipGroup
-              label="Protection"
-              options={PROTECTIONS}
-              selected={filters.protection}
-              onToggle={(val) =>
-                onChange({
-                  ...filters,
-                  protection: toggleFilterValue(filters.protection, val),
-                })
-              }
-            />
-            <ChipGroup
-              label="Read Filter"
-              options={READ_FILTERS}
-              selected={filters.readFilter}
-              onToggle={(val) =>
-                onChange({
-                  ...filters,
-                  readFilter: toggleFilterValue(filters.readFilter, val),
-                })
-              }
-            />
-            <ChipGroup
+              groupKey="direction"
               label="Direction"
               options={DIRECTIONS}
               selected={filters.direction}

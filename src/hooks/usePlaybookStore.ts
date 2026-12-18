@@ -11,13 +11,21 @@ import {
 } from '../storage/localFolderAdapter';
 import { MemoryStorageAdapter } from '../storage/memoryAdapter';
 import type {
+  BrandProfile,
   FormationTemplate,
   InstallManifest,
+  InstallSlidePlayCard,
   PlayDocument,
   PlaybookConfig,
 } from '../types/playbook';
 import { renderPlayToPngBlob } from '../utils/exportCanvasPng';
 import { mirrorPlayDocument } from '../utils/fieldGeometry';
+import {
+  createNewInstallManifest,
+  createPlayCardSlide,
+  resolveBrandForInstall,
+  sanitizeBrandLogoFileName,
+} from '../utils/installDeck';
 
 export type ConnectionStatus =
   | 'checking'
@@ -45,6 +53,7 @@ export function usePlaybookStore() {
   const [config, setConfig] = useState<PlaybookConfig | null>(null);
   const [plays, setPlays] = useState<PlayDocument[]>([]);
   const [thumbnails, setThumbnails] = useState<Record<string, string>>({});
+  const [brandLogos, setBrandLogos] = useState<Record<string, string>>({});
   const [formations, setFormations] = useState<FormationTemplate[]>([]);
   const [installs, setInstalls] = useState<InstallManifest[]>([]);
   const [isLoadingWorkspace, setIsLoadingWorkspace] = useState(false);
@@ -52,10 +61,20 @@ export function usePlaybookStore() {
   const [toasts, setToasts] = useState<ToastItem[]>([]);
 
   const thumbnailsRef = useRef<Record<string, string>>({});
+  const brandLogosRef = useRef<Record<string, string>>({});
+  const configRef = useRef<PlaybookConfig | null>(null);
 
   useEffect(() => {
     thumbnailsRef.current = thumbnails;
   }, [thumbnails]);
+
+  useEffect(() => {
+    brandLogosRef.current = brandLogos;
+  }, [brandLogos]);
+
+  useEffect(() => {
+    configRef.current = config;
+  }, [config]);
 
   const dismissToast = useCallback((id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
@@ -77,9 +96,15 @@ export function usePlaybookStore() {
     setThumbnails({});
   }, []);
 
+  const revokeAllBrandLogos = useCallback(() => {
+    Object.values(brandLogosRef.current).forEach((url) => URL.revokeObjectURL(url));
+    setBrandLogos({});
+  }, []);
+
   useEffect(() => {
     return () => {
       Object.values(thumbnailsRef.current).forEach((url) => URL.revokeObjectURL(url));
+      Object.values(brandLogosRef.current).forEach((url) => URL.revokeObjectURL(url));
     };
   }, []);
 
@@ -96,8 +121,9 @@ export function usePlaybookStore() {
         ]);
 
         const nextThumbs: Record<string, string> = {};
-        await Promise.all(
-          loadedPlays.map(async (play) => {
+        const nextLogos: Record<string, string> = {};
+        await Promise.all([
+          ...loadedPlays.map(async (play) => {
             try {
               const blob = await nextAdapter.getPlayPngBlob(play.id);
               if (blob) {
@@ -107,13 +133,27 @@ export function usePlaybookStore() {
               // Ignore missing thumbnail so card displays fallback cleanly
             }
           }),
-        );
+          ...loadedConfig.brands.map(async (brand) => {
+            if (!brand.logoFileName) return;
+            try {
+              const blob = await nextAdapter.getBrandLogoBlob(brand.logoFileName);
+              if (blob) {
+                nextLogos[brand.id] = URL.createObjectURL(blob);
+              }
+            } catch {
+              // Ignore missing logo file cleanly
+            }
+          }),
+        ]);
 
         revokeAllThumbnails();
+        revokeAllBrandLogos();
+        configRef.current = loadedConfig;
         setAdapter(nextAdapter);
         setConfig(loadedConfig);
         setPlays(loadedPlays);
         setThumbnails(nextThumbs);
+        setBrandLogos(nextLogos);
         setFormations(loadedFormations);
         setInstalls(loadedInstalls);
         setConnectionStatus('connected');
@@ -127,7 +167,7 @@ export function usePlaybookStore() {
         setIsLoadingWorkspace(false);
       }
     },
-    [pushToast, revokeAllThumbnails],
+    [pushToast, revokeAllBrandLogos, revokeAllThumbnails],
   );
 
   // Check IndexedDB on mount for a persisted directory handle
@@ -225,16 +265,18 @@ export function usePlaybookStore() {
 
   const disconnectFolder = useCallback(async () => {
     revokeAllThumbnails();
+    revokeAllBrandLogos();
     setAdapter(null);
     setPlays([]);
     setFormations([]);
     setInstalls([]);
+    configRef.current = null;
     setConfig(null);
     await clearSavedDirectoryHandle().catch(() => undefined);
     setSavedHandle(null);
     setSavedHandleName(null);
     setConnectionStatus('needs-folder');
-  }, [revokeAllThumbnails]);
+  }, [revokeAllBrandLogos, revokeAllThumbnails]);
 
   const savePlayWithPng = useCallback(
     async (play: PlayDocument): Promise<PlayDocument> => {
@@ -349,9 +391,219 @@ export function usePlaybookStore() {
     [adapter, pushToast],
   );
 
+  const persistConfig = useCallback(
+    async (nextConfig: PlaybookConfig) => {
+      if (!adapter) {
+        throw new Error('No workspace connected.');
+      }
+      const updated: PlaybookConfig = {
+        ...structuredClone(nextConfig),
+        updatedAt: new Date().toISOString(),
+      };
+      await adapter.saveConfig(updated);
+      configRef.current = updated;
+      setConfig(updated);
+      return updated;
+    },
+    [adapter],
+  );
+
+  const saveBrandProfile = useCallback(
+    async (
+      profile: BrandProfile,
+      options?: {
+        logoFile?: Blob;
+        logoFileName?: string;
+        removeLogo?: boolean;
+        setAsActive?: boolean;
+      },
+    ): Promise<BrandProfile> => {
+      const currentConfig = configRef.current;
+      if (!adapter || !currentConfig) {
+        throw new Error('No workspace connected.');
+      }
+
+      const existing = currentConfig.brands.find((b) => b.id === profile.id);
+      let nextLogoFileName = profile.logoFileName;
+
+      if (options?.removeLogo) {
+        if (existing?.logoFileName) {
+          await adapter.deleteBrandLogo(existing.logoFileName);
+        }
+        nextLogoFileName = undefined;
+        setBrandLogos((prev) => {
+          if (prev[profile.id]) {
+            URL.revokeObjectURL(prev[profile.id]);
+          }
+          const next = { ...prev };
+          delete next[profile.id];
+          return next;
+        });
+      } else if (options?.logoFile) {
+        const nextFileName = sanitizeBrandLogoFileName(
+          profile.id,
+          options.logoFileName ?? 'logo.png',
+        );
+        if (existing?.logoFileName && existing.logoFileName !== nextFileName) {
+          await adapter.deleteBrandLogo(existing.logoFileName);
+        }
+        await adapter.saveBrandLogo(nextFileName, options.logoFile);
+        nextLogoFileName = nextFileName;
+        const nextLogoUrl = URL.createObjectURL(options.logoFile);
+        setBrandLogos((prev) => {
+          if (prev[profile.id]) {
+            URL.revokeObjectURL(prev[profile.id]);
+          }
+          return { ...prev, [profile.id]: nextLogoUrl };
+        });
+      }
+
+      const savedProfile: BrandProfile = {
+        ...profile,
+        name: profile.name.trim() || 'Team Profile',
+        logoFileName: nextLogoFileName,
+      };
+
+      const nextBrands = existing
+        ? currentConfig.brands.map((b) => (b.id === savedProfile.id ? savedProfile : b))
+        : [...currentConfig.brands, savedProfile];
+
+      await persistConfig({
+        ...currentConfig,
+        activeBrandId: options?.setAsActive
+          ? savedProfile.id
+          : currentConfig.activeBrandId,
+        brands: nextBrands,
+      });
+
+      pushToast(
+        'success',
+        options?.setAsActive
+          ? `Saved & activated "${savedProfile.name}"`
+          : `Saved brand profile "${savedProfile.name}"`,
+      );
+      return savedProfile;
+    },
+    [adapter, persistConfig, pushToast],
+  );
+
+  const deleteBrandProfile = useCallback(
+    async (brandId: string) => {
+      const currentConfig = configRef.current;
+      if (!adapter || !currentConfig) return;
+      if (currentConfig.brands.length <= 1) {
+        pushToast('error', 'At least one team brand profile must remain.');
+        return;
+      }
+      const target = currentConfig.brands.find((b) => b.id === brandId);
+      if (!target) return;
+
+      if (target.logoFileName) {
+        await adapter.deleteBrandLogo(target.logoFileName);
+      }
+
+      setBrandLogos((prev) => {
+        if (prev[brandId]) {
+          URL.revokeObjectURL(prev[brandId]);
+        }
+        const next = { ...prev };
+        delete next[brandId];
+        return next;
+      });
+
+      const remaining = currentConfig.brands.filter((b) => b.id !== brandId);
+      const nextActiveBrandId =
+        currentConfig.activeBrandId === brandId
+          ? remaining[0].id
+          : currentConfig.activeBrandId;
+
+      await persistConfig({
+        ...currentConfig,
+        activeBrandId: nextActiveBrandId,
+        brands: remaining,
+      });
+      pushToast('info', `Deleted brand profile "${target.name}"`);
+    },
+    [adapter, persistConfig, pushToast],
+  );
+
+  const setActiveBrand = useCallback(
+    async (brandId: string) => {
+      const currentConfig = configRef.current;
+      if (!currentConfig) return;
+      const target = currentConfig.brands.find((b) => b.id === brandId);
+      if (!target) return;
+      if (currentConfig.activeBrandId === brandId) return;
+      await persistConfig({
+        ...currentConfig,
+        activeBrandId: brandId,
+      });
+      pushToast('success', `Active brand set to "${target.name}"`);
+    },
+    [persistConfig, pushToast],
+  );
+
+  const saveInstall = useCallback(
+    async (
+      manifest: InstallManifest,
+      options?: { silent?: boolean },
+    ): Promise<InstallManifest> => {
+      if (!adapter) {
+        throw new Error('No workspace connected.');
+      }
+      const nextManifest: InstallManifest = {
+        ...structuredClone(manifest),
+        updatedAt: new Date().toISOString(),
+      };
+      await adapter.saveInstall(nextManifest);
+      setInstalls((prev) => {
+        const exists = prev.some((i) => i.id === nextManifest.id);
+        const next = exists
+          ? prev.map((i) => (i.id === nextManifest.id ? nextManifest : i))
+          : [nextManifest, ...prev];
+        return next.sort(
+          (a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime(),
+        );
+      });
+      if (!options?.silent) {
+        pushToast('success', `Saved install "${nextManifest.title}"`);
+      }
+      return nextManifest;
+    },
+    [adapter, pushToast],
+  );
+
+  const createInstall = useCallback(
+    async (opts: {
+      title: string;
+      teamLevel: string;
+      brandId?: string;
+    }): Promise<InstallManifest> => {
+      const manifest = createNewInstallManifest({
+        title: opts.title,
+        teamLevel: opts.teamLevel,
+        brandId: opts.brandId ?? config?.activeBrandId ?? 'default-studio',
+        includeCover: true,
+      });
+      return saveInstall(manifest);
+    },
+    [config?.activeBrandId, saveInstall],
+  );
+
+  const deleteInstall = useCallback(
+    async (installId: string) => {
+      if (!adapter) return;
+      const target = installs.find((i) => i.id === installId);
+      await adapter.deleteInstall(installId);
+      setInstalls((prev) => prev.filter((i) => i.id !== installId));
+      pushToast('info', `Deleted install "${target?.title ?? 'deck'}"`);
+    },
+    [adapter, installs, pushToast],
+  );
+
   const addPlaysToInstall = useCallback(
-    async (playIds: string[], target: AddToInstallTarget) => {
-      if (!adapter || playIds.length === 0) return;
+    async (playIds: string[], target: AddToInstallTarget): Promise<InstallManifest | null> => {
+      if (!adapter || playIds.length === 0) return null;
       const now = new Date().toISOString();
 
       let manifest: InstallManifest;
@@ -360,55 +612,41 @@ export function usePlaybookStore() {
         if (!existing) {
           throw new Error('Selected install manifest was not found.');
         }
-        const existingPlayIds = new Set(existing.slides.map((s) => s.playId));
+        const existingPlayIds = new Set(
+          existing.slides
+            .filter((s): s is InstallSlidePlayCard => s.type === 'play-card')
+            .map((s) => s.playId),
+        );
         const newSlides = playIds
           .filter((id) => !existingPlayIds.has(id))
-          .map((playId) => ({
-            id: crypto.randomUUID(),
-            type: 'play-card' as const,
-            playId,
-          }));
+          .map((playId) => createPlayCardSlide(playId));
         manifest = {
           ...existing,
           updatedAt: now,
           slides: [...existing.slides, ...newSlides],
         };
       } else {
-        manifest = {
-          schemaVersion: 1,
-          id: crypto.randomUUID(),
+        manifest = createNewInstallManifest({
           title: target.title.trim() || 'Untitled Install',
           teamLevel: target.teamLevel.trim() || 'Varsity',
           brandId: config?.activeBrandId ?? 'default-studio',
-          seasonDate: now.slice(0, 10),
-          slides: playIds.map((playId) => ({
-            id: crypto.randomUUID(),
-            type: 'play-card' as const,
-            playId,
-          })),
-          createdAt: now,
-          updatedAt: now,
-        };
+          playIds,
+          includeCover: true,
+        });
       }
 
-      await adapter.saveInstall(manifest);
-      setInstalls((prev) => {
-        const exists = prev.some((i) => i.id === manifest.id);
-        const next = exists
-          ? prev.map((i) => (i.id === manifest.id ? manifest : i))
-          : [manifest, ...prev];
-        return next.sort(
-          (a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime(),
-        );
-      });
+      const saved = await saveInstall(manifest, { silent: true });
 
       pushToast(
         'success',
-        `Added ${playIds.length} play${playIds.length === 1 ? '' : 's'} to "${manifest.title}"`,
+        `Added ${playIds.length} play${playIds.length === 1 ? '' : 's'} to "${saved.title}"`,
       );
+      return saved;
     },
-    [adapter, config?.activeBrandId, installs, pushToast],
+    [adapter, config?.activeBrandId, installs, pushToast, saveInstall],
   );
+
+  const activeBrand = resolveBrandForInstall(config);
 
   return {
     connectionStatus,
@@ -416,8 +654,10 @@ export function usePlaybookStore() {
     fsSupported,
     adapter,
     config,
+    activeBrand,
     plays,
     thumbnails,
+    brandLogos,
     formations,
     installs,
     isLoadingWorkspace,
@@ -435,6 +675,12 @@ export function usePlaybookStore() {
     deletePlay,
     saveFormation,
     deleteFormation,
+    saveBrandProfile,
+    deleteBrandProfile,
+    setActiveBrand,
+    saveInstall,
+    createInstall,
+    deleteInstall,
     addPlaysToInstall,
   };
 }

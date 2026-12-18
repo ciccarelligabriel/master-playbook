@@ -7,6 +7,11 @@ import {
   Trash2,
 } from 'lucide-react';
 import type { PlayDocument } from '../../types/playbook';
+import {
+  getPlayCategory,
+  getShortRunScheme,
+  isRunOptionPlay,
+} from '../../utils/defaults';
 
 interface PlayCardProps {
   play: PlayDocument;
@@ -41,6 +46,8 @@ export function PlayCard({
   onRequestDelete,
 }: PlayCardProps) {
   const m = play.metadata;
+  const category = getPlayCategory(m);
+  const isRun = category === 'Run';
   const tierShort = m.tier.startsWith('Tier 1') ? 'Tier 1' : 'Tier 2';
   const isFlip = m.direction === 'Flip (Boundary)';
 
@@ -121,28 +128,55 @@ export function PlayCard({
           </p>
 
           <div className="mt-2.5 flex flex-wrap gap-1.5">
-            <span
-              className={`rounded border px-1.5 py-0.5 text-[10px] font-bold uppercase ${
-                TEMPO_BADGE_STYLES[m.tempoBucket] ?? 'bg-slate-100 text-slate-800 border-slate-300'
-              }`}
-            >
-              {m.tempoBucket}
-            </span>
-            <span
-              className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold ${
-                tierShort === 'Tier 1'
-                  ? 'border-emerald-500/40 bg-emerald-950/60 text-emerald-200'
-                  : 'border-slate-600 bg-slate-800 text-slate-300'
-              }`}
-            >
-              {tierShort}
-            </span>
-            <span className="rounded border border-[#253D63] bg-[#0B172A] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-200">
-              {m.routeStructure}
-            </span>
-            <span className="rounded border border-[#253D63] bg-[#0B172A] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-200">
-              {m.personnel}
-            </span>
+            {isRun ? (
+              <>
+                <span className="rounded border border-amber-300 bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-900 uppercase">
+                  {getShortRunScheme(m.runScheme)}
+                </span>
+                {isRunOptionPlay(m.runOption) && (
+                  <span className="rounded border border-teal-300 bg-teal-100 px-1.5 py-0.5 text-[10px] font-bold text-teal-900 uppercase">
+                    {m.runOption}
+                  </span>
+                )}
+                <span
+                  className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold ${
+                    tierShort === 'Tier 1'
+                      ? 'border-emerald-500/40 bg-emerald-950/60 text-emerald-200'
+                      : 'border-slate-600 bg-slate-800 text-slate-300'
+                  }`}
+                >
+                  {tierShort}
+                </span>
+                <span className="rounded border border-[#253D63] bg-[#0B172A] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-200">
+                  {m.personnel}
+                </span>
+              </>
+            ) : (
+              <>
+                <span
+                  className={`rounded border px-1.5 py-0.5 text-[10px] font-bold uppercase ${
+                    TEMPO_BADGE_STYLES[m.tempoBucket] ?? 'bg-slate-100 text-slate-800 border-slate-300'
+                  }`}
+                >
+                  {m.tempoBucket}
+                </span>
+                <span
+                  className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold ${
+                    tierShort === 'Tier 1'
+                      ? 'border-emerald-500/40 bg-emerald-950/60 text-emerald-200'
+                      : 'border-slate-600 bg-slate-800 text-slate-300'
+                  }`}
+                >
+                  {tierShort}
+                </span>
+                <span className="rounded border border-[#253D63] bg-[#0B172A] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-200">
+                  {m.routeStructure}
+                </span>
+                <span className="rounded border border-[#253D63] bg-[#0B172A] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-200">
+                  {m.personnel}
+                </span>
+              </>
+            )}
           </div>
         </div>
 

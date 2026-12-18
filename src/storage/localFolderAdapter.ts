@@ -258,4 +258,32 @@ export class LocalFolderStorageAdapter implements PlaybookStorageAdapter {
       JSON.stringify(install, null, 2),
     );
   }
+
+  async deleteInstall(installId: string): Promise<void> {
+    const installsDir = await this.getSubfolder('installs', true);
+    await removeEntryIfExists(installsDir, `${installId}.json`);
+  }
+
+  async saveBrandLogo(fileName: string, blob: Blob): Promise<void> {
+    const brandsDir = await this.getSubfolder('brands', true);
+    await writeFileSafe(brandsDir, fileName, blob);
+  }
+
+  async getBrandLogoBlob(fileName: string): Promise<Blob | null> {
+    const brandsDir = await this.getSubfolder('brands', true);
+    try {
+      const handle = await brandsDir.getFileHandle(fileName, { create: false });
+      return await handle.getFile();
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'NotFoundError') {
+        return null;
+      }
+      throw err;
+    }
+  }
+
+  async deleteBrandLogo(fileName: string): Promise<void> {
+    const brandsDir = await this.getSubfolder('brands', true);
+    await removeEntryIfExists(brandsDir, fileName);
+  }
 }

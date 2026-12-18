@@ -16,6 +16,7 @@ export class MemoryStorageAdapter implements PlaybookStorageAdapter {
   private pngs = new Map<string, Blob>();
   private formations = new Map<string, FormationTemplate>();
   private installs = new Map<string, InstallManifest>();
+  private brandLogos = new Map<string, Blob>();
 
   async initStructure(): Promise<PlaybookConfig> {
     return structuredClone(this.config);
@@ -70,5 +71,21 @@ export class MemoryStorageAdapter implements PlaybookStorageAdapter {
 
   async saveInstall(install: InstallManifest): Promise<void> {
     this.installs.set(install.id, structuredClone(install));
+  }
+
+  async deleteInstall(installId: string): Promise<void> {
+    this.installs.delete(installId);
+  }
+
+  async saveBrandLogo(fileName: string, blob: Blob): Promise<void> {
+    this.brandLogos.set(fileName, blob);
+  }
+
+  async getBrandLogoBlob(fileName: string): Promise<Blob | null> {
+    return this.brandLogos.get(fileName) ?? null;
+  }
+
+  async deleteBrandLogo(fileName: string): Promise<void> {
+    this.brandLogos.delete(fileName);
   }
 }

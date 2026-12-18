@@ -1,8 +1,12 @@
-import type { FilterState, PlayDocument } from '../types/playbook';
+import type { ActiveRunOptionFilter, FilterState, PlayDocument } from '../types/playbook';
+import { getPlayCategory } from './defaults';
 
 export function createEmptyFilterState(): FilterState {
   return {
     search: '',
+    playCategory: [],
+    runScheme: [],
+    runOption: [],
     tempoBucket: [],
     tier: [],
     personnel: [],
@@ -16,6 +20,9 @@ export function createEmptyFilterState(): FilterState {
 export function countActiveFilters(filters: FilterState): number {
   let count = 0;
   if (filters.search.trim().length > 0) count += 1;
+  count += filters.playCategory.length;
+  count += filters.runScheme.length;
+  count += filters.runOption.length;
   count += filters.tempoBucket.length;
   count += filters.tier.length;
   count += filters.personnel.length;
@@ -35,6 +42,7 @@ export function filterPlays(plays: PlayDocument[], filters: FilterState): PlayDo
 
   return plays.filter((play) => {
     const m = play.metadata;
+    const category = getPlayCategory(m);
 
     if (query.length > 0) {
       const searchable = [
@@ -43,6 +51,12 @@ export function filterPlays(plays: PlayDocument[], filters: FilterState): PlayDo
         m.formationName,
         m.coachingPoints,
         m.protectionCall,
+        m.runScheme ?? '',
+        m.runOption ?? '',
+        m.runDetails?.aimingPoint ?? '',
+        m.runDetails?.blockingRule ?? '',
+        m.runDetails?.rbTrack ?? '',
+        m.runDetails?.readKey ?? '',
         m.acts.advantage,
         m.acts.concept,
         m.acts.thirdFix,
@@ -64,6 +78,24 @@ export function filterPlays(plays: PlayDocument[], filters: FilterState): PlayDo
     }
 
     // AND across categories, OR within each category
+    if (filters.playCategory.length > 0 && !filters.playCategory.includes(category)) {
+      return false;
+    }
+    if (filters.runScheme.length > 0) {
+      if (category !== 'Run' || !m.runScheme || !filters.runScheme.includes(m.runScheme)) {
+        return false;
+      }
+    }
+    if (filters.runOption.length > 0) {
+      if (
+        category !== 'Run' ||
+        !m.runOption ||
+        m.runOption === 'None (Base Run)' ||
+        !filters.runOption.includes(m.runOption as ActiveRunOptionFilter)
+      ) {
+        return false;
+      }
+    }
     if (filters.tempoBucket.length > 0 && !filters.tempoBucket.includes(m.tempoBucket)) {
       return false;
     }

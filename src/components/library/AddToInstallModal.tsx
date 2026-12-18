@@ -7,7 +7,7 @@ interface AddToInstallModalProps {
   playCount: number;
   installs: InstallManifest[];
   onClose: () => void;
-  onConfirm: (target: AddToInstallTarget) => Promise<void>;
+  onConfirm: (target: AddToInstallTarget, openAfterSave?: boolean) => Promise<void>;
 }
 
 export function AddToInstallModal({
@@ -26,23 +26,30 @@ export function AddToInstallModal({
   const [teamLevel, setTeamLevel] = useState('Varsity');
   const [saving, setSaving] = useState(false);
 
-  async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
+  async function submitWithOption(openAfterSave: boolean) {
     setSaving(true);
     try {
       if (mode === 'existing' && selectedInstallId) {
-        await onConfirm({ mode: 'existing', installId: selectedInstallId });
+        await onConfirm({ mode: 'existing', installId: selectedInstallId }, openAfterSave);
       } else {
-        await onConfirm({
-          mode: 'new',
-          title: newTitle.trim() || 'Week 1 Install',
-          teamLevel: teamLevel.trim() || 'Varsity',
-        });
+        await onConfirm(
+          {
+            mode: 'new',
+            title: newTitle.trim() || 'Week 1 Install',
+            teamLevel: teamLevel.trim() || 'Varsity',
+          },
+          openAfterSave,
+        );
       }
       onClose();
     } finally {
       setSaving(false);
     }
+  }
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    await submitWithOption(false);
   }
 
   return (
@@ -114,7 +121,7 @@ export function AddToInstallModal({
               >
                 {installs.map((inst) => (
                   <option key={inst.id} value={inst.id}>
-                    {inst.title} ({inst.teamLevel} · {inst.slides.length} plays)
+                    {inst.title} ({inst.teamLevel} · {inst.slides.length} slides)
                   </option>
                 ))}
               </select>
@@ -159,14 +166,15 @@ export function AddToInstallModal({
 
           <p className="text-[11px] leading-relaxed text-slate-400">
             Saves play references into <code className="font-mono text-slate-300">/installs/</code>{' '}
-            ready for the Phase 2 Branded Slide Deck Builder.
+            for the 16:9 Install Deck Builder.
           </p>
 
-          <div className="flex justify-end gap-2 pt-2">
+          <div className="flex flex-wrap justify-end gap-2 pt-2">
             <button
+              id="btn-cancel-add-install"
               type="button"
               onClick={onClose}
-              className="rounded-lg border border-[#253D63] px-4 py-2 text-xs font-semibold text-slate-300 hover:bg-white/5 hover:text-white"
+              className="rounded-lg border border-[#253D63] px-3.5 py-2 text-xs font-semibold text-slate-300 hover:bg-white/5 hover:text-white"
             >
               Cancel
             </button>
@@ -174,9 +182,18 @@ export function AddToInstallModal({
               id="btn-confirm-add-install"
               type="submit"
               disabled={saving}
-              className="rounded-lg bg-[#B91C1C] px-4 py-2 text-xs font-semibold text-white shadow hover:bg-[#991B1B] disabled:opacity-60"
+              className="rounded-lg border border-[#253D63] bg-[#162C4E] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#1E3A64] disabled:opacity-60"
             >
               {saving ? 'Saving...' : 'Add to Install'}
+            </button>
+            <button
+              id="btn-confirm-add-open-install"
+              type="button"
+              disabled={saving}
+              onClick={() => void submitWithOption(true)}
+              className="rounded-lg bg-[#B91C1C] px-4 py-2 text-xs font-semibold text-white shadow hover:bg-[#991B1B] disabled:opacity-60"
+            >
+              {saving ? 'Saving...' : 'Add & Open Install'}
             </button>
           </div>
         </form>
