@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { PlayRoute } from '../types/playbook';
 import { createNewPlay } from '../utils/defaults';
 import {
   CENTER_X,
@@ -9,12 +10,17 @@ import {
   RIGHT_HASH_X,
   canvasToYard,
   clampFieldYard,
+  findNearestRouteAnchor,
   getBallX,
   getFieldMarkingsSpec,
+  getRouteSegmentStyles,
+  groupRouteSegmentRuns,
   mirrorPlayDocument,
   mirrorX,
   shiftCanvasForBallPlacement,
   snapValue,
+  translatePlayerAndAttachedRoutes,
+  translateRouteWithDescendants,
   yardToCanvas,
 } from '../utils/fieldGeometry';
 
@@ -164,5 +170,158 @@ describe('fieldGeometry', () => {
     expect(nums('midfield55')).toEqual(['50', '55', '50', '40']);
     expect(nums('redzone')).toEqual(['20', '10']);
     expect(nums('goalline')).toEqual(['10']);
+  });
+
+  it('groups continuous multi-style route segments and falls back cleanly for legacy routes', () => {
+    const legacy: PlayRoute = {
+      id: 'leg',
+      lineType: 'waggle',
+      waggleStyle: 'dashed',
+      ending: 'arrow',
+      color: '#B91C1C',
+      strokeWidth: 3,
+      points: [
+        { x: 10, y: -2 },
+        { x: 16, y: -2 },
+        { x: 16, y: 10 },
+      ],
+    };
+    expect(getRouteSegmentStyles(legacy)).toEqual(['dashed', 'dashed']);
+
+    const mixedPoints = [
+      { x: 10, y: -2 },
+      { x: 15, y: -2 },
+      { x: 15, y: 0 },
+      { x: 15, y: 8 },
+      { x: 22, y: 12 },
+    ];
+    const runs = groupRouteSegmentRuns(mixedPoints, [
+      'waggle',
+      'waggle',
+      'curved',
+      'curved',
+    ]);
+    expect(runs).toHaveLength(2);
+    expect(runs[0]).toEqual({
+      style: 'waggle',
+      points: [
+        { x: 10, y: -2 },
+        { x: 15, y: -2 },
+        { x: 15, y: 0 },
+      ],
+      startSegmentIndex: 0,
+    });
+    expect(runs[1]).toEqual({
+      style: 'curved',
+      points: [
+        { x: 15, y: 0 },
+        { x: 15, y: 8 },
+        { x: 22, y: 12 },
+      ],
+      startSegmentIndex: 2,
+    });
+  });
+
+  it('snaps new branches to route stems/waypoints and moves player, stem, and nested branches together', () => {
+    const play = createNewPlay();
+    const zPlayer = play.canvas.offense.find((p) => p.roleKey === 'Z')!;
+
+    const stemRoute: PlayRoute = {
+      id: 'z-stem',
+      playerId: zPlayer.id,
+      lineType: 'straight',
+      segmentStyles: ['solid', 'solid'],
+      ending: 'arrow',
+      color: '#B91C1C',
+      strokeWidth: 3,
+      points: [
+        { x: zPlayer.x, y: zPlayer.y },
+        { x: zPlayer.x, y: 10 },
+        { x: zPlayer.x, y: 20 },
+      ],
+    };
+
+    // Click near midpoint (t=0.5) of segment 1 ([z.x, 10] -> [z.x, 20])
+    const anchor = findNearestRouteAnchor({ x: zPlayer.x + 0.4, y: 15 }, [stemRoute]);
+    expect(anchor).not.toBeNull();
+    expect(anchor!.route.id).toBe('z-stem');
+    expect(anchor!.segmentIndex).toBe(1);
+    expect(anchor!.t).toBeCloseTo(0.5, 2);
+
+    const branchRoute: PlayRoute = {
+      id: 'z-post-branch',
+      playerId: anchor!.route.playerId,
+      parentRouteId: anchor!.route.id,
+      parentAnchor: {
+        routeId: anchor!.route.id,
+        segmentIndex: anchor!.segmentIndex,
+        t: anchor!.t,
+      },
+      lineType: 'straight',
+      segmentStyles: ['solid'],
+      ending: 'arrow',
+      color: '#B91C1C',
+      strokeWidth: 3,
+      points: [anchor!.point, { x: zPlayer.x - 10, y: 22 }],
+    };
+
+    // Also test nested branch without explicit playerId (only parentRouteId)
+    const nestedBranch: PlayRoute = {
+      id: 'nested-opt',
+      parentRouteId: branchRoute.id,
+      parentAnchor: {
+        routeId: branchRoute.id,
+        segmentIndex: 0,
+        t: 0.5,
+      },
+      lineType: 'curved',
+      segmentStyles: ['curved'],
+      ending: 'arrow',
+      color: '#B91C1C',
+      strokeWidth: 3,
+      points: [
+        { x: zPlayer.x - 5, y: 18.5 },
+        { x: zPlayer.x - 5, y: 24 },
+      ],
+    };
+
+    const moved = translatePlayerAndAttachedRoutes(
+      play.canvas.offense,
+      [stemRoute, branchRoute, nestedBranch],
+      zPlayer.id,
+      zPlayer.x - 4,
+      zPlayer.y,
+    );
+
+    const movedZ = moved.offense.find((p) => p.id === zPlayer.id)!;
+    expect(movedZ.x).toBe(zPlayer.x - 4);
+    expect(moved.routes[0].points[0].x).toBe(zPlayer.x - 4);
+    expect(moved.routes[1].points[0].x).toBe(anchor!.point.x - 4);
+    expect(moved.routes[1].points[1].x).toBe(zPlayer.x - 14);
+    expect(moved.routes[2].points[1].x).toBe(zPlayer.x - 9);
+
+    // Reshaping parent route tip translates child branch anchored on segment 1
+    const updatedParentPts = [
+      moved.routes[0].points[0],
+      moved.routes[0].points[1],
+      { x: moved.routes[0].points[2].x + 2, y: 20 },
+    ];
+    const reshaped = translateRouteWithDescendants(
+      moved.routes,
+      'z-stem',
+      updatedParentPts,
+    );
+    // Anchor at t=0.5 between old x and old x+2 moves child start by +1
+    expect(reshaped[1].points[0].x).toBe(moved.routes[1].points[0].x + 1);
+    expect(reshaped[2].points[0].x).toBe(moved.routes[2].points[0].x + 1);
+
+    // Mirroring preserves segmentStyles and parentAnchor cleanly
+    play.canvas.routes = [stemRoute, branchRoute];
+    const mirrored = mirrorPlayDocument(play, { asCopy: true });
+    expect(mirrored.canvas.routes[0].segmentStyles).toEqual(['solid', 'solid']);
+    expect(mirrored.canvas.routes[1].parentAnchor).toEqual(branchRoute.parentAnchor);
+    expect(mirrored.canvas.routes[1].points[0].x).toBe(
+      mirrorX(branchRoute.points[0].x),
+    );
   });
 });
