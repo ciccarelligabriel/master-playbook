@@ -1,0 +1,111 @@
+import { FolderCog, FolderOpen, LayoutGrid, PenTool, Plus, Shield } from 'lucide-react';
+
+export type AppView = 'library' | 'editor';
+
+interface HeaderProps {
+  activeView: AppView;
+  onChangeView: (view: AppView) => void;
+  workspaceName: string;
+  workspaceMode: 'local-folder' | 'memory';
+  playCount: number;
+  hasUnsavedEditorChanges: boolean;
+  onNewPlay: () => void;
+  onSwitchFolder: () => void;
+}
+
+export function Header({
+  activeView,
+  onChangeView,
+  workspaceName,
+  workspaceMode,
+  playCount,
+  hasUnsavedEditorChanges,
+  onNewPlay,
+  onSwitchFolder,
+}: HeaderProps) {
+  return (
+    <header className="flex h-14 shrink-0 items-center justify-between border-b border-[#253D63] bg-[#0F223D] px-4 shadow-sm">
+      <div className="flex items-center gap-5">
+        <div className="flex items-center gap-2.5">
+          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#B91C1C] text-white shadow">
+            <Shield className="h-4 w-4" />
+          </div>
+          <div className="hidden sm:block">
+            <h1 className="font-display text-lg leading-none font-bold tracking-wide text-white uppercase">
+              Master Playbook
+            </h1>
+            <span className="text-[10px] font-medium tracking-wider text-slate-400 uppercase">
+              12-Man Canadian Studio
+            </span>
+          </div>
+        </div>
+
+        <nav className="flex items-center gap-1 rounded-lg bg-[#0B172A] p-1">
+          <button
+            id="nav-library-tab"
+            type="button"
+            onClick={() => onChangeView('library')}
+            className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition ${
+              activeView === 'library'
+                ? 'bg-[#162C4E] text-white shadow-sm'
+                : 'text-slate-300 hover:text-white'
+            }`}
+          >
+            <LayoutGrid className="h-3.5 w-3.5" />
+            <span>Master Library</span>
+            <span className="ml-0.5 rounded-full bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-slate-300">
+              {playCount}
+            </span>
+          </button>
+
+          <button
+            id="nav-editor-tab"
+            type="button"
+            onClick={() => onChangeView('editor')}
+            className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition ${
+              activeView === 'editor'
+                ? 'bg-[#162C4E] text-white shadow-sm'
+                : 'text-slate-300 hover:text-white'
+            }`}
+          >
+            <PenTool className="h-3.5 w-3.5" />
+            <span>Play Editor</span>
+            {hasUnsavedEditorChanges && (
+              <span
+                title="Unsaved editor changes"
+                className="h-2 w-2 rounded-full bg-amber-400"
+              />
+            )}
+          </button>
+        </nav>
+      </div>
+
+      <div className="flex items-center gap-2.5">
+        <button
+          id="btn-switch-folder"
+          type="button"
+          onClick={onSwitchFolder}
+          title="Switch or reconnect local MasterPlaybook folder"
+          className="hidden items-center gap-2 rounded-lg border border-[#253D63] bg-[#0B172A]/80 px-2.5 py-1.5 text-xs text-slate-300 transition hover:border-slate-500 hover:text-white md:flex"
+        >
+          {workspaceMode === 'local-folder' ? (
+            <FolderOpen className="h-3.5 w-3.5 text-emerald-400" />
+          ) : (
+            <FolderCog className="h-3.5 w-3.5 text-amber-400" />
+          )}
+          <span className="max-w-[180px] truncate font-medium">{workspaceName}</span>
+        </button>
+
+        <button
+          id="btn-header-new-play"
+          type="button"
+          onClick={onNewPlay}
+          className="flex items-center gap-1.5 rounded-lg bg-[#B91C1C] px-3.5 py-1.5 text-xs font-semibold text-white shadow transition hover:bg-[#991B1B]"
+        >
+          <Plus className="h-3.5 w-3.5" />
+          <span>New Play</span>
+        </button>
+      </div>
+    </header>
+  );
+}

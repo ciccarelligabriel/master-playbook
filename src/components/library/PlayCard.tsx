@@ -1,0 +1,203 @@
+import {
+  Check,
+  Copy,
+  FlipHorizontal2,
+  FolderPlus,
+  PenTool,
+  Trash2,
+} from 'lucide-react';
+import type { PlayDocument } from '../../types/playbook';
+
+interface PlayCardProps {
+  play: PlayDocument;
+  thumbnailUrl?: string;
+  selected: boolean;
+  onToggleSelect: (playId: string) => void;
+  onOpenEditor: (playId: string) => void;
+  onDuplicate: (playId: string) => void;
+  onFlipCopy: (playId: string) => void;
+  onAddToInstall: (playId: string) => void;
+  onRequestDelete: (play: PlayDocument) => void;
+}
+
+const TEMPO_BADGE_STYLES: Record<string, string> = {
+  Run: 'bg-amber-100 text-amber-900 border-amber-300',
+  Quick: 'bg-sky-100 text-sky-900 border-sky-300',
+  Intermediate: 'bg-indigo-100 text-indigo-900 border-indigo-300',
+  Deep: 'bg-red-100 text-red-900 border-red-300',
+  Screen: 'bg-emerald-100 text-emerald-900 border-emerald-300',
+  RPO: 'bg-teal-100 text-teal-900 border-teal-300',
+};
+
+export function PlayCard({
+  play,
+  thumbnailUrl,
+  selected,
+  onToggleSelect,
+  onOpenEditor,
+  onDuplicate,
+  onFlipCopy,
+  onAddToInstall,
+  onRequestDelete,
+}: PlayCardProps) {
+  const m = play.metadata;
+  const tierShort = m.tier.startsWith('Tier 1') ? 'Tier 1' : 'Tier 2';
+  const isFlip = m.direction === 'Flip (Boundary)';
+
+  return (
+    <article
+      data-testid={`play-card-${play.id}`}
+      className={`group relative flex flex-col overflow-hidden rounded-xl border bg-[#0F223D] shadow-md transition ${
+        selected
+          ? 'border-[#B91C1C] ring-2 ring-[#B91C1C]/60'
+          : 'border-[#253D63] hover:border-slate-400/70'
+      }`}
+    >
+      {/* Crisp White Diagram Preview */}
+      <div className="relative aspect-[1300/720] w-full overflow-hidden border-b border-slate-200 bg-white">
+        <button
+          type="button"
+          onClick={() => onOpenEditor(play.id)}
+          aria-label={`Open ${m.name} in editor`}
+          className="block h-full w-full p-2 focus:outline-none"
+        >
+          {thumbnailUrl ? (
+            <img
+              src={thumbnailUrl}
+              alt={`${m.name} diagram`}
+              className="h-full w-full object-contain transition duration-200 group-hover:scale-[1.02]"
+            />
+          ) : (
+            <div className="flex h-full w-full items-center justify-center rounded border border-dashed border-slate-300 text-xs font-medium text-slate-400">
+              No PNG preview yet
+            </div>
+          )}
+        </button>
+
+        {/* Bulk-selection checkbox */}
+        <button
+          type="button"
+          aria-label={`Select ${m.name}`}
+          aria-pressed={selected}
+          onClick={(e) => {
+            e.stopPropagation();
+            onToggleSelect(play.id);
+          }}
+          className={`absolute top-2.5 left-2.5 flex h-6 w-6 items-center justify-center rounded-md border shadow-sm transition ${
+            selected
+              ? 'border-[#B91C1C] bg-[#B91C1C] text-white opacity-100'
+              : 'border-slate-300 bg-white/95 text-transparent opacity-85 hover:border-slate-500 group-hover:opacity-100'
+          }`}
+        >
+          <Check className="h-3.5 w-3.5 stroke-[3]" />
+        </button>
+
+        {/* Direction Pill */}
+        <span
+          className={`pointer-events-none absolute top-2.5 right-2.5 rounded px-1.5 py-0.5 text-[10px] font-bold tracking-wide uppercase ${
+            isFlip
+              ? 'bg-amber-100 text-amber-900 border border-amber-300'
+              : 'bg-slate-100 text-slate-700 border border-slate-300'
+          }`}
+        >
+          {isFlip ? 'Flip' : 'Base'}
+        </span>
+      </div>
+
+      {/* Card Body */}
+      <div className="flex flex-1 flex-col justify-between gap-3 p-3.5">
+        <div>
+          <div className="flex items-start justify-between gap-2">
+            <button
+              type="button"
+              onClick={() => onOpenEditor(play.id)}
+              className="text-left text-sm font-bold leading-snug text-white hover:text-red-300"
+            >
+              {m.name}
+            </button>
+          </div>
+          <p className="mt-0.5 truncate text-xs text-slate-400">
+            {[m.formationName || 'Custom Alignment', m.family].filter(Boolean).join(' · ')}
+          </p>
+
+          <div className="mt-2.5 flex flex-wrap gap-1.5">
+            <span
+              className={`rounded border px-1.5 py-0.5 text-[10px] font-bold uppercase ${
+                TEMPO_BADGE_STYLES[m.tempoBucket] ?? 'bg-slate-100 text-slate-800 border-slate-300'
+              }`}
+            >
+              {m.tempoBucket}
+            </span>
+            <span
+              className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold ${
+                tierShort === 'Tier 1'
+                  ? 'border-emerald-500/40 bg-emerald-950/60 text-emerald-200'
+                  : 'border-slate-600 bg-slate-800 text-slate-300'
+              }`}
+            >
+              {tierShort}
+            </span>
+            <span className="rounded border border-[#253D63] bg-[#0B172A] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-200">
+              {m.routeStructure}
+            </span>
+            <span className="rounded border border-[#253D63] bg-[#0B172A] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-200">
+              {m.personnel}
+            </span>
+          </div>
+        </div>
+
+        {/* Quick Action Row */}
+        <div className="flex items-center justify-between gap-1 border-t border-[#253D63]/80 pt-2.5">
+          <button
+            type="button"
+            onClick={() => onOpenEditor(play.id)}
+            title="Open in Play Editor"
+            className="flex items-center gap-1 rounded-md bg-[#162C4E] px-2.5 py-1.5 text-[11px] font-semibold text-slate-100 transition hover:bg-[#1E3A64]"
+          >
+            <PenTool className="h-3 w-3" />
+            <span>Edit</span>
+          </button>
+
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => onDuplicate(play.id)}
+              title="Duplicate play"
+              aria-label={`Duplicate ${m.name}`}
+              className="rounded-md p-1.5 text-slate-300 transition hover:bg-[#162C4E] hover:text-white"
+            >
+              <Copy className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => onFlipCopy(play.id)}
+              title="1-Click Mirror / Flip (Create Flip Copy)"
+              aria-label={`Create Flip copy of ${m.name}`}
+              className="rounded-md p-1.5 text-slate-300 transition hover:bg-[#162C4E] hover:text-amber-300"
+            >
+              <FlipHorizontal2 className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => onAddToInstall(play.id)}
+              title="Add to Install Deck"
+              aria-label={`Add ${m.name} to Install`}
+              className="rounded-md p-1.5 text-slate-300 transition hover:bg-[#162C4E] hover:text-emerald-300"
+            >
+              <FolderPlus className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => onRequestDelete(play)}
+              title="Delete play"
+              aria-label={`Delete ${m.name}`}
+              className="rounded-md p-1.5 text-slate-400 transition hover:bg-red-950/70 hover:text-red-300"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+      </div>
+    </article>
+  );
+}

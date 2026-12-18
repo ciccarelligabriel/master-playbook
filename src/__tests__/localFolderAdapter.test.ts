@@ -1,0 +1,173 @@
+import { describe, expect, it } from 'vitest';
+import { LocalFolderStorageAdapter } from '../storage/localFolderAdapter';
+import type { FormationTemplate, InstallManifest } from '../types/playbook';
+import { createNewPlay } from '../utils/defaults';
+
+class FakeFileHandle {
+  readonly kind = 'file' as const;
+  readonly name: string;
+  private data: string | Blob = '';
+
+  constructor(name: string, initialData: string | Blob = '') {
+    this.name = name;
+    this.data = initialData;
+  }
+
+  async getFile(): Promise<File> {
+    const content =
+      this.data instanceof Blob ? this.data : new Blob([this.data], { type: 'text/plain' });
+    return new File([content], this.name, { type: content.type });
+  }
+
+  async createWritable() {
+    let buffer: string | Blob = '';
+    const commit = (val: string | Blob) => {
+      this.data = val;
+    };
+    return {
+      write: async (chunk: string | Blob) => {
+        buffer = chunk;
+      },
+      close: async () => {
+        commit(buffer);
+      },
+      abort: async () => {
+        // no-op
+      },
+    };
+  }
+}
+
+class FakeDirectoryHandle {
+  readonly kind = 'directory' as const;
+  readonly name: string;
+  private dirs = new Map<string, FakeDirectoryHandle>();
+  private files = new Map<string, FakeFileHandle>();
+
+  constructor(name: string) {
+    this.name = name;
+  }
+
+  async getDirectoryHandle(name: string, opts?: { create?: boolean }) {
+    const existing = this.dirs.get(name);
+    if (existing) return existing;
+    if (opts?.create) {
+      const next = new FakeDirectoryHandle(name);
+      this.dirs.set(name, next);
+      return next;
+    }
+    throw new DOMException('Not found', 'NotFoundError');
+  }
+
+  async getFileHandle(name: string, opts?: { create?: boolean }) {
+    const existing = this.files.get(name);
+    if (existing) return existing;
+    if (opts?.create) {
+      const next = new FakeFileHandle(name);
+      this.files.set(name, next);
+      return next;
+    }
+    throw new DOMException('Not found', 'NotFoundError');
+  }
+
+  async removeEntry(name: string) {
+    if (!this.files.delete(name) && !this.dirs.delete(name)) {
+      throw new DOMException('Not found', 'NotFoundError');
+    }
+  }
+
+  async *values() {
+    for (const d of this.dirs.values()) yield d;
+    for (const f of this.files.values()) yield f;
+  }
+
+  hasDir(name: string): boolean {
+    return this.dirs.has(name);
+  }
+
+  hasFile(name: string): boolean {
+    return this.files.has(name);
+  }
+}
+
+describe('LocalFolderStorageAdapter', () => {
+  it('auto-creates subfolders and default config.json on initStructure', async () => {
+    const root = new FakeDirectoryHandle('MasterPlaybook');
+    const adapter = new LocalFolderStorageAdapter(
+      root as unknown as FileSystemDirectoryHandle,
+    );
+
+    const config = await adapter.initStructure();
+    expect(root.hasDir('brands')).toBe(true);
+    expect(root.hasDir('formations')).toBe(true);
+    expect(root.hasDir('plays')).toBe(true);
+    expect(root.hasDir('installs')).toBe(true);
+    expect(root.hasFile('config.json')).toBe(true);
+    expect(config.brands[0].primaryColor).toBe('#0F223D');
+    expect(config.brands[0].accentColor).toBe('#B91C1C');
+  });
+
+  it('writes one .json + one .png per play and deletes both cleanly', async () => {
+    const root = new FakeDirectoryHandle('MasterPlaybook');
+    const adapter = new LocalFolderStorageAdapter(
+      root as unknown as FileSystemDirectoryHandle,
+    );
+    await adapter.initStructure();
+
+    const play = createNewPlay();
+    play.metadata.name = 'Boundary Mesh';
+    const pngBlob = new Blob(['fake-png'], { type: 'image/png' });
+
+    await adapter.savePlay(play, pngBlob);
+
+    const playsDir = await root.getDirectoryHandle('plays');
+    expect(playsDir.hasFile(`${play.id}.json`)).toBe(true);
+    expect(playsDir.hasFile(`${play.id}.png`)).toBe(true);
+
+    const listed = await adapter.listPlays();
+    expect(listed).toHaveLength(1);
+    expect(listed[0].metadata.name).toBe('Boundary Mesh');
+
+    const loadedBlob = await adapter.getPlayPngBlob(play.id);
+    expect(loadedBlob).not.toBeNull();
+
+    await adapter.deletePlay(play.id);
+    expect(playsDir.hasFile(`${play.id}.json`)).toBe(false);
+    expect(playsDir.hasFile(`${play.id}.png`)).toBe(false);
+    expect(await adapter.listPlays()).toHaveLength(0);
+  });
+
+  it('saves and lists formation templates and install manifests', async () => {
+    const root = new FakeDirectoryHandle('MasterPlaybook');
+    const adapter = new LocalFolderStorageAdapter(
+      root as unknown as FileSystemDirectoryHandle,
+    );
+    await adapter.initStructure();
+
+    const formation: FormationTemplate = {
+      schemaVersion: 1,
+      id: 'form-1',
+      name: 'Quads Field',
+      players: [],
+      createdAt: new Date().toISOString(),
+    };
+    await adapter.saveFormation(formation);
+    expect((await adapter.listFormations()).map((f) => f.name)).toEqual(['Quads Field']);
+
+    const install: InstallManifest = {
+      schemaVersion: 1,
+      id: 'inst-1',
+      title: 'Week 1 Install',
+      teamLevel: 'Varsity',
+      brandId: 'default-studio',
+      seasonDate: '2026-09-01',
+      slides: [{ id: 's1', type: 'play-card', playId: 'p1' }],
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+    await adapter.saveInstall(install);
+    const installs = await adapter.listInstalls();
+    expect(installs).toHaveLength(1);
+    expect(installs[0].slides[0].playId).toBe('p1');
+  });
+});

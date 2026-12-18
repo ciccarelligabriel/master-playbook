@@ -1,0 +1,1290 @@
+import { Check, X } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Circle, Ellipse, Group, Layer, Line, Rect, Stage, Text } from 'react-konva';
+import type Konva from 'konva';
+import type {
+  CanvasTool,
+  DefensePlayer,
+  LineEnding,
+  PlayAnnotation,
+  PlayCanvasState,
+  PlayPlayer,
+  PlayRoute,
+  PlayZone,
+  RoutePoint,
+  WaggleStyle,
+} from '../../types/playbook';
+import { ROUTE_COLOR_SWATCHES } from '../../utils/defaults';
+import {
+  PX_PER_YARD,
+  STAGE_HEIGHT,
+  STAGE_WIDTH,
+  buildZigzagPoints,
+  canvasToYard,
+  clampFieldYard,
+  distanceYards,
+  roundYard,
+  routePointsToCanvasFlat,
+  snapValue,
+  yardToCanvas,
+} from '../../utils/fieldGeometry';
+import { FieldLayer } from './FieldLayer';
+import { PlayerEditPopover, type EditingPlayerTarget } from './PlayerEditPopover';
+import { RouteShape } from './RouteShape';
+
+export type SelectedElement =
+  | { kind: 'route'; id: string }
+  | { kind: 'zone'; id: string }
+  | { kind: 'annotation'; id: string }
+  | null;
+
+interface DraftRoute {
+  tool: CanvasTool;
+  playerId?: string;
+  points: RoutePoint[];
+}
+
+interface DraftZone {
+  tool: CanvasTool;
+  startX: number;
+  startY: number;
+  endX: number;
+  endY: number;
+}
+
+interface AnnotationDraftModal {
+  mode: 'create' | 'edit';
+  id?: string;
+  x: number;
+  y: number;
+  text: string;
+  color: string;
+  fontSize: number;
+}
+
+interface PlayCanvasProps {
+  canvas: PlayCanvasState;
+  activeTool: CanvasTool;
+  activeColor: string;
+  activeEnding: LineEnding;
+  activeWaggleStyle: WaggleStyle;
+  activeZoneShape: 'oval' | 'rect';
+  selectedElement: SelectedElement;
+  onSelectElement: (sel: SelectedElement) => void;
+  onChangeCanvas: (
+    updater: (prev: PlayCanvasState) => PlayCanvasState,
+    recordHistory?: boolean,
+  ) => void;
+  onCommitCanvasTransition: (before: PlayCanvasState, after: PlayCanvasState) => void;
+  onSelectTool: (tool: CanvasTool) => void;
+}
+
+export function PlayCanvas({
+  canvas,
+  activeTool,
+  activeColor,
+  activeEnding,
+  activeWaggleStyle,
+  activeZoneShape,
+  selectedElement,
+  onSelectElement,
+  onChangeCanvas,
+  onCommitCanvasTransition,
+  onSelectTool,
+}: PlayCanvasProps) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const stageRef = useRef<Konva.Stage | null>(null);
+  const [stageScale, setStageScale] = useState(0.75);
+
+  const [draftRoute, setDraftRoute] = useState<DraftRoute | null>(null);
+  const [hoverPoint, setHoverPoint] = useState<RoutePoint | null>(null);
+  const [draftZone, setDraftZone] = useState<DraftZone | null>(null);
+  const [editingPlayer, setEditingPlayer] = useState<EditingPlayerTarget | null>(null);
+  const [annotationModal, setAnnotationModal] = useState<AnnotationDraftModal | null>(
+    null,
+  );
+
+  // Refs for clean drag-to-undo snapshots
+  const dragBeforeRef = useRef<PlayCanvasState | null>(null);
+  const latestCanvasRef = useRef<PlayCanvasState>(canvas);
+
+  useEffect(() => {
+    latestCanvasRef.current = canvas;
+  }, [canvas]);
+
+  const isRouteTool =
+    activeTool === 'straight' ||
+    activeTool === 'curved' ||
+    activeTool === 'waggle' ||
+    activeTool === 'block';
+
+  const activeDraftRoute =
+    isRouteTool && draftRoute?.tool === activeTool ? draftRoute : null;
+  const activeDraftZone =
+    activeTool === 'zone' && draftZone?.tool === 'zone' ? draftZone : null;
+
+  // ResizeObserver for crisp responsive fit
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+
+    const updateSize = () => {
+      const padding = 24;
+      const availW = Math.max(320, el.clientWidth - padding);
+      const availH = Math.max(240, el.clientHeight - padding);
+      const scaleW = availW / STAGE_WIDTH;
+      const scaleH = availH / STAGE_HEIGHT;
+      setStageScale(Math.max(0.25, Math.min(scaleW, scaleH, 1.15)));
+    };
+
+    updateSize();
+    const observer = new ResizeObserver(updateSize);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  const finishDraftRoute = useCallback(
+    (pointsOverride?: RoutePoint[]) => {
+      if (!activeDraftRoute) return;
+      const pts = pointsOverride ?? activeDraftRoute.points;
+      if (pts.length >= 2) {
+        const lineType =
+          activeTool === 'curved'
+            ? 'curved'
+            : activeTool === 'waggle'
+              ? 'waggle'
+              : activeTool === 'block'
+                ? 'block'
+                : 'straight';
+
+        const newRoute: PlayRoute = {
+          id: crypto.randomUUID(),
+          playerId: activeDraftRoute.playerId,
+          lineType,
+          waggleStyle: lineType === 'waggle' ? activeWaggleStyle : undefined,
+          ending: activeEnding,
+          color: activeColor,
+          strokeWidth: lineType === 'block' ? 3.2 : 3,
+          points: pts,
+        };
+
+        onChangeCanvas(
+          (prev) => ({
+            ...prev,
+            routes: [...prev.routes, newRoute],
+          }),
+          true,
+        );
+        onSelectElement({ kind: 'route', id: newRoute.id });
+      }
+      setDraftRoute(null);
+      setHoverPoint(null);
+    },
+    [
+      activeColor,
+      activeDraftRoute,
+      activeEnding,
+      activeTool,
+      activeWaggleStyle,
+      onChangeCanvas,
+      onSelectElement,
+    ],
+  );
+
+  // Enter / Escape keyboard shortcuts for active route draft
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT')
+      ) {
+        return;
+      }
+
+      if (e.key === 'Enter' && activeDraftRoute) {
+        e.preventDefault();
+        finishDraftRoute();
+      } else if (e.key === 'Escape') {
+        if (activeDraftRoute) {
+          e.preventDefault();
+          setDraftRoute(null);
+          setHoverPoint(null);
+        } else if (selectedElement) {
+          onSelectElement(null);
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [activeDraftRoute, finishDraftRoute, onSelectElement, selectedElement]);
+
+  const getYardPointer = useCallback((): RoutePoint | null => {
+    const stage = stageRef.current;
+    if (!stage) return null;
+    const pos = stage.getRelativePointerPosition();
+    if (!pos) return null;
+    const raw = canvasToYard(pos.x, pos.y);
+    return clampFieldYard(
+      snapValue(raw.x, canvas.snapStepYards, canvas.gridSnap),
+      snapValue(raw.y, canvas.snapStepYards, canvas.gridSnap),
+    );
+  }, [canvas.gridSnap, canvas.snapStepYards]);
+
+  const findNearestOffensePlayer = useCallback(
+    (pt: RoutePoint, maxRadiusYards = 1.6): PlayPlayer | null => {
+      let best: PlayPlayer | null = null;
+      let bestDist = maxRadiusYards;
+      for (const p of canvas.offense) {
+        const d = Math.hypot(p.x - pt.x, p.y - pt.y);
+        if (d <= bestDist) {
+          bestDist = d;
+          best = p;
+        }
+      }
+      return best;
+    },
+    [canvas.offense],
+  );
+
+  const handleStageMouseDown = (e: Konva.KonvaEventObject<MouseEvent>) => {
+    if (e.evt.button !== 0) return;
+
+    if (activeTool === 'zone') {
+      const pt = getYardPointer();
+      if (!pt) return;
+      setDraftZone({
+        tool: 'zone',
+        startX: pt.x,
+        startY: pt.y,
+        endX: pt.x,
+        endY: pt.y,
+      });
+      return;
+    }
+
+    if (activeTool === 'select' && e.target === e.target.getStage()) {
+      onSelectElement(null);
+    }
+  };
+
+  const handleStageMouseMove = () => {
+    if (activeDraftRoute) {
+      const pt = getYardPointer();
+      if (pt) setHoverPoint(pt);
+      return;
+    }
+    if (activeDraftZone) {
+      const pt = getYardPointer();
+      if (pt) {
+        setDraftZone((prev) => (prev ? { ...prev, endX: pt.x, endY: pt.y } : null));
+      }
+    }
+  };
+
+  const handleStageMouseUp = () => {
+    if (activeDraftZone) {
+      const minX = Math.min(activeDraftZone.startX, activeDraftZone.endX);
+      const maxX = Math.max(activeDraftZone.startX, activeDraftZone.endX);
+      const minY = Math.min(activeDraftZone.startY, activeDraftZone.endY);
+      const maxY = Math.max(activeDraftZone.startY, activeDraftZone.endY);
+      const width = roundYard(maxX - minX);
+      const height = roundYard(maxY - minY);
+
+      if (width >= 1 && height >= 1) {
+        const newZone: PlayZone = {
+          id: crypto.randomUUID(),
+          shape: activeZoneShape,
+          x: activeZoneShape === 'rect' ? minX : roundYard((minX + maxX) / 2),
+          y: activeZoneShape === 'rect' ? minY : roundYard((minY + maxY) / 2),
+          width,
+          height,
+          fill: activeColor,
+          stroke: activeColor,
+          opacity: 0.18,
+        };
+        onChangeCanvas(
+          (prev) => ({
+            ...prev,
+            zones: [...prev.zones, newZone],
+          }),
+          true,
+        );
+        onSelectElement({ kind: 'zone', id: newZone.id });
+        onSelectTool('select');
+      }
+      setDraftZone(null);
+    }
+  };
+
+  const handleStageClick = (e: Konva.KonvaEventObject<MouseEvent>) => {
+    if (e.evt.button !== 0) return;
+
+    if (activeTool === 'text') {
+      const pt = getYardPointer();
+      if (!pt) return;
+      setAnnotationModal({
+        mode: 'create',
+        x: pt.x,
+        y: pt.y,
+        text: '',
+        color: activeColor,
+        fontSize: 15,
+      });
+      return;
+    }
+
+    if (!isRouteTool) return;
+    // Ignore the second click of a double-click so onDblClick cleanly terminates
+    if (e.evt.detail >= 2) return;
+
+    const pt = getYardPointer();
+    if (!pt) return;
+
+    if (!activeDraftRoute) {
+      const snappedPlayer = findNearestOffensePlayer(pt);
+      const startPt = snappedPlayer ? { x: snappedPlayer.x, y: snappedPlayer.y } : pt;
+      setDraftRoute({
+        tool: activeTool,
+        playerId: snappedPlayer?.id,
+        points: [startPt],
+      });
+      setHoverPoint(startPt);
+      return;
+    }
+
+    const lastPt = activeDraftRoute.points[activeDraftRoute.points.length - 1];
+    if (distanceYards(lastPt, pt) < 0.25) return;
+
+    setDraftRoute((prev) =>
+      prev ? { ...prev, points: [...prev.points, pt] } : null,
+    );
+  };
+
+  const handleStageDblClick = (e: Konva.KonvaEventObject<MouseEvent>) => {
+    if (!activeDraftRoute) return;
+    e.cancelBubble = true;
+    const pt = getYardPointer();
+    let finalPoints = activeDraftRoute.points;
+    if (pt) {
+      const last = finalPoints[finalPoints.length - 1];
+      if (distanceYards(last, pt) >= 0.35) {
+        finalPoints = [...finalPoints, pt];
+      }
+    }
+    finishDraftRoute(finalPoints);
+  };
+
+  const handlePlayerClickInRouteMode = (player: PlayPlayer) => {
+    if (!isRouteTool) return;
+    const playerPt = { x: player.x, y: player.y };
+    if (!activeDraftRoute) {
+      setDraftRoute({
+        tool: activeTool,
+        playerId: player.id,
+        points: [playerPt],
+      });
+      setHoverPoint(playerPt);
+    } else {
+      const last = activeDraftRoute.points[activeDraftRoute.points.length - 1];
+      if (distanceYards(last, playerPt) >= 0.25) {
+        setDraftRoute((prev) =>
+          prev ? { ...prev, points: [...prev.points, playerPt] } : null,
+        );
+      }
+    }
+  };
+
+  const handleOffenseDragMove = (
+    player: PlayPlayer,
+    e: Konva.KonvaEventObject<DragEvent>,
+  ) => {
+    const raw = canvasToYard(e.target.x(), e.target.y());
+    const snapped = clampFieldYard(
+      snapValue(raw.x, canvas.snapStepYards, canvas.gridSnap),
+      snapValue(raw.y, canvas.snapStepYards, canvas.gridSnap),
+    );
+    const nextPos = yardToCanvas(snapped.x, snapped.y);
+    e.target.position({ x: nextPos.cx, y: nextPos.cy });
+
+    const dx = roundYard(snapped.x - player.x);
+    const dy = roundYard(snapped.y - player.y);
+    if (dx === 0 && dy === 0) return;
+
+    onChangeCanvas(
+      (prev) => ({
+        ...prev,
+        offense: prev.offense.map((p) =>
+          p.id === player.id ? { ...p, x: snapped.x, y: snapped.y } : p,
+        ),
+        routes: prev.routes.map((r) =>
+          r.playerId === player.id
+            ? {
+                ...r,
+                points: r.points.map((pt) => ({
+                  x: roundYard(pt.x + dx),
+                  y: roundYard(pt.y + dy),
+                })),
+              }
+            : r,
+        ),
+      }),
+      false,
+    );
+  };
+
+  const handleDefenseDragMove = (
+    def: DefensePlayer,
+    e: Konva.KonvaEventObject<DragEvent>,
+  ) => {
+    const raw = canvasToYard(e.target.x(), e.target.y());
+    const snapped = clampFieldYard(
+      snapValue(raw.x, canvas.snapStepYards, canvas.gridSnap),
+      snapValue(raw.y, canvas.snapStepYards, canvas.gridSnap),
+    );
+    const nextPos = yardToCanvas(snapped.x, snapped.y);
+    e.target.position({ x: nextPos.cx, y: nextPos.cy });
+
+    onChangeCanvas(
+      (prev) => ({
+        ...prev,
+        defense: prev.defense.map((d) =>
+          d.id === def.id ? { ...d, x: snapped.x, y: snapped.y } : d,
+        ),
+      }),
+      false,
+    );
+  };
+
+  const renderDraftPreview = () => {
+    if (!activeDraftRoute || activeDraftRoute.points.length === 0) return null;
+    const pts = hoverPoint
+      ? [...activeDraftRoute.points, hoverPoint]
+      : activeDraftRoute.points;
+    if (pts.length < 2) {
+      const start = yardToCanvas(pts[0].x, pts[0].y);
+      return (
+        <Circle
+          x={start.cx}
+          y={start.cy}
+          radius={5}
+          fill={activeColor}
+          opacity={0.7}
+          listening={false}
+        />
+      );
+    }
+
+    const flat = routePointsToCanvasFlat(pts);
+    const drawPts =
+      activeTool === 'waggle' && activeWaggleStyle === 'zigzag'
+        ? buildZigzagPoints(flat)
+        : flat;
+
+    return (
+      <Line
+        points={drawPts}
+        stroke={activeColor}
+        strokeWidth={3}
+        opacity={0.78}
+        tension={activeTool === 'curved' ? 0.45 : 0}
+        dash={
+          activeTool === 'waggle' && activeWaggleStyle === 'dashed'
+            ? [9, 6]
+            : [6, 4]
+        }
+        lineCap="round"
+        lineJoin="round"
+        listening={false}
+      />
+    );
+  };
+
+  const renderDraftZonePreview = () => {
+    if (!activeDraftZone) return null;
+    const minX = Math.min(activeDraftZone.startX, activeDraftZone.endX);
+    const maxX = Math.max(activeDraftZone.startX, activeDraftZone.endX);
+    const minY = Math.min(activeDraftZone.startY, activeDraftZone.endY);
+    const maxY = Math.max(activeDraftZone.startY, activeDraftZone.endY);
+    const wPx = Math.max(6, (maxX - minX) * PX_PER_YARD);
+    const hPx = Math.max(6, (maxY - minY) * PX_PER_YARD);
+
+    if (activeZoneShape === 'rect') {
+      const topLeft = yardToCanvas(minX, maxY);
+      return (
+        <Rect
+          x={topLeft.cx}
+          y={topLeft.cy}
+          width={wPx}
+          height={hPx}
+          fill={activeColor}
+          stroke={activeColor}
+          strokeWidth={1.8}
+          dash={[6, 4]}
+          opacity={0.2}
+          listening={false}
+        />
+      );
+    }
+
+    const center = yardToCanvas((minX + maxX) / 2, (minY + maxY) / 2);
+    return (
+      <Ellipse
+        x={center.cx}
+        y={center.cy}
+        radiusX={wPx / 2}
+        radiusY={hPx / 2}
+        fill={activeColor}
+        stroke={activeColor}
+        strokeWidth={1.8}
+        dash={[6, 4]}
+        opacity={0.2}
+        listening={false}
+      />
+    );
+  };
+
+  const cursorClass =
+    activeTool === 'select'
+      ? 'cursor-default'
+      : activeTool === 'text'
+        ? 'cursor-text'
+        : 'cursor-crosshair';
+
+  return (
+    <div
+      ref={containerRef}
+      className="relative flex flex-1 items-center justify-center overflow-hidden bg-[#0B172A] p-3"
+    >
+      {/* Active route drawing helper pill */}
+      {activeDraftRoute && (
+        <div className="absolute top-4 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 rounded-full border border-[#253D63] bg-[#0F223D]/95 px-3.5 py-1.5 text-xs text-slate-200 shadow-xl">
+          <span>
+            {activeDraftRoute.points.length} pt
+            {activeDraftRoute.points.length === 1 ? '' : 's'} — click to add break,{' '}
+            <strong>double-click</strong> or press{' '}
+            <kbd className="rounded bg-[#0B172A] px-1 font-mono text-[10px]">Enter</kbd>
+          </span>
+          {activeDraftRoute.points.length >= 2 && (
+            <button
+              id="btn-finish-route-draft"
+              type="button"
+              onClick={() => finishDraftRoute()}
+              className="flex items-center gap-1 rounded-full bg-[#B91C1C] px-2.5 py-0.5 text-[11px] font-semibold text-white hover:bg-[#991B1B]"
+            >
+              <Check className="h-3 w-3" />
+              <span>Done</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              setDraftRoute(null);
+              setHoverPoint(null);
+            }}
+            className="rounded-full p-0.5 text-slate-400 hover:bg-white/10 hover:text-white"
+            title="Cancel (Esc)"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* Crisp White Diagram Card */}
+      <div
+        className={`relative overflow-hidden rounded-xl border border-slate-300/90 bg-white shadow-2xl ${cursorClass}`}
+        style={{
+          width: Math.round(STAGE_WIDTH * stageScale),
+          height: Math.round(STAGE_HEIGHT * stageScale),
+        }}
+      >
+        <Stage
+          ref={stageRef}
+          width={Math.round(STAGE_WIDTH * stageScale)}
+          height={Math.round(STAGE_HEIGHT * stageScale)}
+          scaleX={stageScale}
+          scaleY={stageScale}
+          onMouseDown={handleStageMouseDown}
+          onMouseMove={handleStageMouseMove}
+          onMouseUp={handleStageMouseUp}
+          onClick={handleStageClick}
+          onDblClick={handleStageDblClick}
+        >
+          <FieldLayer
+            fieldView={canvas.fieldView}
+            ballPlacement={canvas.ballPlacement}
+            gridSnap={canvas.gridSnap}
+            snapStepYards={canvas.snapStepYards}
+          />
+
+          <Layer>
+            {/* 1. Shaded Zones */}
+            {canvas.zones.map((zone) => {
+              const isSelected =
+                selectedElement?.kind === 'zone' && selectedElement.id === zone.id;
+              const isRect = zone.shape === 'rect';
+              const pos = isRect
+                ? yardToCanvas(zone.x, zone.y + zone.height)
+                : yardToCanvas(zone.x, zone.y);
+              const wPx = zone.width * PX_PER_YARD;
+              const hPx = zone.height * PX_PER_YARD;
+
+              const cornerHandlePos = isRect
+                ? yardToCanvas(zone.x + zone.width, zone.y)
+                : yardToCanvas(zone.x + zone.width / 2, zone.y - zone.height / 2);
+
+              return (
+                <Group key={zone.id}>
+                  {isRect ? (
+                    <Rect
+                      x={pos.cx}
+                      y={pos.cy}
+                      width={wPx}
+                      height={hPx}
+                      fill={zone.fill}
+                      stroke={isSelected ? '#2563EB' : zone.stroke}
+                      strokeWidth={isSelected ? 2.5 : 1.8}
+                      dash={[6, 4]}
+                      opacity={zone.opacity}
+                      cornerRadius={6}
+                      draggable={activeTool === 'select'}
+                      listening={activeTool === 'select'}
+                      onClick={(e) => {
+                        if (activeTool !== 'select') return;
+                        e.cancelBubble = true;
+                        onSelectElement({ kind: 'zone', id: zone.id });
+                      }}
+                      onDragStart={() => {
+                        dragBeforeRef.current = latestCanvasRef.current;
+                      }}
+                      onDragMove={(e) => {
+                        const topLeftYard = canvasToYard(e.target.x(), e.target.y());
+                        const nextX = snapValue(
+                          topLeftYard.x,
+                          canvas.snapStepYards,
+                          canvas.gridSnap,
+                        );
+                        const nextY = snapValue(
+                          topLeftYard.y - zone.height,
+                          canvas.snapStepYards,
+                          canvas.gridSnap,
+                        );
+                        const snappedCanvas = yardToCanvas(nextX, nextY + zone.height);
+                        e.target.position({ x: snappedCanvas.cx, y: snappedCanvas.cy });
+                        onChangeCanvas(
+                          (prev) => ({
+                            ...prev,
+                            zones: prev.zones.map((z) =>
+                              z.id === zone.id ? { ...z, x: nextX, y: nextY } : z,
+                            ),
+                          }),
+                          false,
+                        );
+                      }}
+                      onDragEnd={() => {
+                        if (dragBeforeRef.current) {
+                          onCommitCanvasTransition(
+                            dragBeforeRef.current,
+                            latestCanvasRef.current,
+                          );
+                          dragBeforeRef.current = null;
+                        }
+                      }}
+                    />
+                  ) : (
+                    <Ellipse
+                      x={pos.cx}
+                      y={pos.cy}
+                      radiusX={wPx / 2}
+                      radiusY={hPx / 2}
+                      fill={zone.fill}
+                      stroke={isSelected ? '#2563EB' : zone.stroke}
+                      strokeWidth={isSelected ? 2.5 : 1.8}
+                      dash={[6, 4]}
+                      opacity={zone.opacity}
+                      draggable={activeTool === 'select'}
+                      listening={activeTool === 'select'}
+                      onClick={(e) => {
+                        if (activeTool !== 'select') return;
+                        e.cancelBubble = true;
+                        onSelectElement({ kind: 'zone', id: zone.id });
+                      }}
+                      onDragStart={() => {
+                        dragBeforeRef.current = latestCanvasRef.current;
+                      }}
+                      onDragMove={(e) => {
+                        const raw = canvasToYard(e.target.x(), e.target.y());
+                        const nextX = snapValue(
+                          raw.x,
+                          canvas.snapStepYards,
+                          canvas.gridSnap,
+                        );
+                        const nextY = snapValue(
+                          raw.y,
+                          canvas.snapStepYards,
+                          canvas.gridSnap,
+                        );
+                        const snappedCanvas = yardToCanvas(nextX, nextY);
+                        e.target.position({ x: snappedCanvas.cx, y: snappedCanvas.cy });
+                        onChangeCanvas(
+                          (prev) => ({
+                            ...prev,
+                            zones: prev.zones.map((z) =>
+                              z.id === zone.id ? { ...z, x: nextX, y: nextY } : z,
+                            ),
+                          }),
+                          false,
+                        );
+                      }}
+                      onDragEnd={() => {
+                        if (dragBeforeRef.current) {
+                          onCommitCanvasTransition(
+                            dragBeforeRef.current,
+                            latestCanvasRef.current,
+                          );
+                          dragBeforeRef.current = null;
+                        }
+                      }}
+                    />
+                  )}
+
+                  {/* Bottom-right resize handle for selected zone */}
+                  {isSelected && activeTool === 'select' && (
+                    <Circle
+                      x={cornerHandlePos.cx}
+                      y={cornerHandlePos.cy}
+                      radius={6}
+                      fill="#FFFFFF"
+                      stroke="#2563EB"
+                      strokeWidth={2}
+                      draggable
+                      onDragStart={() => {
+                        dragBeforeRef.current = latestCanvasRef.current;
+                      }}
+                      onDragMove={(e) => {
+                        const cornerYard = canvasToYard(e.target.x(), e.target.y());
+                        if (isRect) {
+                          const nextW = Math.max(
+                            1.5,
+                            roundYard(cornerYard.x - zone.x),
+                          );
+                          const topEdgeY = zone.y + zone.height;
+                          const nextH = Math.max(
+                            1.5,
+                            roundYard(topEdgeY - cornerYard.y),
+                          );
+                          const nextY = roundYard(topEdgeY - nextH);
+                          onChangeCanvas(
+                            (prev) => ({
+                              ...prev,
+                              zones: prev.zones.map((z) =>
+                                z.id === zone.id
+                                  ? { ...z, y: nextY, width: nextW, height: nextH }
+                                  : z,
+                              ),
+                            }),
+                            false,
+                          );
+                        } else {
+                          const nextW = Math.max(
+                            2,
+                            roundYard(Math.abs(cornerYard.x - zone.x) * 2),
+                          );
+                          const nextH = Math.max(
+                            2,
+                            roundYard(Math.abs(zone.y - cornerYard.y) * 2),
+                          );
+                          onChangeCanvas(
+                            (prev) => ({
+                              ...prev,
+                              zones: prev.zones.map((z) =>
+                                z.id === zone.id
+                                  ? { ...z, width: nextW, height: nextH }
+                                  : z,
+                              ),
+                            }),
+                            false,
+                          );
+                        }
+                      }}
+                      onDragEnd={() => {
+                        if (dragBeforeRef.current) {
+                          onCommitCanvasTransition(
+                            dragBeforeRef.current,
+                            latestCanvasRef.current,
+                          );
+                          dragBeforeRef.current = null;
+                        }
+                      }}
+                    />
+                  )}
+                </Group>
+              );
+            })}
+
+            {renderDraftZonePreview()}
+
+            {/* 2. Routes & Blocking Lines */}
+            {canvas.routes.map((route) => (
+              <RouteShape
+                key={route.id}
+                route={route}
+                isSelected={
+                  selectedElement?.kind === 'route' && selectedElement.id === route.id
+                }
+                canInteract={activeTool === 'select'}
+                gridSnap={canvas.gridSnap}
+                snapStepYards={canvas.snapStepYards}
+                onSelect={(id) => onSelectElement({ kind: 'route', id })}
+                onUpdatePoint={(routeId, ptIdx, nextX, nextY) => {
+                  if (!dragBeforeRef.current) {
+                    dragBeforeRef.current = latestCanvasRef.current;
+                  }
+                  onChangeCanvas(
+                    (prev) => ({
+                      ...prev,
+                      routes: prev.routes.map((r) =>
+                        r.id === routeId
+                          ? {
+                              ...r,
+                              points: r.points.map((pt, idx) =>
+                                idx === ptIdx ? { x: nextX, y: nextY } : pt,
+                              ),
+                            }
+                          : r,
+                      ),
+                    }),
+                    false,
+                  );
+                }}
+                onCommit={() => {
+                  if (dragBeforeRef.current) {
+                    onCommitCanvasTransition(
+                      dragBeforeRef.current,
+                      latestCanvasRef.current,
+                    );
+                    dragBeforeRef.current = null;
+                  }
+                }}
+              />
+            ))}
+
+            {renderDraftPreview()}
+
+            {/* 3. Offensive 12 Players */}
+            {canvas.offense.map((player) => {
+              const { cx, cy } = yardToCanvas(player.x, player.y);
+              const fontSize =
+                player.label.length >= 4 ? 9 : player.label.length === 3 ? 10 : 11;
+
+              return (
+                <Group
+                  key={player.id}
+                  x={cx}
+                  y={cy}
+                  draggable={activeTool === 'select'}
+                  onClick={(e) => {
+                    if (isRouteTool) {
+                      if (e.evt.detail >= 2) return;
+                      e.cancelBubble = true;
+                      handlePlayerClickInRouteMode(player);
+                    }
+                  }}
+                  onDblClick={(e) => {
+                    if (isRouteTool) return;
+                    e.cancelBubble = true;
+                    setEditingPlayer({
+                      kind: 'offense',
+                      id: player.id,
+                      label: player.label,
+                      shape: player.shape,
+                      fill: player.fill,
+                      stroke: player.stroke,
+                      textColor: player.textColor,
+                    });
+                  }}
+                  onDragStart={() => {
+                    dragBeforeRef.current = latestCanvasRef.current;
+                  }}
+                  onDragMove={(e) => handleOffenseDragMove(player, e)}
+                  onDragEnd={() => {
+                    if (dragBeforeRef.current) {
+                      onCommitCanvasTransition(
+                        dragBeforeRef.current,
+                        latestCanvasRef.current,
+                      );
+                      dragBeforeRef.current = null;
+                    }
+                  }}
+                >
+                  {player.shape === 'square' ? (
+                    <Rect
+                      x={-13}
+                      y={-13}
+                      width={26}
+                      height={26}
+                      cornerRadius={4}
+                      fill={player.fill}
+                      stroke={player.stroke}
+                      strokeWidth={2.2}
+                    />
+                  ) : (
+                    <Circle
+                      x={0}
+                      y={0}
+                      radius={14}
+                      fill={player.fill}
+                      stroke={player.stroke}
+                      strokeWidth={2.2}
+                    />
+                  )}
+
+                  <Text
+                    x={-16}
+                    y={-fontSize / 2 - 1}
+                    width={32}
+                    align="center"
+                    text={player.label}
+                    fontSize={fontSize}
+                    fontFamily="Inter, sans-serif"
+                    fontStyle="bold"
+                    fill={player.textColor}
+                    listening={false}
+                  />
+                </Group>
+              );
+            })}
+
+            {/* 4. Defensive 12-Man Overlay */}
+            {canvas.showDefense &&
+              canvas.defense.map((def) => {
+                const { cx, cy } = yardToCanvas(def.x, def.y);
+                const fontSize = def.label.length >= 3 ? 9.5 : 11;
+                return (
+                  <Group
+                    key={def.id}
+                    x={cx}
+                    y={cy}
+                    draggable={activeTool === 'select'}
+                    onDblClick={(e) => {
+                      if (isRouteTool) return;
+                      e.cancelBubble = true;
+                      setEditingPlayer({
+                        kind: 'defense',
+                        id: def.id,
+                        label: def.label,
+                        fill: '#FEF2F2',
+                        stroke: '#B91C1C',
+                        textColor: '#991B1B',
+                      });
+                    }}
+                    onDragStart={() => {
+                      dragBeforeRef.current = latestCanvasRef.current;
+                    }}
+                    onDragMove={(e) => handleDefenseDragMove(def, e)}
+                    onDragEnd={() => {
+                      if (dragBeforeRef.current) {
+                        onCommitCanvasTransition(
+                          dragBeforeRef.current,
+                          latestCanvasRef.current,
+                        );
+                        dragBeforeRef.current = null;
+                      }
+                    }}
+                  >
+                    <Circle
+                      x={0}
+                      y={0}
+                      radius={13}
+                      fill="#FEF2F2"
+                      stroke="#B91C1C"
+                      strokeWidth={2}
+                    />
+                    <Text
+                      x={-15}
+                      y={-fontSize / 2 - 1}
+                      width={30}
+                      align="center"
+                      text={def.label}
+                      fontSize={fontSize}
+                      fontFamily="Inter, sans-serif"
+                      fontStyle="bold"
+                      fill="#991B1B"
+                      listening={false}
+                    />
+                  </Group>
+                );
+              })}
+
+            {/* 5. Text Annotations */}
+            {canvas.annotations.map((ann) => {
+              const { cx, cy } = yardToCanvas(ann.x, ann.y);
+              const isSelected =
+                selectedElement?.kind === 'annotation' && selectedElement.id === ann.id;
+              return (
+                <Group
+                  key={ann.id}
+                  x={cx}
+                  y={cy}
+                  draggable={activeTool === 'select'}
+                  listening={activeTool === 'select'}
+                  onClick={(e) => {
+                    if (activeTool !== 'select') return;
+                    e.cancelBubble = true;
+                    onSelectElement({ kind: 'annotation', id: ann.id });
+                  }}
+                  onDblClick={(e) => {
+                    if (activeTool !== 'select') return;
+                    e.cancelBubble = true;
+                    setAnnotationModal({
+                      mode: 'edit',
+                      id: ann.id,
+                      x: ann.x,
+                      y: ann.y,
+                      text: ann.text,
+                      color: ann.color,
+                      fontSize: ann.fontSize,
+                    });
+                  }}
+                  onDragStart={() => {
+                    dragBeforeRef.current = latestCanvasRef.current;
+                  }}
+                  onDragMove={(e) => {
+                    const raw = canvasToYard(e.target.x(), e.target.y());
+                    const snapped = clampFieldYard(
+                      snapValue(raw.x, canvas.snapStepYards, canvas.gridSnap),
+                      snapValue(raw.y, canvas.snapStepYards, canvas.gridSnap),
+                    );
+                    const nextCanvas = yardToCanvas(snapped.x, snapped.y);
+                    e.target.position({ x: nextCanvas.cx, y: nextCanvas.cy });
+                    onChangeCanvas(
+                      (prev) => ({
+                        ...prev,
+                        annotations: prev.annotations.map((a) =>
+                          a.id === ann.id ? { ...a, x: snapped.x, y: snapped.y } : a,
+                        ),
+                      }),
+                      false,
+                    );
+                  }}
+                  onDragEnd={() => {
+                    if (dragBeforeRef.current) {
+                      onCommitCanvasTransition(
+                        dragBeforeRef.current,
+                        latestCanvasRef.current,
+                      );
+                      dragBeforeRef.current = null;
+                    }
+                  }}
+                >
+                  {isSelected && (
+                    <Rect
+                      x={-4}
+                      y={-3}
+                      width={Math.max(40, ann.text.length * ann.fontSize * 0.62 + 8)}
+                      height={ann.fontSize + 8}
+                      stroke="#2563EB"
+                      strokeWidth={1.5}
+                      dash={[4, 3]}
+                      cornerRadius={3}
+                    />
+                  )}
+                  <Text
+                    text={ann.text}
+                    fontSize={ann.fontSize}
+                    fontFamily="Inter, sans-serif"
+                    fontStyle="bold"
+                    fill={ann.color}
+                  />
+                </Group>
+              );
+            })}
+          </Layer>
+        </Stage>
+      </div>
+
+      {/* Double-click Player Edit Popover */}
+      {editingPlayer && (
+        <PlayerEditPopover
+          target={editingPlayer}
+          onClose={() => setEditingPlayer(null)}
+          onSave={(updates) => {
+            if (editingPlayer.kind === 'offense') {
+              onChangeCanvas(
+                (prev) => ({
+                  ...prev,
+                  offense: prev.offense.map((p) =>
+                    p.id === editingPlayer.id
+                      ? {
+                          ...p,
+                          label: updates.label,
+                          shape: updates.shape ?? p.shape,
+                          fill: updates.fill,
+                          stroke: updates.stroke,
+                          textColor: updates.textColor,
+                        }
+                      : p,
+                  ),
+                }),
+                true,
+              );
+            } else {
+              onChangeCanvas(
+                (prev) => ({
+                  ...prev,
+                  defense: prev.defense.map((d) =>
+                    d.id === editingPlayer.id ? { ...d, label: updates.label } : d,
+                  ),
+                }),
+                true,
+              );
+            }
+            setEditingPlayer(null);
+          }}
+        />
+      )}
+
+      {/* Annotation Create/Edit Modal */}
+      {annotationModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 px-4">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="annotation-modal-title"
+            className="w-full max-w-xs rounded-2xl border border-[#253D63] bg-[#0F223D] p-5 shadow-2xl"
+          >
+            <h2 id="annotation-modal-title" className="mb-3 text-sm font-bold text-white">
+              {annotationModal.mode === 'create'
+                ? 'Add Field Annotation'
+                : 'Edit Annotation'}
+            </h2>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const text = annotationModal.text.trim();
+                if (!text) {
+                  setAnnotationModal(null);
+                  return;
+                }
+                if (annotationModal.mode === 'create') {
+                  const nextAnn: PlayAnnotation = {
+                    id: crypto.randomUUID(),
+                    text,
+                    x: annotationModal.x,
+                    y: annotationModal.y,
+                    color: annotationModal.color,
+                    fontSize: annotationModal.fontSize,
+                  };
+                  onChangeCanvas(
+                    (prev) => ({
+                      ...prev,
+                      annotations: [...prev.annotations, nextAnn],
+                    }),
+                    true,
+                  );
+                  onSelectElement({ kind: 'annotation', id: nextAnn.id });
+                  onSelectTool('select');
+                } else if (annotationModal.id) {
+                  onChangeCanvas(
+                    (prev) => ({
+                      ...prev,
+                      annotations: prev.annotations.map((a) =>
+                        a.id === annotationModal.id
+                          ? {
+                              ...a,
+                              text,
+                              color: annotationModal.color,
+                              fontSize: annotationModal.fontSize,
+                            }
+                          : a,
+                      ),
+                    }),
+                    true,
+                  );
+                }
+                setAnnotationModal(null);
+              }}
+              className="space-y-3"
+            >
+              <div>
+                <label
+                  htmlFor="input-annotation-text"
+                  className="mb-1 block text-xs font-semibold text-slate-300"
+                >
+                  Label Text (e.g., H.B.R., 12 yds, Man Tell)
+                </label>
+                <input
+                  id="input-annotation-text"
+                  type="text"
+                  autoFocus
+                  value={annotationModal.text}
+                  onChange={(e) =>
+                    setAnnotationModal((prev) =>
+                      prev ? { ...prev, text: e.target.value } : null,
+                    )
+                  }
+                  placeholder="H.B.R."
+                  className="w-full rounded-lg border border-[#253D63] bg-[#0B172A] px-3 py-2 text-sm font-semibold text-white outline-none focus:border-red-500"
+                />
+              </div>
+
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
+                  {ROUTE_COLOR_SWATCHES.map((sw) => (
+                    <button
+                      key={sw.color}
+                      type="button"
+                      onClick={() =>
+                        setAnnotationModal((prev) =>
+                          prev ? { ...prev, color: sw.color } : null,
+                        )
+                      }
+                      style={{ backgroundColor: sw.color }}
+                      className={`h-6 w-6 rounded-full border-2 ${
+                        annotationModal.color === sw.color
+                          ? 'border-white scale-110'
+                          : 'border-transparent'
+                      }`}
+                    />
+                  ))}
+                </div>
+                <select
+                  value={annotationModal.fontSize}
+                  onChange={(e) =>
+                    setAnnotationModal((prev) =>
+                      prev ? { ...prev, fontSize: Number(e.target.value) } : null,
+                    )
+                  }
+                  className="rounded border border-[#253D63] bg-[#0B172A] px-2 py-1 text-xs text-white"
+                >
+                  <option value={13}>Small</option>
+                  <option value={15}>Medium</option>
+                  <option value={18}>Large</option>
+                </select>
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setAnnotationModal(null)}
+                  className="rounded-lg border border-[#253D63] px-3 py-1.5 text-xs font-semibold text-slate-300"
+                >
+                  Cancel
+                </button>
+                <button
+                  id="btn-save-annotation"
+                  type="submit"
+                  className="rounded-lg bg-[#B91C1C] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#991B1B]"
+                >
+                  Save Label
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

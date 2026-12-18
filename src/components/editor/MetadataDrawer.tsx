@@ -1,0 +1,435 @@
+import { ClipboardList, PanelRightClose, PanelRightOpen, Tag } from 'lucide-react';
+import { useState } from 'react';
+import {
+  DIRECTIONS,
+  PERSONNEL_OPTIONS,
+  PROTECTIONS,
+  READ_FILTERS,
+  ROUTE_STRUCTURES,
+  TEMPO_BUCKETS,
+  TIERS,
+  type Direction,
+  type Personnel,
+  type PlayMetadata,
+  type Protection,
+  type ReadFilter,
+  type RouteStructure,
+  type TempoBucket,
+  type Tier,
+} from '../../types/playbook';
+
+interface MetadataDrawerProps {
+  metadata: PlayMetadata;
+  onChange: (next: PlayMetadata) => void;
+}
+
+export function MetadataDrawer({ metadata, onChange }: MetadataDrawerProps) {
+  const [collapsed, setCollapsed] = useState(false);
+  const [activeTab, setActiveTab] = useState<'tags' | 'assignments'>('tags');
+
+  if (collapsed) {
+    return (
+      <div className="flex w-10 shrink-0 flex-col items-center border-l border-[#253D63] bg-[#0F223D] py-3">
+        <button
+          type="button"
+          onClick={() => setCollapsed(false)}
+          title="Expand Play Details & Assignments Drawer"
+          aria-label="Expand metadata drawer"
+          className="rounded-lg p-2 text-slate-300 hover:bg-[#162C4E] hover:text-white"
+        >
+          <PanelRightOpen className="h-4 w-4" />
+        </button>
+      </div>
+    );
+  }
+
+  const updateField = <K extends keyof PlayMetadata>(key: K, val: PlayMetadata[K]) => {
+    onChange({ ...metadata, [key]: val });
+  };
+
+  return (
+    <aside
+      aria-label="Play Metadata and Assignments"
+      className="flex w-80 shrink-0 flex-col border-l border-[#253D63] bg-[#0F223D] xl:w-96"
+    >
+      {/* Drawer Header & Tabs */}
+      <div className="flex items-center justify-between border-b border-[#253D63] px-3 py-2.5">
+        <div className="flex flex-1 items-center gap-1 rounded-lg bg-[#0B172A] p-1">
+          <button
+            id="tab-meta-tags"
+            type="button"
+            onClick={() => setActiveTab('tags')}
+            className={`flex flex-1 items-center justify-center gap-1.5 rounded-md py-1.5 text-xs font-semibold transition ${
+              activeTab === 'tags'
+                ? 'bg-[#162C4E] text-white shadow'
+                : 'text-slate-400 hover:text-white'
+            }`}
+          >
+            <Tag className="h-3.5 w-3.5" />
+            <span>Details &amp; Tags</span>
+          </button>
+          <button
+            id="tab-meta-assignments"
+            type="button"
+            onClick={() => setActiveTab('assignments')}
+            className={`flex flex-1 items-center justify-center gap-1.5 rounded-md py-1.5 text-xs font-semibold transition ${
+              activeTab === 'assignments'
+                ? 'bg-[#162C4E] text-white shadow'
+                : 'text-slate-400 hover:text-white'
+            }`}
+          >
+            <ClipboardList className="h-3.5 w-3.5" />
+            <span>A.C.T.S. &amp; Roles</span>
+          </button>
+        </div>
+        <button
+          type="button"
+          onClick={() => setCollapsed(true)}
+          title="Collapse Drawer"
+          aria-label="Collapse metadata drawer"
+          className="ml-2 rounded-lg p-1.5 text-slate-400 hover:bg-[#162C4E] hover:text-white"
+        >
+          <PanelRightClose className="h-4 w-4" />
+        </button>
+      </div>
+
+      {/* Drawer Content */}
+      <div className="flex-1 space-y-3.5 overflow-y-auto p-4 text-xs">
+        {activeTab === 'tags' ? (
+          <>
+            <div>
+              <label
+                htmlFor="meta-play-name"
+                className="mb-1 block text-[11px] font-semibold text-slate-300"
+              >
+                Play Name
+              </label>
+              <input
+                id="meta-play-name"
+                type="text"
+                value={metadata.name}
+                onChange={(e) => updateField('name', e.target.value)}
+                placeholder="e.g., 64 Stick / Boundary Slant"
+                className="w-full rounded-lg border border-[#253D63] bg-[#0B172A] px-3 py-2 text-sm font-semibold text-white outline-none focus:border-red-500"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <div>
+                <label
+                  htmlFor="meta-family"
+                  className="mb-1 block text-[11px] font-semibold text-slate-300"
+                >
+                  Family / Concept
+                </label>
+                <input
+                  id="meta-family"
+                  type="text"
+                  value={metadata.family}
+                  onChange={(e) => updateField('family', e.target.value)}
+                  placeholder="e.g., Stick / Mesh"
+                  className="w-full rounded-lg border border-[#253D63] bg-[#0B172A] px-2.5 py-1.5 text-xs text-white outline-none focus:border-red-500"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="meta-formation"
+                  className="mb-1 block text-[11px] font-semibold text-slate-300"
+                >
+                  Formation
+                </label>
+                <input
+                  id="meta-formation"
+                  type="text"
+                  value={metadata.formationName}
+                  onChange={(e) => updateField('formationName', e.target.value)}
+                  placeholder="e.g., 3x2 Spread"
+                  className="w-full rounded-lg border border-[#253D63] bg-[#0B172A] px-2.5 py-1.5 text-xs text-white outline-none focus:border-red-500"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <div>
+                <label
+                  htmlFor="meta-tempo"
+                  className="mb-1 block text-[11px] font-semibold text-slate-300"
+                >
+                  Tempo / Bucket
+                </label>
+                <select
+                  id="meta-tempo"
+                  value={metadata.tempoBucket}
+                  onChange={(e) =>
+                    updateField('tempoBucket', e.target.value as TempoBucket)
+                  }
+                  className="w-full rounded-lg border border-[#253D63] bg-[#0B172A] px-2.5 py-1.5 text-xs text-white outline-none focus:border-red-500"
+                >
+                  {TEMPO_BUCKETS.map((opt) => (
+                    <option key={opt} value={opt}>
+                      {opt}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="meta-tier"
+                  className="mb-1 block text-[11px] font-semibold text-slate-300"
+                >
+                  Install Tier
+                </label>
+                <select
+                  id="meta-tier"
+                  value={metadata.tier}
+                  onChange={(e) => updateField('tier', e.target.value as Tier)}
+                  className="w-full rounded-lg border border-[#253D63] bg-[#0B172A] px-2.5 py-1.5 text-xs text-white outline-none focus:border-red-500"
+                >
+                  {TIERS.map((opt) => (
+                    <option key={opt} value={opt}>
+                      {opt}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <div>
+                <label
+                  htmlFor="meta-personnel"
+                  className="mb-1 block text-[11px] font-semibold text-slate-300"
+                >
+                  Personnel
+                </label>
+                <select
+                  id="meta-personnel"
+                  value={metadata.personnel}
+                  onChange={(e) =>
+                    updateField('personnel', e.target.value as Personnel)
+                  }
+                  className="w-full rounded-lg border border-[#253D63] bg-[#0B172A] px-2.5 py-1.5 text-xs text-white outline-none focus:border-red-500"
+                >
+                  {PERSONNEL_OPTIONS.map((opt) => (
+                    <option key={opt} value={opt}>
+                      {opt}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="meta-structure"
+                  className="mb-1 block text-[11px] font-semibold text-slate-300"
+                >
+                  Route Structure
+                </label>
+                <select
+                  id="meta-structure"
+                  value={metadata.routeStructure}
+                  onChange={(e) =>
+                    updateField('routeStructure', e.target.value as RouteStructure)
+                  }
+                  className="w-full rounded-lg border border-[#253D63] bg-[#0B172A] px-2.5 py-1.5 text-xs text-white outline-none focus:border-red-500"
+                >
+                  {ROUTE_STRUCTURES.map((opt) => (
+                    <option key={opt} value={opt}>
+                      {opt}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label
+                htmlFor="meta-protection"
+                className="mb-1 block text-[11px] font-semibold text-slate-300"
+              >
+                Protection Family
+              </label>
+              <select
+                id="meta-protection"
+                value={metadata.protection}
+                onChange={(e) =>
+                  updateField('protection', e.target.value as Protection)
+                }
+                className="w-full rounded-lg border border-[#253D63] bg-[#0B172A] px-2.5 py-1.5 text-xs text-white outline-none focus:border-red-500"
+              >
+                {PROTECTIONS.map((opt) => (
+                  <option key={opt} value={opt}>
+                    {opt}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label
+                htmlFor="meta-read-filter"
+                className="mb-1 block text-[11px] font-semibold text-slate-300"
+              >
+                Read Filter
+              </label>
+              <select
+                id="meta-read-filter"
+                value={metadata.readFilter}
+                onChange={(e) =>
+                  updateField('readFilter', e.target.value as ReadFilter)
+                }
+                className="w-full rounded-lg border border-[#253D63] bg-[#0B172A] px-2.5 py-1.5 text-xs text-white outline-none focus:border-red-500"
+              >
+                {READ_FILTERS.map((opt) => (
+                  <option key={opt} value={opt}>
+                    {opt}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <div>
+                <label
+                  htmlFor="meta-direction"
+                  className="mb-1 block text-[11px] font-semibold text-slate-300"
+                >
+                  Direction
+                </label>
+                <select
+                  id="meta-direction"
+                  value={metadata.direction}
+                  onChange={(e) =>
+                    updateField('direction', e.target.value as Direction)
+                  }
+                  className="w-full rounded-lg border border-[#253D63] bg-[#0B172A] px-2.5 py-1.5 text-xs text-white outline-none focus:border-red-500"
+                >
+                  {DIRECTIONS.map((opt) => (
+                    <option key={opt} value={opt}>
+                      {opt}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="meta-prot-call"
+                  className="mb-1 block text-[11px] font-semibold text-slate-300"
+                >
+                  Protection Call
+                </label>
+                <input
+                  id="meta-prot-call"
+                  type="text"
+                  value={metadata.protectionCall}
+                  onChange={(e) => updateField('protectionCall', e.target.value)}
+                  placeholder="e.g., 60 / Bob"
+                  className="w-full rounded-lg border border-[#253D63] bg-[#0B172A] px-2.5 py-1.5 text-xs text-white outline-none focus:border-red-500"
+                />
+              </div>
+            </div>
+          </>
+        ) : (
+          <>
+            {/* QB A.C.T.S. Eye Fixes */}
+            <div className="space-y-2 rounded-xl border border-[#253D63] bg-[#0B172A]/70 p-3">
+              <p className="text-[10px] font-bold tracking-widest text-red-400 uppercase">
+                QB A.C.T.S. Eye Fixes
+              </p>
+              {(
+                [
+                  ['advantage', 'A — Advantage', 'Alert / Access / Numbers throw'],
+                  ['concept', 'C — Concept', 'Primary triangle / shell read'],
+                  ['thirdFix', 'T — Third Fix', 'Checkdown / backside dig'],
+                  ['scramble', 'S — Scramble', 'Escape lane / scramble drill rule'],
+                ] as const
+              ).map(([key, label, placeholder]) => (
+                <div key={key}>
+                  <label
+                    htmlFor={`acts-${key}`}
+                    className="mb-0.5 block text-[11px] font-semibold text-slate-300"
+                  >
+                    {label}
+                  </label>
+                  <input
+                    id={`acts-${key}`}
+                    type="text"
+                    value={metadata.acts[key]}
+                    onChange={(e) =>
+                      updateField('acts', {
+                        ...metadata.acts,
+                        [key]: e.target.value,
+                      })
+                    }
+                    placeholder={placeholder}
+                    className="w-full rounded-md border border-[#253D63] bg-[#0F223D] px-2.5 py-1.5 text-xs text-white placeholder-slate-500 outline-none focus:border-red-500"
+                  />
+                </div>
+              ))}
+            </div>
+
+            {/* Positional Assignments */}
+            <div className="space-y-2 rounded-xl border border-[#253D63] bg-[#0B172A]/70 p-3">
+              <p className="text-[10px] font-bold tracking-widest text-slate-300 uppercase">
+                Positional Assignments
+              </p>
+              {(
+                [
+                  ['OL', 'OL (5)', 'Protection / Run scheme rules'],
+                  ['RB', 'RB', 'Check / Flare / Track'],
+                  ['W', 'W (Weak WR)', 'Route & depth'],
+                  ['Z', 'Z (Strong WR)', 'Route & depth'],
+                  ['Slot', 'Slot (Field)', 'Route & waggle motion'],
+                  ['H', 'H (Wing)', 'Route / Insert / Block'],
+                  ['F', 'F (FB / Weak Slot)', 'Route / Split flow'],
+                ] as const
+              ).map(([key, label, placeholder]) => (
+                <div key={key} className="grid grid-cols-[90px_1fr] items-center gap-2">
+                  <label
+                    htmlFor={`assign-${key}`}
+                    className="text-[11px] font-semibold text-slate-300"
+                  >
+                    {label}
+                  </label>
+                  <input
+                    id={`assign-${key}`}
+                    type="text"
+                    value={metadata.assignments[key]}
+                    onChange={(e) =>
+                      updateField('assignments', {
+                        ...metadata.assignments,
+                        [key]: e.target.value,
+                      })
+                    }
+                    placeholder={placeholder}
+                    className="w-full rounded-md border border-[#253D63] bg-[#0F223D] px-2.5 py-1.5 text-xs text-white placeholder-slate-500 outline-none focus:border-red-500"
+                  />
+                </div>
+              ))}
+            </div>
+
+            <div>
+              <label
+                htmlFor="meta-coaching-points"
+                className="mb-1 block text-[11px] font-semibold text-slate-300"
+              >
+                General Coaching Points
+              </label>
+              <textarea
+                id="meta-coaching-points"
+                rows={4}
+                value={metadata.coachingPoints}
+                onChange={(e) => updateField('coachingPoints', e.target.value)}
+                placeholder="Tempo, pre-snap tells, hash adjustments, timing cues..."
+                className="w-full rounded-lg border border-[#253D63] bg-[#0B172A] px-3 py-2 text-xs leading-relaxed text-white placeholder-slate-500 outline-none focus:border-red-500"
+              />
+            </div>
+          </>
+        )}
+      </div>
+    </aside>
+  );
+}
