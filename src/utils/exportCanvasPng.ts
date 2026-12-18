@@ -1,6 +1,8 @@
 import Konva from 'konva';
 import type { PlayDocument } from '../types/playbook';
 import {
+  FIELD_NUMBERS_LEFT_X,
+  FIELD_NUMBERS_RIGHT_X,
   LEFT_HASH_X,
   PX_PER_YARD,
   RIGHT_HASH_X,
@@ -25,19 +27,51 @@ function populateFieldLayer(layer: Konva.Layer, play: PlayDocument): void {
   const spec = getFieldMarkingsSpec(fieldView);
   const leftHashCx = LEFT_HASH_X * PX_PER_YARD;
   const rightHashCx = RIGHT_HASH_X * PX_PER_YARD;
+  const leftNumberCx = FIELD_NUMBERS_LEFT_X * PX_PER_YARD;
+  const rightNumberCx = FIELD_NUMBERS_RIGHT_X * PX_PER_YARD;
 
-  // End zone tint when in Red Zone or Goal Line view
+  // Solid Crisp White Canvas Background (matches editor preview everywhere)
+  layer.add(
+    new Konva.Rect({
+      x: 0,
+      y: 0,
+      width: STAGE_WIDTH,
+      height: STAGE_HEIGHT,
+      fill: '#FFFFFF',
+    }),
+  );
+
+  // End zone tint + watermark when in Red Zone or Goal Line view
   if (spec.endZoneRange) {
     const topY = yardToCanvas(0, spec.endZoneRange.yEnd).cy;
     const bottomY = yardToCanvas(0, spec.endZoneRange.yStart).cy;
+    const ezHeight = Math.max(0, bottomY - topY);
+    const ezLarge = spec.endZoneRange.yEnd - spec.endZoneRange.yStart >= 15;
     layer.add(
       new Konva.Rect({
         x: 0,
         y: topY,
         width: STAGE_WIDTH,
-        height: Math.max(0, bottomY - topY),
+        height: ezHeight,
         fill: '#E2E8F0',
-        opacity: 0.28,
+        opacity: 0.32,
+      }),
+    );
+    layer.add(
+      new Konva.Text({
+        x: 0,
+        y: topY,
+        width: STAGE_WIDTH,
+        height: ezHeight,
+        align: 'center',
+        verticalAlign: 'middle',
+        text: 'END ZONE',
+        fontSize: ezLarge ? 48 : 26,
+        fontFamily: 'Barlow Condensed, Inter, sans-serif',
+        fontStyle: 'bold',
+        letterSpacing: 14,
+        fill: '#94A3B8',
+        opacity: 0.35,
       }),
     );
   }
@@ -105,7 +139,7 @@ function populateFieldLayer(layer: Konva.Layer, play: PlayDocument): void {
     );
   }
 
-  // Major 5-yard horizontal lines & yard numbers
+  // Major 5-yard horizontal lines, on-field yardage numbers, & sideline badges
   for (const yl of spec.yardLines) {
     const cy = yardToCanvas(0, yl.y).cy;
     const stroke = yl.isLos
@@ -131,15 +165,61 @@ function populateFieldLayer(layer: Konva.Layer, play: PlayDocument): void {
       }),
     );
 
+    if (yl.fieldNumber) {
+      const numColor = yl.isMidfield55 ? MIDFIELD_COLOR : '#94A3B8';
+      const numOpacity = yl.isMidfield55 ? 0.5 : 0.55;
+      layer.add(
+        new Konva.Text({
+          x: leftNumberCx,
+          y: cy,
+          width: 84,
+          height: 44,
+          offsetX: 42,
+          offsetY: 22,
+          rotation: 90,
+          align: 'center',
+          verticalAlign: 'middle',
+          text: yl.fieldNumber,
+          fontSize: 40,
+          fontFamily: 'Barlow Condensed, Inter, sans-serif',
+          fontStyle: 'bold',
+          letterSpacing: 10,
+          fill: numColor,
+          opacity: numOpacity,
+        }),
+      );
+      layer.add(
+        new Konva.Text({
+          x: rightNumberCx,
+          y: cy,
+          width: 84,
+          height: 44,
+          offsetX: 42,
+          offsetY: 22,
+          rotation: -90,
+          align: 'center',
+          verticalAlign: 'middle',
+          text: yl.fieldNumber,
+          fontSize: 40,
+          fontFamily: 'Barlow Condensed, Inter, sans-serif',
+          fontStyle: 'bold',
+          letterSpacing: 10,
+          fill: numColor,
+          opacity: numOpacity,
+        }),
+      );
+    }
+
     if (yl.label) {
       const labelColor = yl.isMidfield55 ? MIDFIELD_COLOR : '#64748B';
-      const fontSize = yl.isMidfield55 || yl.isGoalLine ? 18 : 16;
+      const fontSize = yl.isMidfield55 || yl.isGoalLine ? 18 : 15;
       const fontStyle = yl.isMidfield55 || yl.isGoalLine ? 'bold' : '600';
-      // Left and right yard markers
+      const badgeY = yl.isDeadLine ? cy + 6 : cy - 22;
+      // Left and right sideline badges
       layer.add(
         new Konva.Text({
           x: 28,
-          y: cy - 11,
+          y: badgeY,
           text: yl.label,
           fontSize,
           fontFamily: 'Barlow Condensed, Inter, sans-serif',
@@ -150,7 +230,7 @@ function populateFieldLayer(layer: Konva.Layer, play: PlayDocument): void {
       layer.add(
         new Konva.Text({
           x: STAGE_WIDTH - 64,
-          y: cy - 11,
+          y: badgeY,
           width: 36,
           align: 'right',
           text: yl.label,
@@ -186,7 +266,7 @@ function populateFieldLayer(layer: Konva.Layer, play: PlayDocument): void {
     );
   }
 
-  // Sideline vertical borders (subtle framing inside transparent PNG)
+  // Sideline vertical borders (crisp framing on the white PNG)
   layer.add(
     new Konva.Line({
       points: [1, 0, 1, STAGE_HEIGHT],
@@ -425,7 +505,7 @@ function dataUrlToBlob(dataUrl: string): Blob {
 
 /**
  * Renders a PlayDocument onto an offscreen headless Konva.Stage (1300x720)
- * with a completely transparent background at 2x pixelRatio (2600x1440 PNG).
+ * with a crisp white field background at 2x pixelRatio (2600x1440 PNG).
  */
 export async function renderPlayToPngBlob(play: PlayDocument): Promise<Blob> {
   const container = document.createElement('div');

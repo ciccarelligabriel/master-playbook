@@ -11,6 +11,8 @@ export const FIELD_WIDTH_YARDS = 65;
 export const CENTER_X = 32.5;
 export const LEFT_HASH_X = 24;
 export const RIGHT_HASH_X = 41;
+export const FIELD_NUMBERS_LEFT_X = 10;
+export const FIELD_NUMBERS_RIGHT_X = 55;
 
 export const STAGE_WIDTH = 1300;
 export const STAGE_HEIGHT = 720;
@@ -352,6 +354,7 @@ export function computeEndCapGeometry(
 export interface YardLineSpec {
   y: number;
   label?: string;
+  fieldNumber?: string;
   isLos?: boolean;
   isGoalLine?: boolean;
   isDeadLine?: boolean;
@@ -369,14 +372,14 @@ export function getFieldMarkingsSpec(fieldView: FieldView): FieldMarkingsSpec {
     case 'midfield55':
       return {
         yardLines: [
-          { y: -10, label: '40' },
-          { y: -5, label: '45' },
-          { y: 0, label: '50', isLos: true },
-          { y: 5, label: '55', isMidfield55: true },
-          { y: 10, label: '50' },
-          { y: 15, label: '45' },
-          { y: 20, label: '40' },
-          { y: 25, label: '35' },
+          { y: -10 },
+          { y: -5 },
+          { y: 0, fieldNumber: '50', isLos: true },
+          { y: 5, fieldNumber: '55', isMidfield55: true },
+          { y: 10, fieldNumber: '50' },
+          { y: 15 },
+          { y: 20, fieldNumber: '40' },
+          { y: 25 },
         ],
       };
     case 'redzone':
@@ -384,12 +387,12 @@ export function getFieldMarkingsSpec(fieldView: FieldView): FieldMarkingsSpec {
         endZoneRange: { yStart: 20, yEnd: Y_MAX_DOWNFIELD },
         goalPostOnY: 20,
         yardLines: [
-          { y: -10, label: '30' },
-          { y: -5, label: '25' },
-          { y: 0, label: '20', isLos: true },
-          { y: 5, label: '15' },
-          { y: 10, label: '10' },
-          { y: 15, label: '5' },
+          { y: -10 },
+          { y: -5 },
+          { y: 0, fieldNumber: '20', isLos: true },
+          { y: 5 },
+          { y: 10, fieldNumber: '10' },
+          { y: 15 },
           { y: 20, label: 'G', isGoalLine: true },
         ],
       };
@@ -398,9 +401,9 @@ export function getFieldMarkingsSpec(fieldView: FieldView): FieldMarkingsSpec {
         endZoneRange: { yStart: 5, yEnd: 25 },
         goalPostOnY: 5,
         yardLines: [
-          { y: -10, label: '15' },
-          { y: -5, label: '10' },
-          { y: 0, label: '5', isLos: true },
+          { y: -10 },
+          { y: -5, fieldNumber: '10' },
+          { y: 0, isLos: true },
           { y: 5, label: 'G', isGoalLine: true },
           { y: 25, label: 'END', isDeadLine: true },
         ],
@@ -411,11 +414,11 @@ export function getFieldMarkingsSpec(fieldView: FieldView): FieldMarkingsSpec {
         yardLines: [
           { y: -10 },
           { y: -5 },
-          { y: 0, isLos: true },
+          { y: 0, fieldNumber: '30', isLos: true },
           { y: 5 },
-          { y: 10 },
+          { y: 10, fieldNumber: '40' },
           { y: 15 },
-          { y: 20 },
+          { y: 20, fieldNumber: '50' },
           { y: 25 },
         ],
       };

@@ -1,6 +1,8 @@
 import { Circle, Ellipse, Group, Layer, Line, Rect, Text } from 'react-konva';
 import type { BallPlacement, FieldView } from '../../types/playbook';
 import {
+  FIELD_NUMBERS_LEFT_X,
+  FIELD_NUMBERS_RIGHT_X,
   LEFT_HASH_X,
   PX_PER_YARD,
   RIGHT_HASH_X,
@@ -27,6 +29,8 @@ export function FieldLayer({
   const spec = getFieldMarkingsSpec(fieldView);
   const leftHashCx = LEFT_HASH_X * PX_PER_YARD;
   const rightHashCx = RIGHT_HASH_X * PX_PER_YARD;
+  const leftNumberCx = FIELD_NUMBERS_LEFT_X * PX_PER_YARD;
+  const rightNumberCx = FIELD_NUMBERS_RIGHT_X * PX_PER_YARD;
   const neutralTop = yardToCanvas(0, 1).cy;
   const neutralBottom = yardToCanvas(0, 0).cy;
   const ballPos = yardToCanvas(getBallX(ballPlacement), 0);
@@ -44,28 +48,55 @@ export function FieldLayer({
   // Subtle alignment grid lines when snap is active (UI helper only; omitted from PNG)
   const snapVerticalLines: number[] = [];
   if (gridSnap) {
-    const step = snapStepYards === 1 ? 1 : 1; // Render clean 1-yd visual grid even on 0.5 yd snap
+    const step = snapStepYards === 1 ? 1 : 1;
     for (let x = 5; x < 65; x += step) {
       if (x % 5 === 0) snapVerticalLines.push(x);
     }
   }
 
+  const endZoneTop = spec.endZoneRange
+    ? yardToCanvas(0, spec.endZoneRange.yEnd).cy
+    : 0;
+  const endZoneBottom = spec.endZoneRange
+    ? yardToCanvas(0, spec.endZoneRange.yStart).cy
+    : 0;
+  const endZoneHeight = Math.max(0, endZoneBottom - endZoneTop);
+  const endZoneLarge =
+    spec.endZoneRange !== undefined &&
+    spec.endZoneRange.yEnd - spec.endZoneRange.yStart >= 15;
+
   return (
     <Layer listening={false}>
+      {/* Solid Crisp White Canvas Background */}
+      <Rect x={0} y={0} width={STAGE_WIDTH} height={STAGE_HEIGHT} fill="#FFFFFF" />
+
       {/* End Zone tint when in Red Zone or Goal Line */}
       {spec.endZoneRange && (
-        <Rect
-          x={0}
-          y={yardToCanvas(0, spec.endZoneRange.yEnd).cy}
-          width={STAGE_WIDTH}
-          height={Math.max(
-            0,
-            yardToCanvas(0, spec.endZoneRange.yStart).cy -
-              yardToCanvas(0, spec.endZoneRange.yEnd).cy,
-          )}
-          fill="#E2E8F0"
-          opacity={0.32}
-        />
+        <>
+          <Rect
+            x={0}
+            y={endZoneTop}
+            width={STAGE_WIDTH}
+            height={endZoneHeight}
+            fill="#E2E8F0"
+            opacity={0.32}
+          />
+          <Text
+            x={0}
+            y={endZoneTop}
+            width={STAGE_WIDTH}
+            height={endZoneHeight}
+            align="center"
+            verticalAlign="middle"
+            text="END ZONE"
+            fontSize={endZoneLarge ? 48 : 26}
+            fontFamily="Barlow Condensed, Inter, sans-serif"
+            fontStyle="bold"
+            letterSpacing={14}
+            fill="#94A3B8"
+            opacity={0.35}
+          />
+        </>
       )}
 
       {/* Subtle 5-yard vertical guide lines when grid snap is enabled */}
@@ -149,7 +180,7 @@ export function FieldLayer({
         );
       })}
 
-      {/* 5-Yard Horizontal Field Lines */}
+      {/* 5-Yard Horizontal Field Lines, On-Field Numbers & Sideline Badges */}
       {spec.yardLines.map((yl) => {
         const cy = yardToCanvas(0, yl.y).cy;
         const stroke = yl.isLos
@@ -170,24 +201,68 @@ export function FieldLayer({
         return (
           <Group key={`yl-${yl.y}`}>
             <Line points={[0, cy, STAGE_WIDTH, cy]} stroke={stroke} strokeWidth={strokeWidth} />
+
+            {/* Authentic Canadian On-Field Yardage Numbers (9-11 yds from sidelines) */}
+            {yl.fieldNumber && (
+              <>
+                <Text
+                  x={leftNumberCx}
+                  y={cy}
+                  width={84}
+                  height={44}
+                  offsetX={42}
+                  offsetY={22}
+                  rotation={90}
+                  align="center"
+                  verticalAlign="middle"
+                  text={yl.fieldNumber}
+                  fontSize={40}
+                  fontFamily="Barlow Condensed, Inter, sans-serif"
+                  fontStyle="bold"
+                  letterSpacing={10}
+                  fill={yl.isMidfield55 ? '#B91C1C' : '#94A3B8'}
+                  opacity={yl.isMidfield55 ? 0.5 : 0.55}
+                />
+                <Text
+                  x={rightNumberCx}
+                  y={cy}
+                  width={84}
+                  height={44}
+                  offsetX={42}
+                  offsetY={22}
+                  rotation={-90}
+                  align="center"
+                  verticalAlign="middle"
+                  text={yl.fieldNumber}
+                  fontSize={40}
+                  fontFamily="Barlow Condensed, Inter, sans-serif"
+                  fontStyle="bold"
+                  letterSpacing={10}
+                  fill={yl.isMidfield55 ? '#B91C1C' : '#94A3B8'}
+                  opacity={yl.isMidfield55 ? 0.5 : 0.55}
+                />
+              </>
+            )}
+
+            {/* Sideline Badges (e.g., G, END) */}
             {yl.label && (
               <>
                 <Text
                   x={28}
-                  y={cy - 11}
+                  y={yl.isDeadLine ? cy + 6 : cy - 22}
                   text={yl.label}
-                  fontSize={yl.isMidfield55 || yl.isGoalLine ? 18 : 16}
+                  fontSize={yl.isMidfield55 || yl.isGoalLine ? 18 : 15}
                   fontFamily="Barlow Condensed, Inter, sans-serif"
                   fontStyle={yl.isMidfield55 || yl.isGoalLine ? 'bold' : '600'}
                   fill={yl.isMidfield55 ? '#B91C1C' : '#64748B'}
                 />
                 <Text
                   x={STAGE_WIDTH - 64}
-                  y={cy - 11}
+                  y={yl.isDeadLine ? cy + 6 : cy - 22}
                   width={36}
                   align="right"
                   text={yl.label}
-                  fontSize={yl.isMidfield55 || yl.isGoalLine ? 18 : 16}
+                  fontSize={yl.isMidfield55 || yl.isGoalLine ? 18 : 15}
                   fontFamily="Barlow Condensed, Inter, sans-serif"
                   fontStyle={yl.isMidfield55 || yl.isGoalLine ? 'bold' : '600'}
                   fill={yl.isMidfield55 ? '#B91C1C' : '#64748B'}

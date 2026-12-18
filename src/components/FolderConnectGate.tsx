@@ -67,7 +67,7 @@ export function FolderConnectGate({
           local <code className="rounded bg-slate-900/90 px-1.5 py-0.5 font-mono text-xs text-slate-200">MasterPlaybook/</code>{' '}
           folder so every play saves cleanly as one{' '}
           <code className="rounded bg-slate-900/90 px-1.5 py-0.5 font-mono text-xs text-slate-200">.json</code>{' '}
-          and one transparent{' '}
+          and one crisp 2×{' '}
           <code className="rounded bg-slate-900/90 px-1.5 py-0.5 font-mono text-xs text-slate-200">.png</code>{' '}
           for conflict-free Google Drive Desktop sync.
         </p>

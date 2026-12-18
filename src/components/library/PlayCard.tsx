@@ -53,22 +53,22 @@ export function PlayCard({
           : 'border-[#253D63] hover:border-slate-400/70'
       }`}
     >
-      {/* Crisp White Diagram Preview */}
-      <div className="relative aspect-[1300/720] w-full overflow-hidden border-b border-slate-200 bg-white">
+      {/* Crisp White PNG Diagram Preview framed on dark surface */}
+      <div className="relative aspect-[1300/720] w-full overflow-hidden border-b border-[#253D63] bg-[#0B172A]">
         <button
           type="button"
           onClick={() => onOpenEditor(play.id)}
           aria-label={`Open ${m.name} in editor`}
-          className="block h-full w-full p-2 focus:outline-none"
+          className="block h-full w-full p-1.5 focus:outline-none"
         >
           {thumbnailUrl ? (
             <img
               src={thumbnailUrl}
               alt={`${m.name} diagram`}
-              className="h-full w-full object-contain transition duration-200 group-hover:scale-[1.02]"
+              className="h-full w-full rounded-md object-contain shadow-sm transition duration-200 group-hover:scale-[1.02]"
             />
           ) : (
-            <div className="flex h-full w-full items-center justify-center rounded border border-dashed border-slate-300 text-xs font-medium text-slate-400">
+            <div className="flex h-full w-full items-center justify-center rounded border border-dashed border-slate-600 bg-slate-900/50 text-xs font-medium text-slate-400">
               No PNG preview yet
             </div>
           )}
