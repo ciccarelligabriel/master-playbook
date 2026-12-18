@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "idb-keyval": "^6.3.0",
+    "jspdf": "^4.2.1",
     "konva": "^10.14.0",
     "lucide-react": "^1.94.0",
     "react": "^19.3.1",

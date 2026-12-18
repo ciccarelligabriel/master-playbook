@@ -1,14 +1,37 @@
-import { useState } from 'react';
+import { Loader2 } from 'lucide-react';
+import { Suspense, lazy, useState } from 'react';
 import { FolderConnectGate } from './components/FolderConnectGate';
 import { Header, type AppView } from './components/Header';
 import { ToastContainer } from './components/ToastContainer';
 import { BrandManagerModal } from './components/brands/BrandManagerModal';
-import { PlayEditorView } from './components/editor/PlayEditorView';
-import { InstallsView } from './components/installs/InstallsView';
 import { MasterLibraryView } from './components/library/MasterLibraryView';
+import { GoogleSettingsModal } from './components/settings/GoogleSettingsModal';
 import { usePlaybookStore } from './hooks/usePlaybookStore';
 import type { PlayDocument } from './types/playbook';
 import { createNewPlay } from './utils/defaults';
+
+const PlayEditorView = lazy(() =>
+  import('./components/editor/PlayEditorView').then((m) => ({
+    default: m.PlayEditorView,
+  })),
+);
+
+const InstallsView = lazy(() =>
+  import('./components/installs/InstallsView').then((m) => ({
+    default: m.InstallsView,
+  })),
+);
+
+function ViewLoadingFallback({ label }: { label: string }) {
+  return (
+    <div className="flex flex-1 items-center justify-center bg-[#0B172A] text-sm text-slate-300">
+      <div className="flex items-center gap-2.5 rounded-xl border border-[#253D63] bg-[#0F223D] px-5 py-3 shadow-lg">
+        <Loader2 className="h-4 w-4 animate-spin text-red-400" />
+        <span>{label}</span>
+      </div>
+    </div>
+  );
+}
 
 export function App() {
   const store = usePlaybookStore();
@@ -17,6 +40,7 @@ export function App() {
   const [editorDirty, setEditorDirty] = useState(false);
   const [selectedInstallId, setSelectedInstallId] = useState<string | null>(null);
   const [isBrandModalOpen, setIsBrandModalOpen] = useState(false);
+  const [isSettingsModalOpen, setIsSettingsModalOpen] = useState(false);
 
   const handleNewPlay = () => {
     const fresh = createNewPlay(store.config?.editorDefaults);
@@ -91,6 +115,7 @@ export function App() {
         hasUnsavedEditorChanges={editorDirty}
         onNewPlay={handleNewPlay}
         onOpenBrands={() => setIsBrandModalOpen(true)}
+        onOpenSettings={() => setIsSettingsModalOpen(true)}
         onSwitchFolder={() => void store.disconnectFolder()}
       />
 
@@ -114,37 +139,44 @@ export function App() {
       )}
 
       {activeView === 'editor' && (
-        <PlayEditorView
-          key={editingPlay.id}
-          play={editingPlay}
-          formations={store.formations}
-          onSavePlay={async (nextPlay) => {
-            const saved = await store.savePlayWithPng(nextPlay);
-            setEditingPlay(saved);
-            return saved;
-          }}
-          onSaveFormation={store.saveFormation}
-          onDeleteFormation={store.deleteFormation}
-          onDirtyChange={setEditorDirty}
-        />
+        <Suspense fallback={<ViewLoadingFallback label="Loading Play Editor..." />}>
+          <PlayEditorView
+            key={editingPlay.id}
+            play={editingPlay}
+            formations={store.formations}
+            onSavePlay={async (nextPlay) => {
+              const saved = await store.savePlayWithPng(nextPlay);
+              setEditingPlay(saved);
+              return saved;
+            }}
+            onSaveFormation={store.saveFormation}
+            onDeleteFormation={store.deleteFormation}
+            onDirtyChange={setEditorDirty}
+          />
+        </Suspense>
       )}
 
       {activeView === 'installs' && (
-        <InstallsView
-          installs={store.installs}
-          selectedInstallId={selectedInstallId}
-          onSelectInstallId={setSelectedInstallId}
-          plays={store.plays}
-          thumbnails={store.thumbnails}
-          config={store.config}
-          brandLogos={store.brandLogos}
-          onSaveInstall={store.saveInstall}
-          onCreateInstall={store.createInstall}
-          onDeleteInstall={store.deleteInstall}
-          onSwitchBrand={handleActivateBrand}
-          onOpenBrandsModal={() => setIsBrandModalOpen(true)}
-          onOpenPlayInEditor={handleOpenPlayInEditor}
-        />
+        <Suspense fallback={<ViewLoadingFallback label="Loading Install Builder..." />}>
+          <InstallsView
+            installs={store.installs}
+            selectedInstallId={selectedInstallId}
+            onSelectInstallId={setSelectedInstallId}
+            plays={store.plays}
+            thumbnails={store.thumbnails}
+            config={store.config}
+            brandLogos={store.brandLogos}
+            onSaveInstall={store.saveInstall}
+            onCreateInstall={store.createInstall}
+            onDeleteInstall={store.deleteInstall}
+            onSwitchBrand={handleActivateBrand}
+            onOpenBrandsModal={() => setIsBrandModalOpen(true)}
+            onOpenPlayInEditor={handleOpenPlayInEditor}
+            googleOAuthClientId={store.config?.googleOAuthClientId}
+            onOpenGoogleSettings={() => setIsSettingsModalOpen(true)}
+            onNotify={store.pushToast}
+          />
+        </Suspense>
       )}
 
       {isBrandModalOpen && store.config && (
@@ -156,6 +188,14 @@ export function App() {
           onSaveBrand={handleSaveBrand}
           onDeleteBrand={store.deleteBrandProfile}
           onSetActiveBrand={handleActivateBrand}
+        />
+      )}
+
+      {isSettingsModalOpen && store.config && (
+        <GoogleSettingsModal
+          clientId={store.config.googleOAuthClientId}
+          onSave={store.saveGoogleOAuthClientId}
+          onClose={() => setIsSettingsModalOpen(false)}
         />
       )}
 

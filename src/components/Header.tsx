@@ -6,6 +6,7 @@ import {
   PenTool,
   Plus,
   Presentation,
+  Settings,
   Shield,
 } from 'lucide-react';
 import type { BrandProfile } from '../types/playbook';
@@ -23,6 +24,7 @@ interface HeaderProps {
   hasUnsavedEditorChanges: boolean;
   onNewPlay: () => void;
   onOpenBrands: () => void;
+  onOpenSettings: () => void;
   onSwitchFolder: () => void;
 }
 
@@ -37,6 +39,7 @@ export function Header({
   hasUnsavedEditorChanges,
   onNewPlay,
   onOpenBrands,
+  onOpenSettings,
   onSwitchFolder,
 }: HeaderProps) {
   return (
@@ -131,6 +134,17 @@ export function Header({
           />
           <Palette className="h-3.5 w-3.5 text-slate-300" />
           <span className="max-w-[130px] truncate font-medium">{activeBrand.name}</span>
+        </button>
+
+        <button
+          id="btn-header-settings"
+          type="button"
+          onClick={onOpenSettings}
+          title="Google Slides & Export Settings"
+          aria-label="Google Slides & Export Settings"
+          className="flex items-center justify-center rounded-lg border border-[#253D63] bg-[#0B172A]/80 p-1.5 text-slate-300 transition hover:border-slate-500 hover:text-white"
+        >
+          <Settings className="h-4 w-4" />
         </button>
 
         <button
