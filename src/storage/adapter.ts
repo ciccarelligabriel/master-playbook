@@ -19,4 +19,8 @@ export interface PlaybookStorageAdapter {
   deleteFormation(formationId: string): Promise<void>;
   listInstalls(): Promise<InstallManifest[]>;
   saveInstall(install: InstallManifest): Promise<void>;
+  deleteInstall(installId: string): Promise<void>;
+  saveBrandLogo(fileName: string, blob: Blob): Promise<void>;
+  getBrandLogoBlob(fileName: string): Promise<Blob | null>;
+  deleteBrandLogo(fileName: string): Promise<void>;
 }

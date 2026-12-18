@@ -1,6 +1,16 @@
-import { FolderCog, FolderOpen, LayoutGrid, PenTool, Plus, Shield } from 'lucide-react';
+import {
+  FolderCog,
+  FolderOpen,
+  LayoutGrid,
+  Palette,
+  PenTool,
+  Plus,
+  Presentation,
+  Shield,
+} from 'lucide-react';
+import type { BrandProfile } from '../types/playbook';
 
-export type AppView = 'library' | 'editor';
+export type AppView = 'library' | 'editor' | 'installs';
 
 interface HeaderProps {
   activeView: AppView;
@@ -8,8 +18,11 @@ interface HeaderProps {
   workspaceName: string;
   workspaceMode: 'local-folder' | 'memory';
   playCount: number;
+  installCount: number;
+  activeBrand: BrandProfile;
   hasUnsavedEditorChanges: boolean;
   onNewPlay: () => void;
+  onOpenBrands: () => void;
   onSwitchFolder: () => void;
 }
 
@@ -19,8 +32,11 @@ export function Header({
   workspaceName,
   workspaceMode,
   playCount,
+  installCount,
+  activeBrand,
   hasUnsavedEditorChanges,
   onNewPlay,
+  onOpenBrands,
   onSwitchFolder,
 }: HeaderProps) {
   return (
@@ -77,10 +93,46 @@ export function Header({
               />
             )}
           </button>
+
+          <button
+            id="nav-installs-tab"
+            type="button"
+            onClick={() => onChangeView('installs')}
+            className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition ${
+              activeView === 'installs'
+                ? 'bg-[#162C4E] text-white shadow-sm'
+                : 'text-slate-300 hover:text-white'
+            }`}
+          >
+            <Presentation className="h-3.5 w-3.5" />
+            <span>Installs</span>
+            <span className="ml-0.5 rounded-full bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-slate-300">
+              {installCount}
+            </span>
+          </button>
         </nav>
       </div>
 
       <div className="flex items-center gap-2.5">
+        <button
+          id="btn-header-brands"
+          type="button"
+          onClick={onOpenBrands}
+          title="Manage team brand profiles"
+          className="hidden items-center gap-2 rounded-lg border border-[#253D63] bg-[#0B172A]/80 px-2.5 py-1.5 text-xs text-slate-200 transition hover:border-slate-500 hover:text-white sm:flex"
+        >
+          <span
+            className="h-3 w-3 rounded-xs border border-white/25"
+            style={{ backgroundColor: activeBrand.primaryColor }}
+          />
+          <span
+            className="-ml-1.5 h-3 w-3 rounded-xs border border-white/25"
+            style={{ backgroundColor: activeBrand.accentColor }}
+          />
+          <Palette className="h-3.5 w-3.5 text-slate-300" />
+          <span className="max-w-[130px] truncate font-medium">{activeBrand.name}</span>
+        </button>
+
         <button
           id="btn-switch-folder"
           type="button"

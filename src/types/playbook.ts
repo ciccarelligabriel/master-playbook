@@ -234,12 +234,44 @@ export interface BrandProfile {
   slideBgColor: string;
 }
 
+export interface InstallSlideCover {
+  id: string;
+  type: 'cover';
+  title: string;
+  teamLevel: string;
+  subtitle: string;
+}
+
+export interface InstallSlideSectionDivider {
+  id: string;
+  type: 'section-divider';
+  title: string;
+  subtitle: string;
+}
+
 export interface InstallSlidePlayCard {
   id: string;
   type: 'play-card';
   playId: string;
   titleOverride?: string;
 }
+
+export type PlayGridLayout = '2x2' | '3x2';
+
+export interface InstallSlidePlayGrid {
+  id: string;
+  type: 'play-grid';
+  title: string;
+  subtitle?: string;
+  gridLayout: PlayGridLayout;
+  playIds: string[];
+}
+
+export type InstallSlide =
+  | InstallSlideCover
+  | InstallSlideSectionDivider
+  | InstallSlidePlayCard
+  | InstallSlidePlayGrid;
 
 export interface InstallManifest {
   schemaVersion: 1;
@@ -249,7 +281,7 @@ export interface InstallManifest {
   brandId: string;
   seasonDate: string;
   presentationId?: string;
-  slides: InstallSlidePlayCard[];
+  slides: InstallSlide[];
   createdAt: string;
   updatedAt: string;
 }

@@ -1,4 +1,13 @@
-import { CheckSquare, FolderPlus, Layers, Plus, RotateCcw, Trash2, X } from 'lucide-react';
+import {
+  CheckSquare,
+  FolderPlus,
+  Layers,
+  Plus,
+  Presentation,
+  RotateCcw,
+  Trash2,
+  X,
+} from 'lucide-react';
 import { useMemo, useState } from 'react';
 import type { AddToInstallTarget } from '../../hooks/usePlaybookStore';
 import type { FilterState, InstallManifest, PlayDocument } from '../../types/playbook';
@@ -19,7 +28,8 @@ interface MasterLibraryViewProps {
   onAddPlaysToInstall: (
     playIds: string[],
     target: AddToInstallTarget,
-  ) => Promise<void>;
+  ) => Promise<InstallManifest | null>;
+  onOpenInstall: (installId: string) => void;
 }
 
 export function MasterLibraryView({
@@ -32,11 +42,13 @@ export function MasterLibraryView({
   onFlipCopyPlay,
   onDeletePlay,
   onAddPlaysToInstall,
+  onOpenInstall,
 }: MasterLibraryViewProps) {
   const [filters, setFilters] = useState<FilterState>(() => createEmptyFilterState());
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [installModalPlayIds, setInstallModalPlayIds] = useState<string[] | null>(null);
   const [pendingDeletePlay, setPendingDeletePlay] = useState<PlayDocument | null>(null);
+  const [quickOpenInstallId, setQuickOpenInstallId] = useState<string>('');
 
   const filteredPlays = useMemo(() => filterPlays(plays, filters), [plays, filters]);
   const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
@@ -75,6 +87,50 @@ export function MasterLibraryView({
 
       <div className="flex-1 overflow-y-auto px-4 py-5">
         <div className="mx-auto max-w-[1600px]">
+          {/* Installs Quick-Open Bar */}
+          {installs.length > 0 && (
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#253D63] bg-[#0F223D]/75 px-4 py-2.5">
+              <div className="flex items-center gap-2 text-xs text-slate-300">
+                <Presentation className="h-4 w-4 text-red-400" />
+                <span className="font-semibold text-white">Install Decks:</span>
+                <span>{installs.length} saved</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <select
+                  id="select-library-open-install"
+                  aria-label="Choose install deck to open"
+                  value={
+                    installs.some((i) => i.id === quickOpenInstallId)
+                      ? quickOpenInstallId
+                      : (installs[0]?.id ?? '')
+                  }
+                  onChange={(e) => setQuickOpenInstallId(e.target.value)}
+                  className="max-w-[260px] rounded-lg border border-[#253D63] bg-[#0B172A] px-2.5 py-1.5 text-xs text-white outline-none focus:border-[#B91C1C]"
+                >
+                  {installs.map((inst) => (
+                    <option key={inst.id} value={inst.id}>
+                      {inst.title} ({inst.slides.length} slides)
+                    </option>
+                  ))}
+                </select>
+                <button
+                  id="btn-library-open-install"
+                  type="button"
+                  onClick={() => {
+                    const targetId = installs.some((i) => i.id === quickOpenInstallId)
+                      ? quickOpenInstallId
+                      : installs[0]?.id;
+                    if (targetId) onOpenInstall(targetId);
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#162C4E] px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-[#1E3A64]"
+                >
+                  <Presentation className="h-3.5 w-3.5 text-red-400" />
+                  <span>Open Install</span>
+                </button>
+              </div>
+            </div>
+          )}
+
           {/* Bulk Selection Toolbar */}
           {selectedIds.length > 0 && (
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#B91C1C]/60 bg-[#0F223D] px-4 py-2.5 shadow-lg">
@@ -183,9 +239,12 @@ export function MasterLibraryView({
           playCount={installModalPlayIds.length}
           installs={installs}
           onClose={() => setInstallModalPlayIds(null)}
-          onConfirm={async (target) => {
-            await onAddPlaysToInstall(installModalPlayIds, target);
+          onConfirm={async (target, openAfterSave) => {
+            const saved = await onAddPlaysToInstall(installModalPlayIds, target);
             setSelectedIds([]);
+            if (openAfterSave && saved) {
+              onOpenInstall(saved.id);
+            }
           }}
         />
       )}
