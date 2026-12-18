@@ -12,6 +12,8 @@ import {
   computeEndCapGeometry,
   getBallX,
   getFieldMarkingsSpec,
+  getRouteSegmentStyles,
+  groupRouteSegmentRuns,
   routePointsToCanvasFlat,
   yardToCanvas,
 } from './fieldGeometry';
@@ -337,26 +339,29 @@ function populateDiagramLayer(layer: Konva.Layer, play: PlayDocument): void {
     }
   }
 
-  // 2. Routes & Blocking Lines
+  // 2. Routes & Blocking Lines (supports continuous multi-style segments)
   for (const route of routes) {
     const baseFlat = routePointsToCanvasFlat(route.points);
     if (baseFlat.length < 4) continue;
 
-    const isZigzag = route.lineType === 'waggle' && (route.waggleStyle ?? 'zigzag') === 'zigzag';
-    const isDashed = route.lineType === 'waggle' && route.waggleStyle === 'dashed';
-    const drawPts = isZigzag ? buildZigzagPoints(baseFlat) : baseFlat;
+    const runs = groupRouteSegmentRuns(route.points, getRouteSegmentStyles(route));
+    for (const run of runs) {
+      const runFlat = routePointsToCanvasFlat(run.points);
+      if (runFlat.length < 4) continue;
 
-    layer.add(
-      new Konva.Line({
-        points: drawPts,
-        stroke: route.color,
-        strokeWidth: route.strokeWidth,
-        tension: route.lineType === 'curved' ? 0.45 : 0,
-        dash: isDashed ? [9, 6] : undefined,
-        lineCap: 'round',
-        lineJoin: 'round',
-      }),
-    );
+      const drawPts = run.style === 'waggle' ? buildZigzagPoints(runFlat) : runFlat;
+      layer.add(
+        new Konva.Line({
+          points: drawPts,
+          stroke: route.color,
+          strokeWidth: route.strokeWidth,
+          tension: run.style === 'curved' ? 0.45 : 0,
+          dash: run.style === 'dashed' ? [9, 6] : undefined,
+          lineCap: 'round',
+          lineJoin: 'round',
+        }),
+      );
+    }
 
     const endCap = computeEndCapGeometry(baseFlat, route.ending, route.strokeWidth);
     if (endCap?.type === 'arrow' && endCap.arrowPoints) {

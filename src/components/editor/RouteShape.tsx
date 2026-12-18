@@ -5,6 +5,8 @@ import {
   canvasToYard,
   clampFieldYard,
   computeEndCapGeometry,
+  getRouteSegmentStyles,
+  groupRouteSegmentRuns,
   routePointsToCanvasFlat,
   snapValue,
   yardToCanvas,
@@ -34,45 +36,55 @@ export function RouteShape({
   const baseFlat = routePointsToCanvasFlat(route.points);
   if (baseFlat.length < 4) return null;
 
-  const isZigzag =
-    route.lineType === 'waggle' && (route.waggleStyle ?? 'zigzag') === 'zigzag';
-  const isDashed = route.lineType === 'waggle' && route.waggleStyle === 'dashed';
-  const drawPts = isZigzag ? buildZigzagPoints(baseFlat) : baseFlat;
+  const segmentStyles = getRouteSegmentStyles(route);
+  const runs = groupRouteSegmentRuns(route.points, segmentStyles);
   const endCap = computeEndCapGeometry(baseFlat, route.ending, route.strokeWidth);
 
   return (
     <Group>
-      {/* Selection highlight halo */}
-      {isSelected && (
-        <Line
-          points={drawPts}
-          stroke="#3B82F6"
-          strokeWidth={route.strokeWidth + 6}
-          opacity={0.28}
-          tension={route.lineType === 'curved' ? 0.45 : 0}
-          lineCap="round"
-          lineJoin="round"
-          listening={false}
-        />
-      )}
+      {/* Multi-style continuous route runs */}
+      {runs.map((run) => {
+        const runFlat = routePointsToCanvasFlat(run.points);
+        if (runFlat.length < 4) return null;
 
-      {/* Main route line (with generous hitStrokeWidth for easy clicking) */}
-      <Line
-        points={drawPts}
-        stroke={route.color}
-        strokeWidth={route.strokeWidth}
-        tension={route.lineType === 'curved' ? 0.45 : 0}
-        dash={isDashed ? [9, 6] : undefined}
-        lineCap="round"
-        lineJoin="round"
-        hitStrokeWidth={14}
-        listening={canInteract}
-        onClick={(e) => {
-          if (!canInteract) return;
-          e.cancelBubble = true;
-          onSelect(route.id);
-        }}
-      />
+        const drawPts =
+          run.style === 'waggle' ? buildZigzagPoints(runFlat) : runFlat;
+        const tension = run.style === 'curved' ? 0.45 : 0;
+        const dash = run.style === 'dashed' ? [9, 6] : undefined;
+
+        return (
+          <Group key={`${route.id}-run-${run.startSegmentIndex}`}>
+            {isSelected && (
+              <Line
+                points={drawPts}
+                stroke="#3B82F6"
+                strokeWidth={route.strokeWidth + 6}
+                opacity={0.28}
+                tension={tension}
+                lineCap="round"
+                lineJoin="round"
+                listening={false}
+              />
+            )}
+            <Line
+              points={drawPts}
+              stroke={route.color}
+              strokeWidth={route.strokeWidth}
+              tension={tension}
+              dash={dash}
+              lineCap="round"
+              lineJoin="round"
+              hitStrokeWidth={14}
+              listening={canInteract}
+              onClick={(e) => {
+                if (!canInteract) return;
+                e.cancelBubble = true;
+                onSelect(route.id);
+              }}
+            />
+          </Group>
+        );
+      })}
 
       {/* End Cap */}
       {endCap?.type === 'arrow' && endCap.arrowPoints && (

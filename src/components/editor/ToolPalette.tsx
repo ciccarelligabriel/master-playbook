@@ -11,20 +11,24 @@ import {
   Type,
   Waves,
 } from 'lucide-react';
-import type { CanvasTool, LineEnding, WaggleStyle } from '../../types/playbook';
+import type {
+  CanvasTool,
+  LineEnding,
+  RouteSegmentStyle,
+} from '../../types/playbook';
 import { ROUTE_COLOR_SWATCHES } from '../../utils/defaults';
 
 interface ToolPaletteProps {
   activeTool: CanvasTool;
+  activeSegmentStyle: RouteSegmentStyle;
   activeColor: string;
   activeEnding: LineEnding;
-  activeWaggleStyle: WaggleStyle;
   activeZoneShape: 'oval' | 'rect';
   hasSelection: boolean;
   onSelectTool: (tool: CanvasTool) => void;
+  onChangeSegmentStyle: (style: RouteSegmentStyle) => void;
   onChangeColor: (color: string) => void;
   onChangeEnding: (ending: LineEnding) => void;
-  onChangeWaggleStyle: (style: WaggleStyle) => void;
   onChangeZoneShape: (shape: 'oval' | 'rect') => void;
   onDeleteSelected: () => void;
 }
@@ -44,17 +48,28 @@ const TOOL_ITEMS: Array<{
   { id: 'zone', label: 'Zone Shading', shortcut: 'Z', icon: Square },
 ];
 
+const SEGMENT_STYLE_ITEMS: Array<{
+  id: RouteSegmentStyle;
+  label: string;
+  shortcut: string;
+}> = [
+  { id: 'solid', label: 'Solid', shortcut: '1' },
+  { id: 'curved', label: 'Curved', shortcut: '2' },
+  { id: 'waggle', label: 'Waggle', shortcut: '3' },
+  { id: 'dashed', label: 'Dotted', shortcut: '4' },
+];
+
 export function ToolPalette({
   activeTool,
+  activeSegmentStyle,
   activeColor,
   activeEnding,
-  activeWaggleStyle,
   activeZoneShape,
   hasSelection,
   onSelectTool,
+  onChangeSegmentStyle,
   onChangeColor,
   onChangeEnding,
-  onChangeWaggleStyle,
   onChangeZoneShape,
   onDeleteSelected,
 }: ToolPaletteProps) {
@@ -70,9 +85,9 @@ export function ToolPalette({
       aria-label="Drawing Tool Palette"
       className="flex w-52 shrink-0 flex-col justify-between overflow-y-auto border-r border-[#253D63] bg-[#0F223D] p-2.5"
     >
-      <div className="space-y-3">
+      <div className="space-y-2.5">
         <div>
-          <p className="mb-1.5 text-[10px] font-bold tracking-widest text-slate-400 uppercase">
+          <p className="mb-1 text-[10px] font-bold tracking-widest text-slate-400 uppercase">
             Tools
           </p>
           <div className="space-y-0.5">
@@ -110,7 +125,7 @@ export function ToolPalette({
 
         {/* Color Swatches */}
         <div>
-          <p className="mb-1.5 text-[10px] font-bold tracking-widest text-slate-400 uppercase">
+          <p className="mb-1 text-[10px] font-bold tracking-widest text-slate-400 uppercase">
             Read &amp; Route Color
           </p>
           <div className="space-y-1">
@@ -138,80 +153,78 @@ export function ToolPalette({
           </div>
         </div>
 
-        {/* Line Endings */}
+        {/* Unified Segment Style (switchable mid-draw) + Line Endings */}
         {showLineOptions && (
-          <div>
-            <p className="mb-1.5 text-[10px] font-bold tracking-widest text-slate-400 uppercase">
-              Line Ending
-            </p>
-            <div className="grid grid-cols-2 gap-1">
-              {(
-                [
-                  { id: 'arrow', label: 'Arrow', icon: TrendingUp },
-                  { id: 't-cap', label: 'T-Cap', icon: Activity },
-                  { id: 'dot', label: 'Dot', icon: CircleDot },
-                  { id: 'none', label: 'None', icon: Minus },
-                ] as const
-              ).map((end) => {
-                const Icon = end.icon;
-                const active = activeEnding === end.id;
-                return (
-                  <button
-                    key={end.id}
-                    type="button"
-                    onClick={() => onChangeEnding(end.id)}
-                    className={`flex items-center justify-center gap-1 rounded-md border py-1 text-[11px] font-semibold transition ${
-                      active
-                        ? 'border-red-500 bg-[#B91C1C] text-white'
-                        : 'border-[#253D63] bg-[#0B172A] text-slate-300 hover:border-slate-500'
-                    }`}
-                  >
-                    <Icon className="h-3 w-3" />
-                    <span>{end.label}</span>
-                  </button>
-                );
-              })}
+          <>
+            <div>
+              <p className="mb-1 text-[10px] font-bold tracking-widest text-slate-400 uppercase">
+                Line Style (Mid-Route)
+              </p>
+              <div className="grid grid-cols-2 gap-1">
+                {SEGMENT_STYLE_ITEMS.map((item) => {
+                  const active = activeSegmentStyle === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      id={`style-${item.id}`}
+                      type="button"
+                      onClick={() => onChangeSegmentStyle(item.id)}
+                      className={`flex items-center justify-between rounded-md border px-2 py-1 text-[11px] font-semibold transition ${
+                        active
+                          ? 'border-red-500 bg-[#B91C1C] text-white'
+                          : 'border-[#253D63] bg-[#0B172A] text-slate-300 hover:border-slate-500'
+                      }`}
+                    >
+                      <span>{item.label}</span>
+                      <kbd className="font-mono text-[9px] opacity-75">
+                        {item.shortcut}
+                      </kbd>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-          </div>
-        )}
 
-        {/* Waggle Motion Style */}
-        {activeTool === 'waggle' && (
-          <div>
-            <p className="mb-1.5 text-[10px] font-bold tracking-widest text-slate-400 uppercase">
-              Waggle Line Style
-            </p>
-            <div className="grid grid-cols-2 gap-1">
-              <button
-                type="button"
-                onClick={() => onChangeWaggleStyle('zigzag')}
-                className={`rounded-md border py-1 text-[11px] font-semibold ${
-                  activeWaggleStyle === 'zigzag'
-                    ? 'border-red-500 bg-[#B91C1C] text-white'
-                    : 'border-[#253D63] bg-[#0B172A] text-slate-300'
-                }`}
-              >
-                Zigzag
-              </button>
-              <button
-                type="button"
-                onClick={() => onChangeWaggleStyle('dashed')}
-                className={`rounded-md border py-1 text-[11px] font-semibold ${
-                  activeWaggleStyle === 'dashed'
-                    ? 'border-red-500 bg-[#B91C1C] text-white'
-                    : 'border-[#253D63] bg-[#0B172A] text-slate-300'
-                }`}
-              >
-                Dashed
-              </button>
+            <div>
+              <p className="mb-1 text-[10px] font-bold tracking-widest text-slate-400 uppercase">
+                Line Ending
+              </p>
+              <div className="grid grid-cols-2 gap-1">
+                {(
+                  [
+                    { id: 'arrow', label: 'Arrow', icon: TrendingUp },
+                    { id: 't-cap', label: 'T-Cap', icon: Activity },
+                    { id: 'dot', label: 'Dot', icon: CircleDot },
+                    { id: 'none', label: 'None', icon: Minus },
+                  ] as const
+                ).map((end) => {
+                  const Icon = end.icon;
+                  const active = activeEnding === end.id;
+                  return (
+                    <button
+                      key={end.id}
+                      type="button"
+                      onClick={() => onChangeEnding(end.id)}
+                      className={`flex items-center justify-center gap-1 rounded-md border py-1 text-[11px] font-semibold transition ${
+                        active
+                          ? 'border-red-500 bg-[#B91C1C] text-white'
+                          : 'border-[#253D63] bg-[#0B172A] text-slate-300 hover:border-slate-500'
+                      }`}
+                    >
+                      <Icon className="h-3 w-3" />
+                      <span>{end.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-          </div>
+          </>
         )}
 
         {/* Zone Shape */}
         {activeTool === 'zone' && (
           <div>
-            <p className="mb-1.5 text-[10px] font-bold tracking-widest text-slate-400 uppercase">
+            <p className="mb-1 text-[10px] font-bold tracking-widest text-slate-400 uppercase">
               Zone Shape
             </p>
             <div className="grid grid-cols-2 gap-1">
@@ -256,8 +269,8 @@ export function ToolPalette({
 
       {/* Compact Tip */}
       <p className="mt-2 border-t border-[#253D63] pt-2 text-[10px] leading-snug text-slate-400">
-        Dbl-click or <kbd className="rounded bg-[#0B172A] px-1 font-mono">Enter</kbd> to
-        finish line. Dbl-click player to edit.
+        Click route stem to branch · Switch 1–4 mid-draw ·{' '}
+        <kbd className="rounded bg-[#0B172A] px-1 font-mono">Enter</kbd> finishes.
       </p>
     </aside>
   );

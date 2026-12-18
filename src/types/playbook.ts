@@ -65,6 +65,7 @@ export type DefenseFront = '4-3' | '3-4';
 export type DefenseShellPreset = 'cover3' | 'cover2' | 'manfree';
 
 export type RouteLineType = 'straight' | 'curved' | 'waggle' | 'block';
+export type RouteSegmentStyle = 'solid' | 'curved' | 'waggle' | 'dashed';
 export type WaggleStyle = 'zigzag' | 'dashed';
 export type LineEnding = 'arrow' | 't-cap' | 'dot' | 'none';
 
@@ -102,11 +103,20 @@ export interface RoutePoint {
   y: number;
 }
 
+export interface RouteParentAnchor {
+  routeId: string;
+  segmentIndex: number;
+  t: number;
+}
+
 export interface PlayRoute {
   id: string;
   playerId?: string;
+  parentRouteId?: string;
+  parentAnchor?: RouteParentAnchor;
   lineType: RouteLineType;
   waggleStyle?: WaggleStyle;
+  segmentStyles?: RouteSegmentStyle[];
   ending: LineEnding;
   color: string;
   strokeWidth: number;

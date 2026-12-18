@@ -12,7 +12,7 @@ import type {
   PlayCanvasState,
   PlayDocument,
   PlayMetadata,
-  WaggleStyle,
+  RouteSegmentStyle,
 } from '../../types/playbook';
 import {
   BUILT_IN_FORMATION_PRESETS,
@@ -21,6 +21,7 @@ import {
   instantiateFormationPlayers,
 } from '../../utils/defaults';
 import {
+  collectAttachedRouteIds,
   getBallX,
   mirrorPlayDocument,
   roundYard,
@@ -55,11 +56,12 @@ export function PlayEditorView({
   const [isSaving, setIsSaving] = useState(false);
 
   const [activeTool, setActiveTool] = useState<CanvasTool>('select');
+  const [activeSegmentStyle, setActiveSegmentStyle] =
+    useState<RouteSegmentStyle>('solid');
   const [activeColor, setActiveColor] = useState<string>(
     ROUTE_COLOR_SWATCHES[0].color,
   );
   const [activeEnding, setActiveEnding] = useState<LineEnding>('arrow');
-  const [activeWaggleStyle, setActiveWaggleStyle] = useState<WaggleStyle>('zigzag');
   const [activeZoneShape, setActiveZoneShape] = useState<'oval' | 'rect'>('oval');
   const [selectedElement, setSelectedElement] = useState<SelectedElement>(null);
 
@@ -125,9 +127,17 @@ export function PlayEditorView({
     if (!selectedElement) return;
     updateCanvas((prev) => {
       if (selectedElement.kind === 'route') {
+        const deletedId = selectedElement.id;
         return {
           ...prev,
-          routes: prev.routes.filter((r) => r.id !== selectedElement.id),
+          routes: prev.routes
+            .filter((r) => r.id !== deletedId)
+            .map((r) => {
+              const parentId = r.parentAnchor?.routeId ?? r.parentRouteId;
+              if (parentId !== deletedId) return r;
+              const { parentRouteId: _p, parentAnchor: _a, ...rest } = r;
+              return rest;
+            }),
         };
       }
       if (selectedElement.kind === 'zone') {
@@ -146,14 +156,70 @@ export function PlayEditorView({
 
   const handleSelectTool = useCallback((tool: CanvasTool) => {
     setActiveTool(tool);
-    if (tool === 'block') {
-      setActiveEnding('t-cap');
-    } else if (tool === 'straight' || tool === 'curved' || tool === 'waggle') {
+    if (tool === 'straight') {
+      setActiveSegmentStyle('solid');
       setActiveEnding((curr) => (curr === 't-cap' ? 'arrow' : curr));
+    } else if (tool === 'curved') {
+      setActiveSegmentStyle('curved');
+      setActiveEnding((curr) => (curr === 't-cap' ? 'arrow' : curr));
+    } else if (tool === 'waggle') {
+      setActiveSegmentStyle((curr) => (curr === 'dashed' ? 'dashed' : 'waggle'));
+      setActiveEnding((curr) => (curr === 't-cap' ? 'arrow' : curr));
+    } else if (tool === 'block') {
+      setActiveSegmentStyle('solid');
+      setActiveEnding('t-cap');
     }
   }, []);
 
-  // Studio keyboard shortcuts (Ctrl+Z, Ctrl+Y, tool hotkeys, Delete)
+  const handleChangeSegmentStyle = useCallback(
+    (style: RouteSegmentStyle) => {
+      setActiveSegmentStyle(style);
+      const isRouteMode =
+        activeTool === 'straight' ||
+        activeTool === 'curved' ||
+        activeTool === 'waggle' ||
+        activeTool === 'block';
+
+      if (isRouteMode) {
+        if (style === 'solid') setActiveTool('straight');
+        else if (style === 'curved') setActiveTool('curved');
+        else setActiveTool('waggle');
+        return;
+      }
+
+      if (activeTool === 'select' && selectedElement?.kind === 'route') {
+        updateCanvas(
+          (prev) => ({
+            ...prev,
+            routes: prev.routes.map((r) => {
+              if (r.id !== selectedElement.id) return r;
+              const segCount = Math.max(0, r.points.length - 1);
+              return {
+                ...r,
+                lineType:
+                  style === 'curved'
+                    ? 'curved'
+                    : style === 'waggle' || style === 'dashed'
+                      ? 'waggle'
+                      : 'straight',
+                waggleStyle:
+                  style === 'dashed'
+                    ? 'dashed'
+                    : style === 'waggle'
+                      ? 'zigzag'
+                      : undefined,
+                segmentStyles: Array.from({ length: segCount }, () => style),
+              };
+            }),
+          }),
+          true,
+        );
+      }
+    },
+    [activeTool, selectedElement, updateCanvas],
+  );
+
+  // Studio keyboard shortcuts (Ctrl+Z, Ctrl+Y, tool hotkeys, 1-4 segment styles, Delete)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -186,8 +252,8 @@ export function PlayEditorView({
         return;
       }
 
-      if (e.key === 'Delete' || e.key === 'Backspace') {
-        if (selectedElement) {
+      if (e.key === 'Delete' || (e.key === 'Backspace' && activeTool === 'select')) {
+        if (selectedElement && activeTool === 'select') {
           e.preventDefault();
           handleDeleteSelected();
         }
@@ -202,11 +268,23 @@ export function PlayEditorView({
       else if (key === 'b') handleSelectTool('block');
       else if (key === 't') handleSelectTool('text');
       else if (key === 'z') handleSelectTool('zone');
+      else if (key === '1') handleChangeSegmentStyle('solid');
+      else if (key === '2') handleChangeSegmentStyle('curved');
+      else if (key === '3') handleChangeSegmentStyle('waggle');
+      else if (key === '4') handleChangeSegmentStyle('dashed');
     };
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleDeleteSelected, handleSavePlay, handleSelectTool, history, selectedElement]);
+  }, [
+    activeTool,
+    handleChangeSegmentStyle,
+    handleDeleteSelected,
+    handleSavePlay,
+    handleSelectTool,
+    history,
+    selectedElement,
+  ]);
 
   const applyFormationSlots = (
     formationName: string,
@@ -220,22 +298,23 @@ export function PlayEditorView({
         prevOffense,
       );
 
-      // Translate attached routes cleanly so formations snap players + routes together
-      const deltaByPlayerId = new Map<string, { dx: number; dy: number }>();
+      // Translate attached routes + branches cleanly when snapping formations
+      const deltaByRouteId = new Map<string, { dx: number; dy: number }>();
       for (const nextP of nextOffense) {
         const oldP = prevOffense.find((p) => p.id === nextP.id);
-        if (oldP) {
-          deltaByPlayerId.set(nextP.id, {
-            dx: roundYard(nextP.x - oldP.x),
-            dy: roundYard(nextP.y - oldP.y),
-          });
+        if (!oldP) continue;
+        const dx = roundYard(nextP.x - oldP.x);
+        const dy = roundYard(nextP.y - oldP.y);
+        if (dx === 0 && dy === 0) continue;
+        const attached = collectAttachedRouteIds(prevDoc.canvas.routes, nextP.id);
+        for (const rId of attached) {
+          deltaByRouteId.set(rId, { dx, dy });
         }
       }
 
       const nextRoutes = prevDoc.canvas.routes.map((route) => {
-        if (!route.playerId) return route;
-        const delta = deltaByPlayerId.get(route.playerId);
-        if (!delta || (delta.dx === 0 && delta.dy === 0)) return route;
+        const delta = deltaByRouteId.get(route.id);
+        if (!delta) return route;
         return {
           ...route,
           points: route.points.map((pt) => ({
@@ -433,15 +512,15 @@ export function PlayEditorView({
       <div className="flex flex-1 overflow-hidden">
         <ToolPalette
           activeTool={activeTool}
+          activeSegmentStyle={activeSegmentStyle}
           activeColor={activeColor}
           activeEnding={activeEnding}
-          activeWaggleStyle={activeWaggleStyle}
           activeZoneShape={activeZoneShape}
           hasSelection={selectedElement !== null}
           onSelectTool={handleSelectTool}
+          onChangeSegmentStyle={handleChangeSegmentStyle}
           onChangeColor={handleChangeColor}
           onChangeEnding={handleChangeEnding}
-          onChangeWaggleStyle={setActiveWaggleStyle}
           onChangeZoneShape={setActiveZoneShape}
           onDeleteSelected={handleDeleteSelected}
         />
@@ -449,15 +528,16 @@ export function PlayEditorView({
         <PlayCanvas
           canvas={c}
           activeTool={activeTool}
+          activeSegmentStyle={activeSegmentStyle}
           activeColor={activeColor}
           activeEnding={activeEnding}
-          activeWaggleStyle={activeWaggleStyle}
           activeZoneShape={activeZoneShape}
           selectedElement={selectedElement}
           onSelectElement={setSelectedElement}
           onChangeCanvas={updateCanvas}
           onCommitCanvasTransition={commitCanvasTransition}
           onSelectTool={handleSelectTool}
+          onChangeSegmentStyle={handleChangeSegmentStyle}
         />
 
         <MetadataDrawer metadata={currentPlay.metadata} onChange={updateMetadata} />

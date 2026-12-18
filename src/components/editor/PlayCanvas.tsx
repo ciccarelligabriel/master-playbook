@@ -1,4 +1,4 @@
-import { Check, X } from 'lucide-react';
+import { Check, Undo2, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Circle, Ellipse, Group, Layer, Line, Rect, Stage, Text } from 'react-konva';
 import type Konva from 'konva';
@@ -11,8 +11,9 @@ import type {
   PlayPlayer,
   PlayRoute,
   PlayZone,
+  RouteParentAnchor,
   RoutePoint,
-  WaggleStyle,
+  RouteSegmentStyle,
 } from '../../types/playbook';
 import { ROUTE_COLOR_SWATCHES } from '../../utils/defaults';
 import {
@@ -23,9 +24,13 @@ import {
   canvasToYard,
   clampFieldYard,
   distanceYards,
+  findNearestRouteAnchor,
+  groupRouteSegmentRuns,
   roundYard,
   routePointsToCanvasFlat,
   snapValue,
+  translatePlayerAndAttachedRoutes,
+  translateRouteWithDescendants,
   yardToCanvas,
 } from '../../utils/fieldGeometry';
 import { FieldLayer } from './FieldLayer';
@@ -39,9 +44,11 @@ export type SelectedElement =
   | null;
 
 interface DraftRoute {
-  tool: CanvasTool;
   playerId?: string;
+  parentRouteId?: string;
+  parentAnchor?: RouteParentAnchor;
   points: RoutePoint[];
+  segmentStyles: RouteSegmentStyle[];
 }
 
 interface DraftZone {
@@ -50,6 +57,11 @@ interface DraftZone {
   startY: number;
   endX: number;
   endY: number;
+}
+
+interface SnapPreview {
+  kind: 'player' | 'route';
+  point: RoutePoint;
 }
 
 interface AnnotationDraftModal {
@@ -65,9 +77,9 @@ interface AnnotationDraftModal {
 interface PlayCanvasProps {
   canvas: PlayCanvasState;
   activeTool: CanvasTool;
+  activeSegmentStyle: RouteSegmentStyle;
   activeColor: string;
   activeEnding: LineEnding;
-  activeWaggleStyle: WaggleStyle;
   activeZoneShape: 'oval' | 'rect';
   selectedElement: SelectedElement;
   onSelectElement: (sel: SelectedElement) => void;
@@ -77,20 +89,29 @@ interface PlayCanvasProps {
   ) => void;
   onCommitCanvasTransition: (before: PlayCanvasState, after: PlayCanvasState) => void;
   onSelectTool: (tool: CanvasTool) => void;
+  onChangeSegmentStyle: (style: RouteSegmentStyle) => void;
 }
+
+const PILL_STYLES: Array<{ id: RouteSegmentStyle; label: string }> = [
+  { id: 'solid', label: 'Solid' },
+  { id: 'curved', label: 'Curved' },
+  { id: 'waggle', label: 'Waggle' },
+  { id: 'dashed', label: 'Dotted' },
+];
 
 export function PlayCanvas({
   canvas,
   activeTool,
+  activeSegmentStyle,
   activeColor,
   activeEnding,
-  activeWaggleStyle,
   activeZoneShape,
   selectedElement,
   onSelectElement,
   onChangeCanvas,
   onCommitCanvasTransition,
   onSelectTool,
+  onChangeSegmentStyle,
 }: PlayCanvasProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const stageRef = useRef<Konva.Stage | null>(null);
@@ -98,6 +119,7 @@ export function PlayCanvas({
 
   const [draftRoute, setDraftRoute] = useState<DraftRoute | null>(null);
   const [hoverPoint, setHoverPoint] = useState<RoutePoint | null>(null);
+  const [snapPreview, setSnapPreview] = useState<SnapPreview | null>(null);
   const [draftZone, setDraftZone] = useState<DraftZone | null>(null);
   const [editingPlayer, setEditingPlayer] = useState<EditingPlayerTarget | null>(null);
   const [annotationModal, setAnnotationModal] = useState<AnnotationDraftModal | null>(
@@ -118,8 +140,8 @@ export function PlayCanvas({
     activeTool === 'waggle' ||
     activeTool === 'block';
 
-  const activeDraftRoute =
-    isRouteTool && draftRoute?.tool === activeTool ? draftRoute : null;
+  // Keep draft route active across all route/line tools so users can switch styles mid-draw!
+  const activeDraftRoute = isRouteTool ? draftRoute : null;
   const activeDraftZone =
     activeTool === 'zone' && draftZone?.tool === 'zone' ? draftZone : null;
 
@@ -144,24 +166,44 @@ export function PlayCanvas({
   }, []);
 
   const finishDraftRoute = useCallback(
-    (pointsOverride?: RoutePoint[]) => {
+    (pointsOverride?: RoutePoint[], stylesOverride?: RouteSegmentStyle[]) => {
       if (!activeDraftRoute) return;
       const pts = pointsOverride ?? activeDraftRoute.points;
+      const segStyles = stylesOverride ?? activeDraftRoute.segmentStyles;
       if (pts.length >= 2) {
+        const normalizedStyles =
+          segStyles.length === pts.length - 1
+            ? segStyles
+            : Array.from({ length: pts.length - 1 }, (_, idx) =>
+                segStyles[idx] ?? activeSegmentStyle,
+              );
+
+        const allCurved = normalizedStyles.every((s) => s === 'curved');
+        const allWaggleOrDashed = normalizedStyles.every(
+          (s) => s === 'waggle' || s === 'dashed',
+        );
         const lineType =
-          activeTool === 'curved'
-            ? 'curved'
-            : activeTool === 'waggle'
-              ? 'waggle'
-              : activeTool === 'block'
-                ? 'block'
+          activeTool === 'block'
+            ? 'block'
+            : allCurved
+              ? 'curved'
+              : allWaggleOrDashed
+                ? 'waggle'
                 : 'straight';
 
         const newRoute: PlayRoute = {
           id: crypto.randomUUID(),
           playerId: activeDraftRoute.playerId,
+          parentRouteId: activeDraftRoute.parentRouteId,
+          parentAnchor: activeDraftRoute.parentAnchor,
           lineType,
-          waggleStyle: lineType === 'waggle' ? activeWaggleStyle : undefined,
+          waggleStyle:
+            lineType === 'waggle'
+              ? normalizedStyles[0] === 'dashed'
+                ? 'dashed'
+                : 'zigzag'
+              : undefined,
+          segmentStyles: normalizedStyles,
           ending: activeEnding,
           color: activeColor,
           strokeWidth: lineType === 'block' ? 3.2 : 3,
@@ -179,19 +221,31 @@ export function PlayCanvas({
       }
       setDraftRoute(null);
       setHoverPoint(null);
+      setSnapPreview(null);
     },
     [
       activeColor,
       activeDraftRoute,
       activeEnding,
+      activeSegmentStyle,
       activeTool,
-      activeWaggleStyle,
       onChangeCanvas,
       onSelectElement,
     ],
   );
 
-  // Enter / Escape keyboard shortcuts for active route draft
+  const popLastDraftPoint = useCallback(() => {
+    setDraftRoute((prev) => {
+      if (!prev || prev.points.length <= 1) return prev;
+      return {
+        ...prev,
+        points: prev.points.slice(0, -1),
+        segmentStyles: prev.segmentStyles.slice(0, -1),
+      };
+    });
+  }, []);
+
+  // Enter / Backspace / Escape keyboard shortcuts for active route draft
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -207,6 +261,11 @@ export function PlayCanvas({
       if (e.key === 'Enter' && activeDraftRoute) {
         e.preventDefault();
         finishDraftRoute();
+      } else if (e.key === 'Backspace' && activeDraftRoute) {
+        if (activeDraftRoute.points.length > 1) {
+          e.preventDefault();
+          popLastDraftPoint();
+        }
       } else if (e.key === 'Escape') {
         if (activeDraftRoute) {
           e.preventDefault();
@@ -219,7 +278,13 @@ export function PlayCanvas({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeDraftRoute, finishDraftRoute, onSelectElement, selectedElement]);
+  }, [
+    activeDraftRoute,
+    finishDraftRoute,
+    onSelectElement,
+    popLastDraftPoint,
+    selectedElement,
+  ]);
 
   const getYardPointer = useCallback((): RoutePoint | null => {
     const stage = stageRef.current;
@@ -232,6 +297,15 @@ export function PlayCanvas({
       snapValue(raw.y, canvas.snapStepYards, canvas.gridSnap),
     );
   }, [canvas.gridSnap, canvas.snapStepYards]);
+
+  const getUnsnappedYardPointer = useCallback((): RoutePoint | null => {
+    const stage = stageRef.current;
+    if (!stage) return null;
+    const pos = stage.getRelativePointerPosition();
+    if (!pos) return null;
+    const raw = canvasToYard(pos.x, pos.y);
+    return clampFieldYard(raw.x, raw.y);
+  }, []);
 
   const findNearestOffensePlayer = useCallback(
     (pt: RoutePoint, maxRadiusYards = 1.6): PlayPlayer | null => {
@@ -274,6 +348,26 @@ export function PlayCanvas({
     if (activeDraftRoute) {
       const pt = getYardPointer();
       if (pt) setHoverPoint(pt);
+      if (snapPreview) setSnapPreview(null);
+      return;
+    }
+    if (isRouteTool) {
+      const rawPt = getUnsnappedYardPointer();
+      if (!rawPt) {
+        if (snapPreview) setSnapPreview(null);
+        return;
+      }
+      const nearPlayer = findNearestOffensePlayer(rawPt, 1.6);
+      if (nearPlayer) {
+        setSnapPreview({ kind: 'player', point: { x: nearPlayer.x, y: nearPlayer.y } });
+        return;
+      }
+      const nearRoute = findNearestRouteAnchor(rawPt, canvas.routes, 1.2);
+      if (nearRoute) {
+        setSnapPreview({ kind: 'route', point: nearRoute.point });
+        return;
+      }
+      if (snapPreview) setSnapPreview(null);
       return;
     }
     if (activeDraftZone) {
@@ -341,17 +435,47 @@ export function PlayCanvas({
     if (e.evt.detail >= 2) return;
 
     const pt = getYardPointer();
-    if (!pt) return;
+    const rawPt = getUnsnappedYardPointer() ?? pt;
+    if (!pt || !rawPt) return;
 
     if (!activeDraftRoute) {
-      const snappedPlayer = findNearestOffensePlayer(pt);
-      const startPt = snappedPlayer ? { x: snappedPlayer.x, y: snappedPlayer.y } : pt;
+      const snappedPlayer = findNearestOffensePlayer(rawPt, 1.6);
+      if (snappedPlayer) {
+        const startPt = { x: snappedPlayer.x, y: snappedPlayer.y };
+        setDraftRoute({
+          playerId: snappedPlayer.id,
+          points: [startPt],
+          segmentStyles: [],
+        });
+        setHoverPoint(startPt);
+        setSnapPreview(null);
+        return;
+      }
+
+      const routeAnchor = findNearestRouteAnchor(rawPt, canvas.routes, 1.2);
+      if (routeAnchor) {
+        setDraftRoute({
+          playerId: routeAnchor.route.playerId,
+          parentRouteId: routeAnchor.route.id,
+          parentAnchor: {
+            routeId: routeAnchor.route.id,
+            segmentIndex: routeAnchor.segmentIndex,
+            t: routeAnchor.t,
+          },
+          points: [routeAnchor.point],
+          segmentStyles: [],
+        });
+        setHoverPoint(routeAnchor.point);
+        setSnapPreview(null);
+        return;
+      }
+
       setDraftRoute({
-        tool: activeTool,
-        playerId: snappedPlayer?.id,
-        points: [startPt],
+        points: [pt],
+        segmentStyles: [],
       });
-      setHoverPoint(startPt);
+      setHoverPoint(pt);
+      setSnapPreview(null);
       return;
     }
 
@@ -359,7 +483,13 @@ export function PlayCanvas({
     if (distanceYards(lastPt, pt) < 0.25) return;
 
     setDraftRoute((prev) =>
-      prev ? { ...prev, points: [...prev.points, pt] } : null,
+      prev
+        ? {
+            ...prev,
+            points: [...prev.points, pt],
+            segmentStyles: [...prev.segmentStyles, activeSegmentStyle],
+          }
+        : null,
     );
   };
 
@@ -368,13 +498,15 @@ export function PlayCanvas({
     e.cancelBubble = true;
     const pt = getYardPointer();
     let finalPoints = activeDraftRoute.points;
+    let finalStyles = activeDraftRoute.segmentStyles;
     if (pt) {
       const last = finalPoints[finalPoints.length - 1];
       if (distanceYards(last, pt) >= 0.35) {
         finalPoints = [...finalPoints, pt];
+        finalStyles = [...finalStyles, activeSegmentStyle];
       }
     }
-    finishDraftRoute(finalPoints);
+    finishDraftRoute(finalPoints, finalStyles);
   };
 
   const handlePlayerClickInRouteMode = (player: PlayPlayer) => {
@@ -382,16 +514,23 @@ export function PlayCanvas({
     const playerPt = { x: player.x, y: player.y };
     if (!activeDraftRoute) {
       setDraftRoute({
-        tool: activeTool,
         playerId: player.id,
         points: [playerPt],
+        segmentStyles: [],
       });
       setHoverPoint(playerPt);
+      setSnapPreview(null);
     } else {
       const last = activeDraftRoute.points[activeDraftRoute.points.length - 1];
       if (distanceYards(last, playerPt) >= 0.25) {
         setDraftRoute((prev) =>
-          prev ? { ...prev, points: [...prev.points, playerPt] } : null,
+          prev
+            ? {
+                ...prev,
+                points: [...prev.points, playerPt],
+                segmentStyles: [...prev.segmentStyles, activeSegmentStyle],
+              }
+            : null,
         );
       }
     }
@@ -409,30 +548,23 @@ export function PlayCanvas({
     const nextPos = yardToCanvas(snapped.x, snapped.y);
     e.target.position({ x: nextPos.cx, y: nextPos.cy });
 
-    const dx = roundYard(snapped.x - player.x);
-    const dy = roundYard(snapped.y - player.y);
-    if (dx === 0 && dy === 0) return;
-
-    onChangeCanvas(
-      (prev) => ({
+    onChangeCanvas((prev) => {
+      const moved = translatePlayerAndAttachedRoutes(
+        prev.offense,
+        prev.routes,
+        player.id,
+        snapped.x,
+        snapped.y,
+      );
+      if (moved.offense === prev.offense && moved.routes === prev.routes) {
+        return prev;
+      }
+      return {
         ...prev,
-        offense: prev.offense.map((p) =>
-          p.id === player.id ? { ...p, x: snapped.x, y: snapped.y } : p,
-        ),
-        routes: prev.routes.map((r) =>
-          r.playerId === player.id
-            ? {
-                ...r,
-                points: r.points.map((pt) => ({
-                  x: roundYard(pt.x + dx),
-                  y: roundYard(pt.y + dy),
-                })),
-              }
-            : r,
-        ),
-      }),
-      false,
-    );
+        offense: moved.offense,
+        routes: moved.routes,
+      };
+    }, false);
   };
 
   const handleDefenseDragMove = (
@@ -471,34 +603,61 @@ export function PlayCanvas({
           y={start.cy}
           radius={5}
           fill={activeColor}
-          opacity={0.7}
+          opacity={0.75}
           listening={false}
         />
       );
     }
 
-    const flat = routePointsToCanvasFlat(pts);
-    const drawPts =
-      activeTool === 'waggle' && activeWaggleStyle === 'zigzag'
-        ? buildZigzagPoints(flat)
-        : flat;
+    const previewStyles: RouteSegmentStyle[] = hoverPoint
+      ? [...activeDraftRoute.segmentStyles, activeSegmentStyle]
+      : activeDraftRoute.segmentStyles;
+    const runs = groupRouteSegmentRuns(pts, previewStyles);
 
     return (
-      <Line
-        points={drawPts}
-        stroke={activeColor}
-        strokeWidth={3}
-        opacity={0.78}
-        tension={activeTool === 'curved' ? 0.45 : 0}
-        dash={
-          activeTool === 'waggle' && activeWaggleStyle === 'dashed'
-            ? [9, 6]
-            : [6, 4]
-        }
-        lineCap="round"
-        lineJoin="round"
-        listening={false}
-      />
+      <Group listening={false}>
+        {runs.map((run) => {
+          const flat = routePointsToCanvasFlat(run.points);
+          if (flat.length < 4) return null;
+          const drawPts = run.style === 'waggle' ? buildZigzagPoints(flat) : flat;
+          return (
+            <Line
+              key={`draft-run-${run.startSegmentIndex}-${run.style}`}
+              points={drawPts}
+              stroke={activeColor}
+              strokeWidth={3}
+              opacity={0.82}
+              tension={run.style === 'curved' ? 0.45 : 0}
+              dash={run.style === 'dashed' ? [9, 6] : undefined}
+              lineCap="round"
+              lineJoin="round"
+              listening={false}
+            />
+          );
+        })}
+      </Group>
+    );
+  };
+
+  const renderSnapPreview = () => {
+    if (!isRouteTool || activeDraftRoute || !snapPreview) return null;
+    const { cx, cy } = yardToCanvas(snapPreview.point.x, snapPreview.point.y);
+    const isPlayer = snapPreview.kind === 'player';
+    return (
+      <Group listening={false}>
+        <Circle
+          x={cx}
+          y={cy}
+          radius={isPlayer ? 18 : 9}
+          stroke={isPlayer ? '#2563EB' : '#D97706'}
+          strokeWidth={2}
+          dash={[4, 3]}
+          opacity={0.85}
+        />
+        {!isPlayer && (
+          <Circle x={cx} y={cy} radius={3.5} fill="#D97706" opacity={0.95} />
+        )}
+      </Group>
     );
   };
 
@@ -558,15 +717,45 @@ export function PlayCanvas({
       ref={containerRef}
       className="relative flex flex-1 items-center justify-center overflow-hidden bg-[#0B172A] p-3"
     >
-      {/* Active route drawing helper pill */}
+      {/* Active route drawing helper pill with mid-route style switcher */}
       {activeDraftRoute && (
-        <div className="absolute top-4 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 rounded-full border border-[#253D63] bg-[#0F223D]/95 px-3.5 py-1.5 text-xs text-slate-200 shadow-xl">
-          <span>
-            {activeDraftRoute.points.length} pt
-            {activeDraftRoute.points.length === 1 ? '' : 's'} — click to add break,{' '}
-            <strong>double-click</strong> or press{' '}
-            <kbd className="rounded bg-[#0B172A] px-1 font-mono text-[10px]">Enter</kbd>
+        <div className="absolute top-4 left-1/2 z-20 flex -translate-x-1/2 flex-wrap items-center gap-1.5 rounded-full border border-[#253D63] bg-[#0F223D]/95 px-3 py-1.5 text-xs text-slate-200 shadow-xl backdrop-blur">
+          <span className="pr-1 font-mono text-[11px] text-slate-300">
+            {activeDraftRoute.points.length}pt
+            {activeDraftRoute.parentRouteId ? ' · Branch' : ''}
           </span>
+
+          <div className="flex items-center gap-0.5 rounded-full bg-[#0B172A] p-0.5">
+            {PILL_STYLES.map((st) => (
+              <button
+                key={st.id}
+                id={`pill-style-${st.id}`}
+                type="button"
+                onClick={() => onChangeSegmentStyle(st.id)}
+                className={`rounded-full px-2 py-0.5 text-[11px] font-semibold transition ${
+                  activeSegmentStyle === st.id
+                    ? 'bg-[#B91C1C] text-white'
+                    : 'text-slate-300 hover:text-white'
+                }`}
+              >
+                {st.label}
+              </button>
+            ))}
+          </div>
+
+          {activeDraftRoute.points.length > 1 && (
+            <button
+              id="btn-undo-route-pt"
+              type="button"
+              onClick={popLastDraftPoint}
+              title="Undo last waypoint (Backspace)"
+              className="flex items-center gap-1 rounded-full border border-[#253D63] px-2 py-0.5 text-[11px] font-medium text-slate-200 hover:bg-white/10"
+            >
+              <Undo2 className="h-3 w-3" />
+              <span>Undo Pt</span>
+            </button>
+          )}
+
           {activeDraftRoute.points.length >= 2 && (
             <button
               id="btn-finish-route-draft"
@@ -578,6 +767,7 @@ export function PlayCanvas({
               <span>Done</span>
             </button>
           )}
+
           <button
             type="button"
             onClick={() => {
@@ -608,6 +798,7 @@ export function PlayCanvas({
           scaleY={stageScale}
           onMouseDown={handleStageMouseDown}
           onMouseMove={handleStageMouseMove}
+          onMouseLeave={() => setSnapPreview(null)}
           onMouseUp={handleStageMouseUp}
           onClick={handleStageClick}
           onDblClick={handleStageDblClick}
@@ -842,22 +1033,21 @@ export function PlayCanvas({
                   if (!dragBeforeRef.current) {
                     dragBeforeRef.current = latestCanvasRef.current;
                   }
-                  onChangeCanvas(
-                    (prev) => ({
+                  onChangeCanvas((prev) => {
+                    const targetRoute = prev.routes.find((r) => r.id === routeId);
+                    if (!targetRoute) return prev;
+                    const nextPoints = targetRoute.points.map((pt, idx) =>
+                      idx === ptIdx ? { x: nextX, y: nextY } : pt,
+                    );
+                    return {
                       ...prev,
-                      routes: prev.routes.map((r) =>
-                        r.id === routeId
-                          ? {
-                              ...r,
-                              points: r.points.map((pt, idx) =>
-                                idx === ptIdx ? { x: nextX, y: nextY } : pt,
-                              ),
-                            }
-                          : r,
+                      routes: translateRouteWithDescendants(
+                        prev.routes,
+                        routeId,
+                        nextPoints,
                       ),
-                    }),
-                    false,
-                  );
+                    };
+                  }, false);
                 }}
                 onCommit={() => {
                   if (dragBeforeRef.current) {
@@ -872,6 +1062,7 @@ export function PlayCanvas({
             ))}
 
             {renderDraftPreview()}
+            {renderSnapPreview()}
 
             {/* 3. Offensive 12 Players */}
             {canvas.offense.map((player) => {

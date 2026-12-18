@@ -4,7 +4,10 @@ import type {
   LineEnding,
   PlayCanvasState,
   PlayDocument,
+  PlayPlayer,
+  PlayRoute,
   RoutePoint,
+  RouteSegmentStyle,
 } from '../types/playbook';
 
 export const FIELD_WIDTH_YARDS = 65;
@@ -427,4 +430,263 @@ export function getFieldMarkingsSpec(fieldView: FieldView): FieldMarkingsSpec {
 
 export function distanceYards(a: RoutePoint, b: RoutePoint): number {
   return Math.hypot(a.x - b.x, a.y - b.y);
+}
+
+export function getRouteSegmentStyles(route: PlayRoute): RouteSegmentStyle[] {
+  const needed = Math.max(0, route.points.length - 1);
+  if (route.segmentStyles && route.segmentStyles.length === needed) {
+    return route.segmentStyles;
+  }
+  const fallback: RouteSegmentStyle =
+    route.lineType === 'curved'
+      ? 'curved'
+      : route.lineType === 'waggle'
+        ? route.waggleStyle === 'dashed'
+          ? 'dashed'
+          : 'waggle'
+        : 'solid';
+  return Array.from({ length: needed }, () => fallback);
+}
+
+export interface RouteSegmentRun {
+  style: RouteSegmentStyle;
+  points: RoutePoint[];
+  startSegmentIndex: number;
+}
+
+export function groupRouteSegmentRuns(
+  points: RoutePoint[],
+  segmentStyles: RouteSegmentStyle[],
+): RouteSegmentRun[] {
+  if (points.length < 2) return [];
+  const runs: RouteSegmentRun[] = [];
+  let currentStyle: RouteSegmentStyle = segmentStyles[0] ?? 'solid';
+  let currentPoints: RoutePoint[] = [points[0], points[1]];
+  let startSeg = 0;
+
+  for (let i = 1; i < points.length - 1; i++) {
+    const nextStyle: RouteSegmentStyle = segmentStyles[i] ?? 'solid';
+    if (nextStyle === currentStyle) {
+      currentPoints.push(points[i + 1]);
+    } else {
+      runs.push({
+        style: currentStyle,
+        points: currentPoints,
+        startSegmentIndex: startSeg,
+      });
+      currentStyle = nextStyle;
+      currentPoints = [points[i], points[i + 1]];
+      startSeg = i;
+    }
+  }
+
+  runs.push({
+    style: currentStyle,
+    points: currentPoints,
+    startSegmentIndex: startSeg,
+  });
+  return runs;
+}
+
+export function closestPointOnSegment(
+  pt: RoutePoint,
+  a: RoutePoint,
+  b: RoutePoint,
+): { point: RoutePoint; t: number; dist: number } {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq < 1e-8) {
+    return {
+      point: { x: roundYard(a.x), y: roundYard(a.y) },
+      t: 0,
+      dist: Math.hypot(pt.x - a.x, pt.y - a.y),
+    };
+  }
+
+  const rawT = ((pt.x - a.x) * dx + (pt.y - a.y) * dy) / lenSq;
+  const t = Math.max(0, Math.min(1, rawT));
+  const proj = {
+    x: roundYard(a.x + t * dx),
+    y: roundYard(a.y + t * dy),
+  };
+  return {
+    point: proj,
+    t: Math.round(t * 10000) / 10000,
+    dist: Math.hypot(pt.x - proj.x, pt.y - proj.y),
+  };
+}
+
+export interface RouteAnchorMatch {
+  route: PlayRoute;
+  point: RoutePoint;
+  segmentIndex: number;
+  t: number;
+  dist: number;
+}
+
+export function findNearestRouteAnchor(
+  pt: RoutePoint,
+  routes: PlayRoute[],
+  maxRadiusYards = 1.2,
+): RouteAnchorMatch | null {
+  let best: RouteAnchorMatch | null = null;
+  let bestScore = maxRadiusYards;
+
+  for (const route of routes) {
+    if (route.points.length < 2) continue;
+
+    // Prefer exact waypoint anchors slightly when cursor is close to a break/tip
+    for (let i = 0; i < route.points.length; i++) {
+      const wp = route.points[i];
+      const dist = Math.hypot(pt.x - wp.x, pt.y - wp.y);
+      if (dist <= Math.min(0.55, maxRadiusYards)) {
+        const score = dist * 0.75;
+        if (score < bestScore) {
+          bestScore = score;
+          const isLast = i === route.points.length - 1;
+          best = {
+            route,
+            point: { x: wp.x, y: wp.y },
+            segmentIndex: isLast ? route.points.length - 2 : i,
+            t: isLast ? 1 : 0,
+            dist,
+          };
+        }
+      }
+    }
+
+    for (let i = 0; i < route.points.length - 1; i++) {
+      const closest = closestPointOnSegment(pt, route.points[i], route.points[i + 1]);
+      if (closest.dist <= maxRadiusYards && closest.dist < bestScore) {
+        bestScore = closest.dist;
+        best = {
+          route,
+          point: closest.point,
+          segmentIndex: i,
+          t: closest.t,
+          dist: closest.dist,
+        };
+      }
+    }
+  }
+
+  return best;
+}
+
+export function collectAttachedRouteIds(
+  routes: PlayRoute[],
+  playerId: string,
+): Set<string> {
+  const attached = new Set<string>();
+  for (const r of routes) {
+    if (r.playerId === playerId) {
+      attached.add(r.id);
+    }
+  }
+
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const r of routes) {
+      if (attached.has(r.id)) continue;
+      const parentId = r.parentAnchor?.routeId ?? r.parentRouteId;
+      if (parentId && attached.has(parentId)) {
+        attached.add(r.id);
+        changed = true;
+      }
+    }
+  }
+
+  return attached;
+}
+
+export function translatePlayerAndAttachedRoutes(
+  offense: PlayPlayer[],
+  routes: PlayRoute[],
+  playerId: string,
+  nextX: number,
+  nextY: number,
+): { offense: PlayPlayer[]; routes: PlayRoute[] } {
+  const target = offense.find((p) => p.id === playerId);
+  if (!target) return { offense, routes };
+
+  const dx = roundYard(nextX - target.x);
+  const dy = roundYard(nextY - target.y);
+  if (dx === 0 && dy === 0) return { offense, routes };
+
+  const attachedIds = collectAttachedRouteIds(routes, playerId);
+
+  return {
+    offense: offense.map((p) =>
+      p.id === playerId ? { ...p, x: nextX, y: nextY } : p,
+    ),
+    routes: routes.map((r) =>
+      attachedIds.has(r.id)
+        ? {
+            ...r,
+            points: r.points.map((pt) => ({
+              x: roundYard(pt.x + dx),
+              y: roundYard(pt.y + dy),
+            })),
+          }
+        : r,
+    ),
+  };
+}
+
+export function translateRouteWithDescendants(
+  routes: PlayRoute[],
+  rootRouteId: string,
+  updatedRootPoints: RoutePoint[],
+): PlayRoute[] {
+  let nextRoutes = routes.map((r) =>
+    r.id === rootRouteId ? { ...r, points: updatedRootPoints } : r,
+  );
+
+  const queue: string[] = [rootRouteId];
+  const visited = new Set<string>([rootRouteId]);
+
+  while (queue.length > 0) {
+    const parentId = queue.shift()!;
+    const parent = nextRoutes.find((r) => r.id === parentId);
+    if (!parent || parent.points.length < 2) continue;
+
+    nextRoutes = nextRoutes.map((child) => {
+      const childParentId = child.parentAnchor?.routeId ?? child.parentRouteId;
+      if (childParentId !== parentId || visited.has(child.id) || child.points.length === 0) {
+        return child;
+      }
+
+      if (child.parentAnchor) {
+        const segIdx = Math.max(
+          0,
+          Math.min(child.parentAnchor.segmentIndex, parent.points.length - 2),
+        );
+        const a = parent.points[segIdx];
+        const b = parent.points[segIdx + 1];
+        const t = child.parentAnchor.t;
+        const anchorX = roundYard(a.x + (b.x - a.x) * t);
+        const anchorY = roundYard(a.y + (b.y - a.y) * t);
+        const dx = roundYard(anchorX - child.points[0].x);
+        const dy = roundYard(anchorY - child.points[0].y);
+
+        visited.add(child.id);
+        queue.push(child.id);
+        if (dx === 0 && dy === 0) return child;
+
+        return {
+          ...child,
+          points: child.points.map((pt) => ({
+            x: roundYard(pt.x + dx),
+            y: roundYard(pt.y + dy),
+          })),
+        };
+      }
+
+      return child;
+    });
+  }
+
+  return nextRoutes;
 }
