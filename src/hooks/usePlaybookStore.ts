@@ -18,7 +18,6 @@ import type {
   PlayDocument,
   PlaybookConfig,
 } from '../types/playbook';
-import { renderPlayToPngBlob } from '../utils/exportCanvasPng';
 import { mirrorPlayDocument } from '../utils/fieldGeometry';
 import {
   createNewInstallManifest,
@@ -287,6 +286,7 @@ export function usePlaybookStore() {
         ...structuredClone(play),
         updatedAt: new Date().toISOString(),
       };
+      const { renderPlayToPngBlob } = await import('../utils/exportCanvasPng');
       const pngBlob = await renderPlayToPngBlob(nextPlay);
       await adapter.savePlay(nextPlay, pngBlob);
 
@@ -543,6 +543,27 @@ export function usePlaybookStore() {
     [persistConfig, pushToast],
   );
 
+  const saveGoogleOAuthClientId = useCallback(
+    async (clientId: string) => {
+      const currentConfig = configRef.current;
+      if (!currentConfig) {
+        throw new Error('No workspace connected.');
+      }
+      const trimmed = clientId.trim();
+      await persistConfig({
+        ...currentConfig,
+        googleOAuthClientId: trimmed || undefined,
+      });
+      pushToast(
+        trimmed ? 'success' : 'info',
+        trimmed
+          ? 'Saved Google OAuth Client ID to config.json'
+          : 'Cleared Google OAuth Client ID',
+      );
+    },
+    [persistConfig, pushToast],
+  );
+
   const saveInstall = useCallback(
     async (
       manifest: InstallManifest,
@@ -678,6 +699,7 @@ export function usePlaybookStore() {
     saveBrandProfile,
     deleteBrandProfile,
     setActiveBrand,
+    saveGoogleOAuthClientId,
     saveInstall,
     createInstall,
     deleteInstall,

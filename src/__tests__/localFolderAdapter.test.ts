@@ -228,4 +228,19 @@ describe('LocalFolderStorageAdapter', () => {
     const brandsDir = await root.getDirectoryHandle('brands');
     expect(brandsDir.hasFile('barons-123.png')).toBe(false);
   });
+
+  it('persists googleOAuthClientId in config.json across reloads', async () => {
+    const root = new FakeDirectoryHandle('MasterPlaybook');
+    const adapter = new LocalFolderStorageAdapter(
+      root as unknown as FileSystemDirectoryHandle,
+    );
+    const config = await adapter.initStructure();
+    await adapter.saveConfig({
+      ...config,
+      googleOAuthClientId: '12345-test.apps.googleusercontent.com',
+    });
+
+    const reloaded = await adapter.initStructure();
+    expect(reloaded.googleOAuthClientId).toBe('12345-test.apps.googleusercontent.com');
+  });
 });

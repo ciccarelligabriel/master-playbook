@@ -5,9 +5,11 @@ import {
   ChevronLeft,
   ChevronRight,
   Copy,
+  FileDown,
   FilePlus2,
   GripVertical,
   LayoutGrid,
+  Loader2,
   Palette,
   Plus,
   Presentation,
@@ -32,6 +34,8 @@ import {
   reorderSlides,
   resolveBrandForInstall,
 } from '../../utils/installDeck';
+import { exportInstallToPdf } from '../../utils/exportInstallPdf';
+import { GoogleSlidesExportModal } from './GoogleSlidesExportModal';
 import { ScaledSlidePreview } from './ScaledSlidePreview';
 import { SlideInspector } from './SlideInspector';
 
@@ -56,6 +60,9 @@ interface InstallsViewProps {
   onSwitchBrand: (brandId: string) => Promise<void>;
   onOpenBrandsModal: () => void;
   onOpenPlayInEditor: (playId: string) => void;
+  googleOAuthClientId?: string;
+  onOpenGoogleSettings: () => void;
+  onNotify: (type: 'success' | 'error' | 'info', message: string) => void;
 }
 
 export function InstallsView({
@@ -72,6 +79,9 @@ export function InstallsView({
   onSwitchBrand,
   onOpenBrandsModal,
   onOpenPlayInEditor,
+  googleOAuthClientId,
+  onOpenGoogleSettings,
+  onNotify,
 }: InstallsViewProps) {
   const activeInstallSource = useMemo(() => {
     if (selectedInstallId) {
@@ -99,6 +109,9 @@ export function InstallsView({
   const [newTitle, setNewTitle] = useState('');
   const [newTeamLevel, setNewTeamLevel] = useState('Varsity');
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const [exportingPdf, setExportingPdf] = useState(false);
+  const [pdfProgressText, setPdfProgressText] = useState('');
+  const [slidesModalOpen, setSlidesModalOpen] = useState(false);
 
   // Sync draft when the selected manifest changes externally (e.g., Library Add/Open or brand switch)
   if (sourceSyncKey !== lastSyncKey) {
@@ -237,6 +250,32 @@ export function InstallsView({
     onSelectInstallId(remaining[0]?.id ?? null);
   };
 
+  const handleExportPdf = async () => {
+    if (!draft || draft.slides.length === 0) return;
+    setExportingPdf(true);
+    setPdfProgressText(`0/${draft.slides.length}`);
+    try {
+      const result = await exportInstallToPdf({
+        manifest: draft,
+        brand: activeBrand,
+        brandLogoUrl: activeBrandLogoUrl,
+        playsById,
+        thumbnails,
+        onProgress: (current, total) => setPdfProgressText(`${current}/${total}`),
+      });
+      onNotify(
+        'success',
+        `Exported ${result.pageCount}-slide PDF (${result.fileName})`,
+      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'PDF export failed.';
+      onNotify('error', msg);
+    } finally {
+      setExportingPdf(false);
+      setPdfProgressText('');
+    }
+  };
+
   return (
     <div className="flex flex-1 flex-col overflow-hidden bg-[#0B172A]">
       {/* Top Install Bar */}
@@ -351,6 +390,32 @@ export function InstallsView({
 
           {draft && (
             <>
+              <button
+                id="btn-export-pdf"
+                type="button"
+                disabled={exportingPdf || draft.slides.length === 0}
+                onClick={() => void handleExportPdf()}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[#253D63] bg-[#162C4E] px-2.5 py-1.5 text-xs font-semibold text-white transition hover:border-slate-400 hover:bg-[#1E3A64] disabled:opacity-45"
+              >
+                {exportingPdf ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin text-amber-300" />
+                ) : (
+                  <FileDown className="h-3.5 w-3.5 text-emerald-400" />
+                )}
+                <span>{exportingPdf ? `PDF ${pdfProgressText}` : 'Export PDF'}</span>
+              </button>
+
+              <button
+                id="btn-export-slides"
+                type="button"
+                disabled={draft.slides.length === 0}
+                onClick={() => setSlidesModalOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[#253D63] bg-[#162C4E] px-2.5 py-1.5 text-xs font-semibold text-white transition hover:border-amber-400 hover:bg-[#1E3A64] disabled:opacity-45"
+              >
+                <Presentation className="h-3.5 w-3.5 text-amber-400" />
+                <span>Google Slides</span>
+              </button>
+
               <button
                 id="btn-save-install"
                 type="button"
@@ -732,6 +797,23 @@ export function InstallsView({
             </div>
           </form>
         </div>
+      )}
+
+      {/* Google Slides Export Modal */}
+      {slidesModalOpen && draft && (
+        <GoogleSlidesExportModal
+          manifest={draft}
+          brand={activeBrand}
+          brandLogoUrl={activeBrandLogoUrl}
+          playsById={playsById}
+          thumbnails={thumbnails}
+          googleOAuthClientId={googleOAuthClientId}
+          onOpenSettings={onOpenGoogleSettings}
+          onPresentationSaved={async (presentationId) => {
+            await commitDraft({ ...draft, presentationId }, true);
+          }}
+          onClose={() => setSlidesModalOpen(false)}
+        />
       )}
 
       {/* Confirm Delete Install Modal */}
