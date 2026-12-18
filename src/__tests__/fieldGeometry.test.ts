@@ -2,12 +2,15 @@ import { describe, expect, it } from 'vitest';
 import { createNewPlay } from '../utils/defaults';
 import {
   CENTER_X,
+  FIELD_NUMBERS_LEFT_X,
+  FIELD_NUMBERS_RIGHT_X,
   FIELD_WIDTH_YARDS,
   LEFT_HASH_X,
   RIGHT_HASH_X,
   canvasToYard,
   clampFieldYard,
   getBallX,
+  getFieldMarkingsSpec,
   mirrorPlayDocument,
   mirrorX,
   shiftCanvasForBallPlacement,
@@ -144,5 +147,22 @@ describe('fieldGeometry', () => {
     const clamped = clampFieldYard(-5, 50);
     expect(clamped.x).toBeGreaterThanOrEqual(0.8);
     expect(clamped.y).toBeLessThanOrEqual(25);
+  });
+
+  it('provides symmetric Canadian on-field numbers and authentic markings for all field views', () => {
+    expect(FIELD_NUMBERS_LEFT_X).toBe(10);
+    expect(FIELD_NUMBERS_RIGHT_X).toBe(55);
+    expect(FIELD_NUMBERS_LEFT_X + FIELD_NUMBERS_RIGHT_X).toBe(FIELD_WIDTH_YARDS);
+    expect(mirrorX(FIELD_NUMBERS_LEFT_X)).toBe(FIELD_NUMBERS_RIGHT_X);
+
+    const nums = (view: Parameters<typeof getFieldMarkingsSpec>[0]) =>
+      getFieldMarkingsSpec(view)
+        .yardLines.map((yl) => yl.fieldNumber)
+        .filter((n): n is string => Boolean(n));
+
+    expect(nums('open')).toEqual(['30', '40', '50']);
+    expect(nums('midfield55')).toEqual(['50', '55', '50', '40']);
+    expect(nums('redzone')).toEqual(['20', '10']);
+    expect(nums('goalline')).toEqual(['10']);
   });
 });

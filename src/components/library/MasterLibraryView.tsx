@@ -125,7 +125,7 @@ export function MasterLibraryView({
               <p className="mt-2 text-sm text-slate-300">
                 Start designing your Canadian 12-man plays. Each saved play writes a clean{' '}
                 <code className="font-mono text-xs text-slate-200">.json</code> and
-                transparent 2x{' '}
+                crisp 2×{' '}
                 <code className="font-mono text-xs text-slate-200">.png</code> directly into{' '}
                 <code className="font-mono text-xs text-slate-200">/plays/</code>.
               </p>
