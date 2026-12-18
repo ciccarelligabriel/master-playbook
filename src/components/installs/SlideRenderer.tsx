@@ -10,6 +10,11 @@ import type {
   PlayDocument,
 } from '../../types/playbook';
 import {
+  getPlayCategory,
+  getShortRunScheme,
+  isRunOptionPlay,
+} from '../../utils/defaults';
+import {
   getContrastTextColor,
   getGridSlotCapacity,
   getPlayCardTitle,
@@ -695,13 +700,27 @@ function PlayCardSlide({
     );
   }
 
-  const metaLine = [
-    play.metadata.formationName,
-    play.metadata.personnel,
-    play.metadata.routeStructure,
-    play.metadata.tempoBucket,
-    play.metadata.direction,
-  ]
+  const isRun = getPlayCategory(play.metadata) === 'Run';
+  const hasOption = isRunOptionPlay(play.metadata.runOption);
+  const runDetails = play.metadata.runDetails;
+
+  const metaLine = (
+    isRun
+      ? [
+          play.metadata.formationName,
+          play.metadata.personnel,
+          play.metadata.runScheme || 'Run',
+          hasOption ? play.metadata.runOption : null,
+          play.metadata.direction,
+        ]
+      : [
+          play.metadata.formationName,
+          play.metadata.personnel,
+          play.metadata.routeStructure,
+          play.metadata.tempoBucket,
+          play.metadata.direction,
+        ]
+  )
     .filter(Boolean)
     .join('  •  ');
 
@@ -710,6 +729,13 @@ function PlayCardSlide({
     { letter: 'C', label: 'Concept', value: play.metadata.acts.concept },
     { letter: 'T', label: '3rd Fix', value: play.metadata.acts.thirdFix },
     { letter: 'S', label: 'Scramble', value: play.metadata.acts.scramble },
+  ];
+
+  const runKeyItems = [
+    { tag: 'AIM', label: 'Aiming Point', value: runDetails?.aimingPoint ?? '' },
+    { tag: 'OL', label: 'Blocking Rule', value: runDetails?.blockingRule ?? '' },
+    { tag: 'RB', label: 'RB Track', value: runDetails?.rbTrack ?? '' },
+    { tag: 'KEY', label: 'Option / Read', value: runDetails?.readKey ?? '' },
   ];
 
   return (
@@ -832,7 +858,7 @@ function PlayCardSlide({
             minHeight: 0,
           }}
         >
-          {/* Protection & A.C.T.S. Card */}
+          {/* Protection & A.C.T.S. (Pass) OR Run Scheme & Option Keys (Run) */}
           <div
             style={{
               backgroundColor: '#FFFFFF',
@@ -850,6 +876,7 @@ function PlayCardSlide({
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'space-between',
+                gap: 12,
               }}
             >
               <span
@@ -861,7 +888,9 @@ function PlayCardSlide({
                   textTransform: 'uppercase',
                 }}
               >
-                Protection &amp; A.C.T.S. Eye-Fix
+                {isRun
+                  ? 'Run Scheme & Option Keys'
+                  : 'Protection & A.C.T.S. Eye-Fix'}
               </span>
               <span
                 style={{
@@ -871,75 +900,151 @@ function PlayCardSlide({
                   padding: '4px 14px',
                   fontSize: 18,
                   fontWeight: 700,
+                  whiteSpace: 'nowrap',
                 }}
               >
-                {play.metadata.protectionCall.trim() || play.metadata.protection}
+                {isRun
+                  ? [
+                      getShortRunScheme(play.metadata.runScheme),
+                      play.metadata.protectionCall.trim() || null,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')
+                  : play.metadata.protectionCall.trim() || play.metadata.protection}
               </span>
             </div>
 
-            <div style={{ padding: '14px 20px', display: 'flex', flexDirection: 'column', gap: 10 }}>
-              <div
-                style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  fontSize: 18,
-                  color: '#334155',
-                  borderBottom: '1px solid #E2E8F0',
-                  paddingBottom: 8,
-                  fontWeight: 600,
-                }}
-              >
-                <span>Protection: {play.metadata.protection}</span>
-                <span>Read: {play.metadata.readFilter}</span>
-              </div>
-
-              {actsItems.map((item) => (
+            {isRun ? (
+              <div style={{ padding: '14px 20px', display: 'flex', flexDirection: 'column', gap: 10 }}>
                 <div
-                  key={item.letter}
                   style={{
-                    display: 'grid',
-                    gridTemplateColumns: '40px 115px 1fr',
-                    alignItems: 'center',
-                    gap: 10,
-                    backgroundColor: '#F8FAFC',
-                    borderRadius: 10,
-                    padding: '8px 12px',
-                    border: '1px solid #E2E8F0',
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    gap: 12,
+                    fontSize: 18,
+                    color: '#334155',
+                    borderBottom: '1px solid #E2E8F0',
+                    paddingBottom: 8,
+                    fontWeight: 600,
                   }}
                 >
-                  <span
-                    style={{
-                      width: 34,
-                      height: 34,
-                      borderRadius: 8,
-                      backgroundColor: brand.accentColor,
-                      color: accentText,
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      fontFamily: 'var(--font-display)',
-                      fontSize: 22,
-                      fontWeight: 800,
-                    }}
-                  >
-                    {item.letter}
-                  </span>
-                  <span
-                    style={{
-                      fontSize: 17,
-                      fontWeight: 700,
-                      color: '#334155',
-                      textTransform: 'uppercase',
-                    }}
-                  >
-                    {item.label}
-                  </span>
-                  <span style={{ fontSize: 19, fontWeight: 600, color: '#0F172A' }}>
-                    {item.value.trim() || '—'}
-                  </span>
+                  <span>Scheme: {play.metadata.runScheme ?? 'Run'}</span>
+                  <span>Option: {play.metadata.runOption ?? 'None (Base Run)'}</span>
                 </div>
-              ))}
-            </div>
+
+                {runKeyItems.map((item) => (
+                  <div
+                    key={item.tag}
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: '64px 135px 1fr',
+                      alignItems: 'center',
+                      gap: 10,
+                      backgroundColor: '#F8FAFC',
+                      borderRadius: 10,
+                      padding: '8px 12px',
+                      border: '1px solid #E2E8F0',
+                    }}
+                  >
+                    <span
+                      style={{
+                        height: 34,
+                        borderRadius: 8,
+                        backgroundColor:
+                          item.tag === 'KEY' && hasOption ? '#0F766E' : brand.accentColor,
+                        color: item.tag === 'KEY' && hasOption ? '#FFFFFF' : accentText,
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        fontFamily: 'var(--font-display)',
+                        fontSize: 19,
+                        fontWeight: 800,
+                        letterSpacing: '0.04em',
+                      }}
+                    >
+                      {item.tag}
+                    </span>
+                    <span
+                      style={{
+                        fontSize: 16,
+                        fontWeight: 700,
+                        color: '#334155',
+                        textTransform: 'uppercase',
+                      }}
+                    >
+                      {item.label}
+                    </span>
+                    <span style={{ fontSize: 19, fontWeight: 600, color: '#0F172A' }}>
+                      {item.value.trim() || '—'}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div style={{ padding: '14px 20px', display: 'flex', flexDirection: 'column', gap: 10 }}>
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    fontSize: 18,
+                    color: '#334155',
+                    borderBottom: '1px solid #E2E8F0',
+                    paddingBottom: 8,
+                    fontWeight: 600,
+                  }}
+                >
+                  <span>Protection: {play.metadata.protection}</span>
+                  <span>Read: {play.metadata.readFilter}</span>
+                </div>
+
+                {actsItems.map((item) => (
+                  <div
+                    key={item.letter}
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: '40px 115px 1fr',
+                      alignItems: 'center',
+                      gap: 10,
+                      backgroundColor: '#F8FAFC',
+                      borderRadius: 10,
+                      padding: '8px 12px',
+                      border: '1px solid #E2E8F0',
+                    }}
+                  >
+                    <span
+                      style={{
+                        width: 34,
+                        height: 34,
+                        borderRadius: 8,
+                        backgroundColor: brand.accentColor,
+                        color: accentText,
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        fontFamily: 'var(--font-display)',
+                        fontSize: 22,
+                        fontWeight: 800,
+                      }}
+                    >
+                      {item.letter}
+                    </span>
+                    <span
+                      style={{
+                        fontSize: 17,
+                        fontWeight: 700,
+                        color: '#334155',
+                        textTransform: 'uppercase',
+                      }}
+                    >
+                      {item.label}
+                    </span>
+                    <span style={{ fontSize: 19, fontWeight: 600, color: '#0F172A' }}>
+                      {item.value.trim() || '—'}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
 
           {/* Positional Assignments Table */}
@@ -1153,8 +1258,9 @@ function PlayGridSlide({
                       marginTop: 2,
                     }}
                   >
-                    {play.metadata.formationName} · {play.metadata.tempoBucket} ·{' '}
-                    {play.metadata.protection}
+                    {getPlayCategory(play.metadata) === 'Run'
+                      ? `${play.metadata.formationName} · ${getShortRunScheme(play.metadata.runScheme)}${isRunOptionPlay(play.metadata.runOption) ? ` · ${play.metadata.runOption}` : ''}`
+                      : `${play.metadata.formationName} · ${play.metadata.tempoBucket} · ${play.metadata.protection}`}
                   </div>
                 </div>
                 <span

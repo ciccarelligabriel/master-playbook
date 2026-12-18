@@ -1,3 +1,15 @@
+export const PLAY_CATEGORIES = ['Pass', 'Run'] as const;
+export type PlayCategory = (typeof PLAY_CATEGORIES)[number];
+
+export const PASS_TEMPO_BUCKETS = [
+  'Quick',
+  'Intermediate',
+  'Deep',
+  'Screen',
+  'RPO',
+] as const;
+export type PassTempoBucket = (typeof PASS_TEMPO_BUCKETS)[number];
+
 export const TEMPO_BUCKETS = [
   'Run',
   'Quick',
@@ -7,6 +19,39 @@ export const TEMPO_BUCKETS = [
   'RPO',
 ] as const;
 export type TempoBucket = (typeof TEMPO_BUCKETS)[number];
+
+export const RUN_SCHEMES = [
+  'Inside Zone (IZ)',
+  'Outside Zone (OZ)',
+  'Gap Scheme (Gap)',
+] as const;
+export type RunScheme = (typeof RUN_SCHEMES)[number];
+
+export const RUN_OPTION_CONCEPTS = [
+  'None (Base Run)',
+  'Zone Read',
+  'Triple Option',
+  'Speed / Pitch Option',
+  'RPO / Gift Tag',
+  'Bash / Counter Read',
+] as const;
+export type RunOptionConcept = (typeof RUN_OPTION_CONCEPTS)[number];
+
+export const ACTIVE_RUN_OPTION_FILTERS = [
+  'Zone Read',
+  'Triple Option',
+  'Speed / Pitch Option',
+  'RPO / Gift Tag',
+  'Bash / Counter Read',
+] as const;
+export type ActiveRunOptionFilter = (typeof ACTIVE_RUN_OPTION_FILTERS)[number];
+
+export interface PlayRunDetails {
+  aimingPoint: string;
+  blockingRule: string;
+  rbTrack: string;
+  readKey: string;
+}
 
 export const TIERS = [
   'Tier 1 (Foundation)',
@@ -166,7 +211,11 @@ export interface PlayMetadata {
   name: string;
   family: string;
   formationName: string;
+  playCategory?: PlayCategory;
   tempoBucket: TempoBucket;
+  runScheme?: RunScheme;
+  runOption?: RunOptionConcept;
+  runDetails?: PlayRunDetails;
   tier: Tier;
   personnel: Personnel;
   routeStructure: RouteStructure;
@@ -302,6 +351,9 @@ export interface PlaybookConfig {
 
 export interface FilterState {
   search: string;
+  playCategory: PlayCategory[];
+  runScheme: RunScheme[];
+  runOption: ActiveRunOptionFilter[];
   tempoBucket: TempoBucket[];
   tier: Tier[];
   personnel: Personnel[];

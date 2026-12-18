@@ -4,9 +4,14 @@ import type {
   DefensePlayer,
   DefenseShellPreset,
   FormationPlayerSlot,
+  PlayCategory,
   PlayDocument,
+  PlayMetadata,
   PlayPlayer,
+  PlayRunDetails,
   PlaybookConfig,
+  RunOptionConcept,
+  RunScheme,
 } from '../types/playbook';
 import { getBallX, roundYard } from './fieldGeometry';
 
@@ -353,6 +358,38 @@ export function createDefensePreset(
   return [...frontPlayers, ...secondary];
 }
 
+export function createDefaultRunDetails(): PlayRunDetails {
+  return {
+    aimingPoint: '',
+    blockingRule: '',
+    rbTrack: '',
+    readKey: '',
+  };
+}
+
+export function getPlayCategory(
+  metadata: Pick<PlayMetadata, 'playCategory' | 'tempoBucket'>,
+): PlayCategory {
+  return metadata.playCategory ?? (metadata.tempoBucket === 'Run' ? 'Run' : 'Pass');
+}
+
+export function getShortRunScheme(scheme?: RunScheme): string {
+  switch (scheme) {
+    case 'Inside Zone (IZ)':
+      return 'IZ';
+    case 'Outside Zone (OZ)':
+      return 'OZ';
+    case 'Gap Scheme (Gap)':
+      return 'Gap';
+    default:
+      return 'Run';
+  }
+}
+
+export function isRunOptionPlay(option?: RunOptionConcept): boolean {
+  return Boolean(option && option !== 'None (Base Run)');
+}
+
 export function createNewPlay(
   defaults?: Partial<PlaybookConfig['editorDefaults']>,
 ): PlayDocument {
@@ -371,7 +408,11 @@ export function createNewPlay(
       name: 'Untitled Play',
       family: '',
       formationName: '3x2 Spread',
+      playCategory: 'Pass',
       tempoBucket: 'Quick',
+      runScheme: 'Inside Zone (IZ)',
+      runOption: 'None (Base Run)',
+      runDetails: createDefaultRunDetails(),
       tier: 'Tier 1 (Foundation)',
       personnel: '10P',
       routeStructure: '3x2',

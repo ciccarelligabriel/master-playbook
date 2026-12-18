@@ -1,8 +1,9 @@
 import { ExternalLink, Grid2x2, Search } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import {
+  PASS_TEMPO_BUCKETS,
   PROTECTIONS,
-  TEMPO_BUCKETS,
+  RUN_SCHEMES,
   type InstallSlide,
   type PlayDocument,
   type PlayGridLayout,
@@ -137,7 +138,26 @@ export function SlideInspector({
               className="w-full rounded-lg border border-[#253D63] bg-[#0B172A] px-3 py-2 text-sm text-white outline-none focus:border-[#B91C1C]"
             />
             <div className="mt-2 flex flex-wrap gap-1.5">
-              {TEMPO_BUCKETS.map((bucket) => (
+              {RUN_SCHEMES.map((scheme) => (
+                <button
+                  key={scheme}
+                  id={`btn-divider-quick-run-${scheme.replace(/[^a-zA-Z0-9]/g, '-')}`}
+                  type="button"
+                  onClick={() => onUpdateSlide({ ...slide, title: scheme })}
+                  className="rounded border border-amber-500/40 bg-[#0B172A] px-2 py-0.5 text-[10px] font-semibold text-amber-200 hover:border-amber-400 hover:text-white"
+                >
+                  {scheme}
+                </button>
+              ))}
+              <button
+                id="btn-divider-quick-run-option"
+                type="button"
+                onClick={() => onUpdateSlide({ ...slide, title: 'Option Run Game' })}
+                className="rounded border border-teal-500/40 bg-[#0B172A] px-2 py-0.5 text-[10px] font-semibold text-teal-200 hover:border-teal-400 hover:text-white"
+              >
+                Option Run Game
+              </button>
+              {PASS_TEMPO_BUCKETS.map((bucket) => (
                 <button
                   key={bucket}
                   id={`btn-divider-quick-title-${bucket}`}
