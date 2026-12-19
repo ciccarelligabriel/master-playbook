@@ -338,4 +338,27 @@ export class LocalFolderStorageAdapter implements PlaybookStorageAdapter {
     const brandsDir = await this.getSubfolder('brands', true);
     await removeEntryIfExists(brandsDir, fileName);
   }
+
+  async exportSlidePngs(
+    deckFolderName: string,
+    slides: Array<{ fileName: string; blob: Blob }>,
+  ): Promise<{ folderPath: string; count: number }> {
+    const exportsRoot = await this.rootHandle.getDirectoryHandle('exports', {
+      create: true,
+    });
+    const safeDeck =
+      deckFolderName
+        .toLowerCase()
+        .replace(/[^a-z0-9_-]+/g, '-')
+        .replace(/^-+|-+$/g, '')
+        .slice(0, 64) || 'install-deck';
+    const deckDir = await exportsRoot.getDirectoryHandle(safeDeck, { create: true });
+    for (const slide of slides) {
+      await writeFileSafe(deckDir, slide.fileName, slide.blob);
+    }
+    return {
+      folderPath: `exports/${safeDeck}/`,
+      count: slides.length,
+    };
+  }
 }

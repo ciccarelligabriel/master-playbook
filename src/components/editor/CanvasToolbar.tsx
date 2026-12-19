@@ -37,6 +37,12 @@ interface CanvasToolbarProps {
   canRedo: boolean;
   isDirty: boolean;
   isSaving: boolean;
+  isCoachView?: boolean;
+  isEditingMasterPlay?: boolean;
+  hasLocalWorkspaceFolder?: boolean;
+  masterFormationIds?: Set<string>;
+  masterDefenseIds?: Set<string>;
+  masterTemplateIds?: Set<string>;
   savedFormations: FormationTemplate[];
   savedDefenses: DefenseTemplate[];
   templates: PlayTemplate[];
@@ -74,6 +80,12 @@ export function CanvasToolbar({
   canRedo,
   isDirty,
   isSaving,
+  isCoachView,
+  isEditingMasterPlay,
+  hasLocalWorkspaceFolder,
+  masterFormationIds,
+  masterDefenseIds,
+  masterTemplateIds,
   savedFormations,
   savedDefenses,
   templates,
@@ -471,14 +483,16 @@ export function CanvasToolbar({
                               </span>
                             )}
                           </button>
-                          <button
-                            type="button"
-                            aria-label={`Delete formation ${f.name}`}
-                            onClick={() => onDeleteSavedFormation(f.id)}
-                            className="shrink-0 rounded p-1 text-slate-400 hover:text-red-400"
-                          >
-                            <Trash2 className="h-3 w-3" />
-                          </button>
+                          {!masterFormationIds?.has(f.id) && (
+                            <button
+                              type="button"
+                              aria-label={`Delete formation ${f.name}`}
+                              onClick={() => onDeleteSavedFormation(f.id)}
+                              className="shrink-0 rounded p-1 text-slate-400 hover:text-red-400"
+                            >
+                              <Trash2 className="h-3 w-3" />
+                            </button>
+                          )}
                         </div>
                       ))}
                     </div>
@@ -614,14 +628,16 @@ export function CanvasToolbar({
                             >
                               <FlipHorizontal2 className="h-3.5 w-3.5" />
                             </button>
-                            <button
-                              type="button"
-                              aria-label={`Delete blocking scheme ${scheme.name}`}
-                              onClick={() => onDeleteTemplate(scheme.id)}
-                              className="shrink-0 rounded p-1 text-slate-400 hover:text-red-400"
-                            >
-                              <Trash2 className="h-3 w-3" />
-                            </button>
+                            {!masterTemplateIds?.has(scheme.id) && (
+                              <button
+                                type="button"
+                                aria-label={`Delete blocking scheme ${scheme.name}`}
+                                onClick={() => onDeleteTemplate(scheme.id)}
+                                className="shrink-0 rounded p-1 text-slate-400 hover:text-red-400"
+                              >
+                                <Trash2 className="h-3 w-3" />
+                              </button>
+                            )}
                           </div>
                         ))}
                       </div>
@@ -650,14 +666,16 @@ export function CanvasToolbar({
                               {tpl.autoMirrorBySide ? ' · Auto-mirror' : ''}
                             </div>
                           </div>
-                          <button
-                            type="button"
-                            aria-label={`Delete route template ${tpl.name}`}
-                            onClick={() => onDeleteTemplate(tpl.id)}
-                            className="shrink-0 rounded p-1 text-slate-400 hover:text-red-400"
-                          >
-                            <Trash2 className="h-3 w-3" />
-                          </button>
+                          {!masterTemplateIds?.has(tpl.id) && (
+                            <button
+                              type="button"
+                              aria-label={`Delete route template ${tpl.name}`}
+                              onClick={() => onDeleteTemplate(tpl.id)}
+                              className="shrink-0 rounded p-1 text-slate-400 hover:text-red-400"
+                            >
+                              <Trash2 className="h-3 w-3" />
+                            </button>
+                          )}
                         </div>
                       ))}
                     </div>
@@ -812,14 +830,16 @@ export function CanvasToolbar({
                                       .join(' · ')}
                                   </div>
                                 </button>
-                                <button
-                                  type="button"
-                                  aria-label={`Delete defense ${def.name}`}
-                                  onClick={() => onDeleteDefenseTemplate(def.id)}
-                                  className="shrink-0 rounded p-1 text-slate-400 hover:text-red-400"
-                                >
-                                  <Trash2 className="h-3 w-3" />
-                                </button>
+                                {!masterDefenseIds?.has(def.id) && (
+                                  <button
+                                    type="button"
+                                    aria-label={`Delete defense ${def.name}`}
+                                    onClick={() => onDeleteDefenseTemplate(def.id)}
+                                    className="shrink-0 rounded p-1 text-slate-400 hover:text-red-400"
+                                  >
+                                    <Trash2 className="h-3 w-3" />
+                                  </button>
+                                )}
                               </div>
                             );
                           })}
@@ -855,7 +875,21 @@ export function CanvasToolbar({
           className="flex items-center gap-1.5 rounded-lg bg-[#B91C1C] px-3.5 py-1.5 text-xs font-bold text-white shadow transition hover:bg-[#991B1B] disabled:opacity-60"
         >
           <Save className="h-3.5 w-3.5" />
-          <span>{isSaving ? 'Saving...' : isDirty ? 'Save Play *' : 'Save Play'}</span>
+          <span>
+            {isSaving
+              ? 'Saving...'
+              : isCoachView
+                ? isEditingMasterPlay
+                  ? hasLocalWorkspaceFolder
+                    ? 'Save Copy to My Local Folder'
+                    : 'Save Local Copy'
+                  : isDirty
+                    ? 'Save Local Copy *'
+                    : 'Save Local Copy'
+                : isDirty
+                  ? 'Save Play *'
+                  : 'Save Play'}
+          </span>
         </button>
       </div>
     </div>

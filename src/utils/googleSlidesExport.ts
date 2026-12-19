@@ -1,4 +1,5 @@
 import type { BrandProfile, InstallManifest, PlayDocument } from '../types/playbook';
+import { getCachedOwnerAccessToken } from '../storage/googleDriveClient';
 import { renderSlideToPngBlob, type RenderSlideOptions } from './renderSlideToPng';
 
 export const GOOGLE_OAUTH_SCOPES =
@@ -178,6 +179,11 @@ export async function requestGoogleAccessToken(clientId: string): Promise<string
   const trimmed = clientId.trim();
   if (!trimmed) {
     throw new Error('Configure your Google OAuth Client ID in Settings first.');
+  }
+
+  const ownerToken = getCachedOwnerAccessToken(trimmed);
+  if (ownerToken) {
+    return ownerToken;
   }
 
   if (

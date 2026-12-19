@@ -11,6 +11,7 @@ import {
   FilePlus2,
   FileText,
   GripVertical,
+  ImageDown,
   ImagePlus,
   LayoutGrid,
   Loader2,
@@ -79,7 +80,17 @@ interface InstallsViewProps {
   onSwitchBrand: (brandId: string) => Promise<void>;
   onOpenBrandsModal: () => void;
   onOpenPlayInEditor: (playId: string) => void;
+  isCoachView?: boolean;
+  hasLocalWorkspaceFolder?: boolean;
+  ownerAccessToken?: string | null;
   googleOAuthClientId?: string;
+  onExportSlidePngs: (opts: {
+    manifest: InstallManifest;
+    brand: BrandProfile;
+    brandLogoUrl?: string;
+    playsById: Record<string, PlayDocument>;
+    onProgress?: (current: number, total: number) => void;
+  }) => Promise<{ mode: 'folder' | 'download'; count: number; targetLabel: string }>;
   onOpenGoogleSettings: () => void;
   onNotify: (type: 'success' | 'error' | 'info', message: string) => void;
 }
@@ -101,7 +112,11 @@ export function InstallsView({
   onSwitchBrand,
   onOpenBrandsModal,
   onOpenPlayInEditor,
+  isCoachView,
+  hasLocalWorkspaceFolder,
+  ownerAccessToken,
   googleOAuthClientId,
+  onExportSlidePngs,
   onOpenGoogleSettings,
   onNotify,
 }: InstallsViewProps) {
@@ -130,6 +145,8 @@ export function InstallsView({
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [exportingPdf, setExportingPdf] = useState(false);
   const [pdfProgressText, setPdfProgressText] = useState('');
+  const [exportingPngs, setExportingPngs] = useState(false);
+  const [pngProgressText, setPngProgressText] = useState('');
   const [slidesModalOpen, setSlidesModalOpen] = useState(false);
 
   // Sync draft when the selected manifest changes externally (e.g., Library Add/Open or brand switch)
@@ -327,6 +344,33 @@ export function InstallsView({
     }
   };
 
+  const handleExportSlidePngs = async () => {
+    if (!draft || draft.slides.length === 0) return;
+    setExportingPngs(true);
+    setPngProgressText(`0/${draft.slides.length}`);
+    try {
+      const result = await onExportSlidePngs({
+        manifest: draft,
+        brand: activeBrand,
+        brandLogoUrl: activeBrandLogoUrl,
+        playsById,
+        onProgress: (current, total) => setPngProgressText(`${current}/${total}`),
+      });
+      onNotify(
+        'success',
+        result.mode === 'folder'
+          ? `Saved ${result.count} slide PNGs to ${result.targetLabel}`
+          : `Downloaded ${result.count} slide PNGs`,
+      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'PNG export failed.';
+      onNotify('error', msg);
+    } finally {
+      setExportingPngs(false);
+      setPngProgressText('');
+    }
+  };
+
   // Library mode when no specific install is selected
   if (!activeInstallSource || !draft) {
     return (
@@ -477,26 +521,66 @@ export function InstallsView({
                 type="button"
                 disabled={exportingPdf || draft.slides.length === 0}
                 onClick={() => void handleExportPdf()}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-[#253D63] bg-[#162C4E] px-2.5 py-1.5 text-xs font-semibold text-white transition hover:border-slate-400 hover:bg-[#1E3A64] disabled:opacity-45"
+                className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-white transition disabled:opacity-45 ${
+                  isCoachView
+                    ? 'bg-[#B91C1C] shadow hover:bg-[#991B1B]'
+                    : 'border border-[#253D63] bg-[#162C4E] hover:border-slate-400 hover:bg-[#1E3A64]'
+                }`}
               >
                 {exportingPdf ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin text-amber-300" />
                 ) : (
-                  <FileDown className="h-3.5 w-3.5 text-emerald-400" />
+                  <FileDown
+                    className={`h-3.5 w-3.5 ${isCoachView ? 'text-white' : 'text-emerald-400'}`}
+                  />
                 )}
-                <span>{exportingPdf ? `PDF ${pdfProgressText}` : 'Export PDF'}</span>
+                <span>
+                  {exportingPdf
+                    ? `PDF ${pdfProgressText}`
+                    : isCoachView
+                      ? 'Download 16:9 PDF'
+                      : 'Export PDF'}
+                </span>
               </button>
 
               <button
-                id="btn-export-slides"
+                id="btn-export-slide-pngs"
                 type="button"
-                disabled={draft.slides.length === 0}
-                onClick={() => setSlidesModalOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-[#253D63] bg-[#162C4E] px-2.5 py-1.5 text-xs font-semibold text-white transition hover:border-amber-400 hover:bg-[#1E3A64] disabled:opacity-45"
+                disabled={exportingPngs || draft.slides.length === 0}
+                onClick={() => void handleExportSlidePngs()}
+                title={
+                  hasLocalWorkspaceFolder
+                    ? 'Export 1920x1080 slide PNGs to your local /exports/ folder'
+                    : 'Download 1920x1080 slide PNGs'
+                }
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[#253D63] bg-[#162C4E] px-2.5 py-1.5 text-xs font-semibold text-white transition hover:border-sky-400 hover:bg-[#1E3A64] disabled:opacity-45"
               >
-                <Presentation className="h-3.5 w-3.5 text-amber-400" />
-                <span>Google Slides</span>
+                {exportingPngs ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin text-sky-300" />
+                ) : (
+                  <ImageDown className="h-3.5 w-3.5 text-sky-400" />
+                )}
+                <span>
+                  {exportingPngs
+                    ? `PNG ${pngProgressText}`
+                    : hasLocalWorkspaceFolder
+                      ? 'Export PNGs to Folder'
+                      : 'Export PNGs'}
+                </span>
               </button>
+
+              {!isCoachView && (
+                <button
+                  id="btn-export-slides"
+                  type="button"
+                  disabled={draft.slides.length === 0}
+                  onClick={() => setSlidesModalOpen(true)}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#253D63] bg-[#162C4E] px-2.5 py-1.5 text-xs font-semibold text-white transition hover:border-amber-400 hover:bg-[#1E3A64] disabled:opacity-45"
+                >
+                  <Presentation className="h-3.5 w-3.5 text-amber-400" />
+                  <span>Google Slides</span>
+                </button>
+              )}
 
               <button
                 id="btn-save-install"
@@ -905,8 +989,8 @@ export function InstallsView({
         />
       )}
 
-      {/* Google Slides Export Modal */}
-      {slidesModalOpen && draft && (
+      {/* Google Slides Export Modal (Owner / Local Modes only) */}
+      {!isCoachView && slidesModalOpen && draft && (
         <GoogleSlidesExportModal
           manifest={draft}
           brand={activeBrand}
@@ -914,6 +998,7 @@ export function InstallsView({
           playsById={playsById}
           thumbnails={thumbnails}
           googleOAuthClientId={googleOAuthClientId}
+          accessTokenOverride={ownerAccessToken ?? undefined}
           onOpenSettings={onOpenGoogleSettings}
           onPresentationSaved={async (presentationId) => {
             await commitDraft({ ...draft, presentationId }, true);

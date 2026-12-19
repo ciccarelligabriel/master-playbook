@@ -7,8 +7,14 @@ import type {
   PlaybookConfig,
 } from '../types/playbook';
 
+export type WorkspaceMode =
+  | 'local-folder'
+  | 'memory'
+  | 'google-drive-owner'
+  | 'coach-drive';
+
 export interface PlaybookStorageAdapter {
-  readonly mode: 'local-folder' | 'memory';
+  readonly mode: WorkspaceMode;
   readonly workspaceName: string;
   initStructure(): Promise<PlaybookConfig>;
   saveConfig(config: PlaybookConfig): Promise<void>;
@@ -31,4 +37,8 @@ export interface PlaybookStorageAdapter {
   saveBrandLogo(fileName: string, blob: Blob): Promise<void>;
   getBrandLogoBlob(fileName: string): Promise<Blob | null>;
   deleteBrandLogo(fileName: string): Promise<void>;
+  exportSlidePngs?(
+    deckFolderName: string,
+    slides: Array<{ fileName: string; blob: Blob }>,
+  ): Promise<{ folderPath: string; count: number }>;
 }

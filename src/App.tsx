@@ -95,16 +95,30 @@ export function App() {
           fsSupported={store.fsSupported}
           isLoading={store.isLoadingWorkspace}
           error={store.connectionError}
+          googleSettings={store.googleSettings}
+          onEnterCoachView={(overrides) => void store.enterCoachView(overrides)}
+          onOwnerSignIn={(overrides) => void store.signInOwnerMode(overrides)}
+          onOpenSettings={() => setIsSettingsModalOpen(true)}
           onSelectFolder={() => void store.connectNewFolder()}
           onReconnectFolder={() => void store.reconnectSavedFolder()}
           onUseMemorySession={() => void store.connectMemorySession()}
         />
+        {isSettingsModalOpen && (
+          <GoogleSettingsModal
+            resolvedConfig={store.googleSettings}
+            storedSettings={store.storedGoogleSettings}
+            onSaveSettings={store.saveGoogleSettings}
+            onClose={() => setIsSettingsModalOpen(false)}
+          />
+        )}
         <ToastContainer toasts={store.toasts} onDismiss={store.dismissToast} />
       </>
     );
   }
 
   const filterOptions = resolveFilterOptions(store.config);
+  const isEditingMasterPlay =
+    store.isCoachView && store.masterPlayIds.has(editingPlay.id);
 
   return (
     <div className="flex h-screen flex-col overflow-hidden bg-[#0B172A] text-slate-100">
@@ -117,12 +131,18 @@ export function App() {
           setActiveView(view);
         }}
         workspaceName={store.adapter.workspaceName}
-        workspaceMode={store.adapter.mode}
+        accessMode={store.accessMode}
+        hasLocalWorkspaceFolder={store.hasLocalWorkspaceFolder}
+        localFolderName={store.localFolderName}
+        fsSupported={store.fsSupported}
+        isRefreshingMaster={store.isRefreshingMaster}
         playCount={store.plays.length}
         installCount={store.installs.length}
         activeBrand={store.activeBrand}
         hasUnsavedEditorChanges={editorDirty}
         onNewPlay={handleNewPlay}
+        onRefreshMaster={() => void store.refreshMasterLibrary()}
+        onSelectLocalFolder={() => void store.attachCoachLocalFolder()}
         onOpenBrands={() => setIsBrandModalOpen(true)}
         onOpenSettings={() => setIsSettingsModalOpen(true)}
         onSwitchFolder={() => void store.disconnectFolder()}
@@ -136,6 +156,11 @@ export function App() {
           brands={store.config?.brands ?? []}
           activeBrandId={store.config?.activeBrandId}
           filterOptions={filterOptions}
+          isCoachView={store.isCoachView}
+          masterPlayIds={store.masterPlayIds}
+          hasLocalWorkspaceFolder={store.hasLocalWorkspaceFolder}
+          fsSupported={store.fsSupported}
+          onSelectLocalFolder={() => void store.attachCoachLocalFolder()}
           onSaveFilterOptions={store.saveFilterOptions}
           onNewPlay={handleNewPlay}
           onOpenEditor={handleOpenPlayInEditor}
@@ -160,8 +185,19 @@ export function App() {
             defenses={store.defenses}
             templates={store.templates}
             filterOptions={filterOptions}
+            isCoachView={store.isCoachView}
+            isEditingMasterPlay={isEditingMasterPlay}
+            hasLocalWorkspaceFolder={store.hasLocalWorkspaceFolder}
+            masterFormationIds={store.masterFormationIds}
+            masterDefenseIds={store.masterDefenseIds}
+            masterTemplateIds={store.masterTemplateIds}
             onSavePlay={async (nextPlay) => {
               const saved = await store.savePlayWithPng(nextPlay);
+              setEditingPlay(saved);
+              return saved;
+            }}
+            onSaveLocalCopy={async (nextPlay) => {
+              const saved = await store.savePlayAsLocalCopy(nextPlay);
               setEditingPlay(saved);
               return saved;
             }}
@@ -196,7 +232,11 @@ export function App() {
             onSwitchBrand={handleActivateBrand}
             onOpenBrandsModal={() => setIsBrandModalOpen(true)}
             onOpenPlayInEditor={handleOpenPlayInEditor}
-            googleOAuthClientId={store.config?.googleOAuthClientId}
+            isCoachView={store.isCoachView}
+            hasLocalWorkspaceFolder={store.hasLocalWorkspaceFolder}
+            ownerAccessToken={store.ownerAccessToken}
+            googleOAuthClientId={store.googleSettings.clientId}
+            onExportSlidePngs={store.exportInstallPngs}
             onOpenGoogleSettings={() => setIsSettingsModalOpen(true)}
             onNotify={store.pushToast}
           />
@@ -215,10 +255,16 @@ export function App() {
         />
       )}
 
-      {isSettingsModalOpen && store.config && (
+      {isSettingsModalOpen && (
         <GoogleSettingsModal
-          clientId={store.config.googleOAuthClientId}
-          onSave={store.saveGoogleOAuthClientId}
+          resolvedConfig={store.googleSettings}
+          storedSettings={store.storedGoogleSettings}
+          onSaveSettings={async (next) => {
+            await store.saveGoogleSettings(next);
+            if (!store.isCoachView && store.config && next.clientId !== undefined) {
+              await store.saveGoogleOAuthClientId(next.clientId);
+            }
+          }}
           onClose={() => setIsSettingsModalOpen(false)}
         />
       )}

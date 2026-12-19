@@ -47,7 +47,14 @@ interface PlayEditorViewProps {
   defenses: DefenseTemplate[];
   templates: PlayTemplate[];
   filterOptions: FilterOptionsConfig;
+  isCoachView?: boolean;
+  isEditingMasterPlay?: boolean;
+  hasLocalWorkspaceFolder?: boolean;
+  masterFormationIds?: Set<string>;
+  masterDefenseIds?: Set<string>;
+  masterTemplateIds?: Set<string>;
   onSavePlay: (play: PlayDocument) => Promise<PlayDocument>;
+  onSaveLocalCopy?: (play: PlayDocument) => Promise<PlayDocument>;
   onSaveFormation: (formation: FormationTemplate) => Promise<void>;
   onDeleteFormation: (formationId: string) => Promise<void>;
   onSaveDefense: (defense: DefenseTemplate) => Promise<void>;
@@ -64,7 +71,14 @@ export function PlayEditorView({
   defenses,
   templates,
   filterOptions,
+  isCoachView,
+  isEditingMasterPlay,
+  hasLocalWorkspaceFolder,
+  masterFormationIds,
+  masterDefenseIds,
+  masterTemplateIds,
   onSavePlay,
+  onSaveLocalCopy,
   onSaveFormation,
   onDeleteFormation,
   onSaveDefense,
@@ -168,13 +182,16 @@ export function PlayEditorView({
   const handleSavePlay = useCallback(async () => {
     setIsSaving(true);
     try {
-      const saved = await onSavePlay(currentPlay);
+      const saved =
+        isCoachView && isEditingMasterPlay && onSaveLocalCopy
+          ? await onSaveLocalCopy(currentPlay)
+          : await onSavePlay(currentPlay);
       history.set(saved, false);
       setSavedStamp(JSON.stringify(saved));
     } finally {
       setIsSaving(false);
     }
-  }, [currentPlay, history, onSavePlay]);
+  }, [currentPlay, history, isCoachView, isEditingMasterPlay, onSaveLocalCopy, onSavePlay]);
 
   const handleDeleteSelected = useCallback(() => {
     if (!selectedElement) return;
@@ -424,10 +441,12 @@ export function PlayEditorView({
     const active = defenses.find(
       (d) => d.id === currentPlay.canvas.activeDefenseTemplateId,
     );
-    setDefenseNameInput(active?.name ?? '');
+    const canOverwrite =
+      Boolean(active) && !(isCoachView && active && masterDefenseIds?.has(active.id));
+    setDefenseNameInput(canOverwrite ? (active?.name ?? '') : '');
     setDefenseFrontInput(active?.frontLabel ?? '');
     setDefenseShellInput(active?.shellLabel ?? '');
-    setDefenseOverwriteMode(Boolean(active));
+    setDefenseOverwriteMode(canOverwrite);
     setSaveDefenseOpen(true);
   };
 
@@ -438,15 +457,19 @@ export function PlayEditorView({
     const active = defenses.find(
       (d) => d.id === currentPlay.canvas.activeDefenseTemplateId,
     );
+    const allowOverwrite =
+      defenseOverwriteMode &&
+      Boolean(active) &&
+      !(isCoachView && active && masterDefenseIds?.has(active.id));
     const template = extractDefenseTemplateFromCanvas(
       currentPlay.canvas.defense,
       currentPlay.canvas.ballPlacement,
       {
-        id: defenseOverwriteMode && active ? active.id : undefined,
+        id: allowOverwrite && active ? active.id : undefined,
         name,
         frontLabel: defenseFrontInput,
         shellLabel: defenseShellInput,
-        createdAt: defenseOverwriteMode && active ? active.createdAt : undefined,
+        createdAt: allowOverwrite && active ? active.createdAt : undefined,
       },
     );
     await onSaveDefense(template);
@@ -586,6 +609,12 @@ export function PlayEditorView({
         canRedo={history.canRedo}
         isDirty={isDirty}
         isSaving={isSaving}
+        isCoachView={isCoachView}
+        isEditingMasterPlay={isEditingMasterPlay}
+        hasLocalWorkspaceFolder={hasLocalWorkspaceFolder}
+        masterFormationIds={masterFormationIds}
+        masterDefenseIds={masterDefenseIds}
+        masterTemplateIds={masterTemplateIds}
         savedFormations={formations}
         savedDefenses={defenses}
         templates={templates}
@@ -832,7 +861,8 @@ export function PlayEditorView({
               <code className="font-mono text-slate-200">/defenses/</code>.
             </p>
             <form onSubmit={handleConfirmSaveDefense} className="space-y-3">
-              {activeDefenseTemplate && (
+              {activeDefenseTemplate &&
+                !(isCoachView && masterDefenseIds?.has(activeDefenseTemplate.id)) && (
                 <div className="grid grid-cols-2 gap-1.5 rounded-lg bg-[#0B172A] p-1">
                   <button
                     type="button"

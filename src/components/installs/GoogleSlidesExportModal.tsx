@@ -22,6 +22,7 @@ interface GoogleSlidesExportModalProps {
   playsById: Record<string, PlayDocument>;
   thumbnails: Record<string, string>;
   googleOAuthClientId?: string;
+  accessTokenOverride?: string;
   onOpenSettings: () => void;
   onPresentationSaved: (presentationId: string) => Promise<void>;
   onClose: () => void;
@@ -34,6 +35,7 @@ export function GoogleSlidesExportModal({
   playsById,
   thumbnails,
   googleOAuthClientId,
+  accessTokenOverride,
   onOpenSettings,
   onPresentationSaved,
   onClose,
@@ -43,20 +45,21 @@ export function GoogleSlidesExportModal({
   const [error, setError] = useState<string | null>(null);
   const [resultUrl, setResultUrl] = useState<string | null>(null);
 
-  const hasClientId = Boolean(googleOAuthClientId?.trim());
+  const hasClientId = Boolean(googleOAuthClientId?.trim() || accessTokenOverride);
   const existingUrl = manifest.presentationId
     ? buildPresentationEditUrl(manifest.presentationId)
     : null;
 
   const runExport = async (mode: 'create' | 'update') => {
-    if (!googleOAuthClientId?.trim()) return;
+    if (!googleOAuthClientId?.trim() && !accessTokenOverride) return;
     setExporting(true);
     setError(null);
     setResultUrl(null);
     try {
       const result = await exportInstallToGoogleSlides({
         mode,
-        clientId: googleOAuthClientId.trim(),
+        clientId: googleOAuthClientId?.trim() ?? '',
+        accessTokenOverride,
         manifest,
         brand,
         brandLogoUrl,

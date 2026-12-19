@@ -1,23 +1,60 @@
-import { Check, Copy, KeyRound, Settings, Trash2, X } from 'lucide-react';
+import { Check, Copy, Eye, Folder, KeyRound, Settings, Trash2, X } from 'lucide-react';
 import { useState } from 'react';
+import type {
+  ResolvedGoogleConfig,
+  StoredGoogleSettings,
+} from '../../utils/googleConfig';
 
 interface GoogleSettingsModalProps {
-  clientId?: string;
-  onSave: (clientId: string) => Promise<void>;
+  resolvedConfig: ResolvedGoogleConfig;
+  storedSettings: StoredGoogleSettings;
+  onSaveSettings: (next: StoredGoogleSettings) => Promise<void>;
   onClose: () => void;
 }
 
+function SourceBadge({ source }: { source: 'url' | 'settings' | 'config' | 'env' | 'none' }) {
+  if (source === 'url') {
+    return (
+      <span className="rounded border border-sky-500/40 bg-sky-950/60 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-sky-200 uppercase">
+        URL ?master=
+      </span>
+    );
+  }
+  if (source === 'env') {
+    return (
+      <span className="rounded border border-emerald-500/40 bg-emerald-950/60 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-emerald-200 uppercase">
+        Env Var Active
+      </span>
+    );
+  }
+  if (source === 'settings' || source === 'config') {
+    return (
+      <span className="rounded border border-amber-500/40 bg-amber-950/60 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-amber-200 uppercase">
+        Saved Override
+      </span>
+    );
+  }
+  return null;
+}
+
 export function GoogleSettingsModal({
-  clientId,
-  onSave,
+  resolvedConfig,
+  storedSettings,
+  onSaveSettings,
   onClose,
 }: GoogleSettingsModalProps) {
-  const [draftClientId, setDraftClientId] = useState(clientId ?? '');
+  const [draftFolderId, setDraftFolderId] = useState(
+    storedSettings.masterFolderId ?? '',
+  );
+  const [draftApiKey, setDraftApiKey] = useState(storedSettings.apiKey ?? '');
+  const [draftClientId, setDraftClientId] = useState(storedSettings.clientId ?? '');
   const [copied, setCopied] = useState(false);
   const [saving, setSaving] = useState(false);
 
   const currentOrigin =
-    typeof window !== 'undefined' ? window.location.origin : 'https://12man-playbook.vercel.app';
+    typeof window !== 'undefined'
+      ? window.location.origin
+      : 'https://12man-playbook.vercel.app';
 
   const handleCopyOrigin = async () => {
     try {
@@ -25,7 +62,7 @@ export function GoogleSettingsModal({
       setCopied(true);
       window.setTimeout(() => setCopied(false), 2000);
     } catch {
-      // Clipboard API may be unavailable in restricted contexts
+      // Clipboard API may be unavailable
     }
   };
 
@@ -33,7 +70,11 @@ export function GoogleSettingsModal({
     e.preventDefault();
     setSaving(true);
     try {
-      await onSave(draftClientId);
+      await onSaveSettings({
+        masterFolderId: draftFolderId.trim() || undefined,
+        apiKey: draftApiKey.trim() || undefined,
+        clientId: draftClientId.trim() || undefined,
+      });
       onClose();
     } finally {
       setSaving(false);
@@ -43,8 +84,10 @@ export function GoogleSettingsModal({
   const handleClear = async () => {
     setSaving(true);
     try {
+      setDraftFolderId('');
+      setDraftApiKey('');
       setDraftClientId('');
-      await onSave('');
+      await onSaveSettings({});
     } finally {
       setSaving(false);
     }
@@ -56,7 +99,7 @@ export function GoogleSettingsModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby="google-settings-title"
-        className="w-full max-w-xl overflow-hidden rounded-2xl border border-[#253D63] bg-[#0F223D] shadow-2xl"
+        className="flex max-h-[90vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-[#253D63] bg-[#0F223D] shadow-2xl"
       >
         <div className="flex items-center justify-between border-b border-[#253D63] bg-[#0B172A] px-6 py-4">
           <div className="flex items-center gap-3">
@@ -65,11 +108,12 @@ export function GoogleSettingsModal({
             </div>
             <div>
               <h2 id="google-settings-title" className="text-base font-bold text-white">
-                Google Slides &amp; Export Settings
+                Google Drive &amp; Export Settings
               </h2>
               <p className="text-xs text-slate-400">
-                Client-side OAuth stored locally in{' '}
-                <code className="font-mono text-slate-300">config.json</code> (no backend).
+                Optional browser overrides for{' '}
+                <code className="font-mono text-slate-300">VITE_*</code> environment
+                variables.
               </p>
             </div>
           </div>
@@ -84,21 +128,21 @@ export function GoogleSettingsModal({
           </button>
         </div>
 
-        <form onSubmit={handleSave} className="space-y-5 p-6">
-          {/* Authorized JavaScript Origin helper */}
-          <div className="rounded-xl border border-[#253D63] bg-[#0B172A]/80 p-4">
-            <div className="mb-1.5 text-xs font-semibold text-slate-300">
-              Authorized JavaScript Origin (add to your Google Cloud OAuth client)
+        <form onSubmit={handleSave} className="flex-1 space-y-4 overflow-y-auto p-6">
+          {/* Authorized Origin helper */}
+          <div className="rounded-xl border border-[#253D63] bg-[#0B172A]/80 p-3.5">
+            <div className="mb-1.5 text-[11px] font-semibold text-slate-300">
+              Authorized JavaScript Origin (for Owner OAuth &amp; API Key HTTP referrer restriction)
             </div>
             <div className="flex items-center gap-2">
-              <code className="flex-1 truncate rounded-lg border border-[#253D63] bg-[#0F223D] px-3 py-2 font-mono text-xs text-emerald-300">
+              <code className="flex-1 truncate rounded-lg border border-[#253D63] bg-[#0F223D] px-3 py-1.5 font-mono text-xs text-emerald-300">
                 {currentOrigin}
               </code>
               <button
                 id="btn-copy-authorized-origin"
                 type="button"
                 onClick={() => void handleCopyOrigin()}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-[#253D63] bg-[#162C4E] px-3 py-2 text-xs font-semibold text-white transition hover:bg-[#1E3A64]"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[#253D63] bg-[#162C4E] px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-[#1E3A64]"
               >
                 {copied ? (
                   <>
@@ -115,67 +159,106 @@ export function GoogleSettingsModal({
             </div>
           </div>
 
-          {/* Client ID Input */}
+          {/* Master Folder ID */}
           <div>
-            <label
-              htmlFor="input-google-oauth-client-id"
-              className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-slate-200"
-            >
-              <KeyRound className="h-3.5 w-3.5 text-red-400" />
-              <span>Google Cloud OAuth 2.0 Web Client ID</span>
-            </label>
+            <div className="mb-1 flex items-center justify-between gap-2">
+              <label
+                htmlFor="input-google-master-folder-id"
+                className="flex items-center gap-1.5 text-xs font-semibold text-slate-200"
+              >
+                <Folder className="h-3.5 w-3.5 text-sky-400" />
+                <span>Master Drive Folder ID or Share URL</span>
+              </label>
+              <SourceBadge source={resolvedConfig.sources.masterFolderId} />
+            </div>
+            <input
+              id="input-google-master-folder-id"
+              type="text"
+              value={draftFolderId}
+              onChange={(e) => setDraftFolderId(e.target.value)}
+              placeholder={
+                resolvedConfig.masterFolderId
+                  ? `Using: ${resolvedConfig.masterFolderId}`
+                  : 'https://drive.google.com/drive/folders/...'
+              }
+              className="w-full rounded-lg border border-[#253D63] bg-[#0B172A] px-3 py-2 font-mono text-xs text-white placeholder-slate-500 outline-none focus:border-[#B91C1C]"
+            />
+            <p className="mt-1 text-[11px] text-slate-400">
+              Fallback for <code className="font-mono text-slate-300">VITE_MASTER_FOLDER_ID</code>{' '}
+              or URL param <code className="font-mono text-slate-300">?master=&lt;ID&gt;</code>.
+            </p>
+          </div>
+
+          {/* Read-Only API Key */}
+          <div>
+            <div className="mb-1 flex items-center justify-between gap-2">
+              <label
+                htmlFor="input-google-api-key"
+                className="flex items-center gap-1.5 text-xs font-semibold text-slate-200"
+              >
+                <Eye className="h-3.5 w-3.5 text-sky-400" />
+                <span>Google Drive API Key (Coach View — Read-Only)</span>
+              </label>
+              <SourceBadge source={resolvedConfig.sources.apiKey} />
+            </div>
+            <input
+              id="input-google-api-key"
+              type="password"
+              value={draftApiKey}
+              onChange={(e) => setDraftApiKey(e.target.value)}
+              placeholder={
+                resolvedConfig.sources.apiKey === 'env'
+                  ? 'Configured via VITE_GOOGLE_API_KEY'
+                  : 'AIzaSy...'
+              }
+              className="w-full rounded-lg border border-[#253D63] bg-[#0B172A] px-3 py-2 font-mono text-xs text-white placeholder-slate-500 outline-none focus:border-[#B91C1C]"
+            />
+            <p className="mt-1 text-[11px] text-slate-400">
+              Used for zero-login Coach View on the link-shared Master folder.
+            </p>
+          </div>
+
+          {/* OAuth Client ID */}
+          <div>
+            <div className="mb-1 flex items-center justify-between gap-2">
+              <label
+                htmlFor="input-google-oauth-client-id"
+                className="flex items-center gap-1.5 text-xs font-semibold text-slate-200"
+              >
+                <KeyRound className="h-3.5 w-3.5 text-emerald-400" />
+                <span>Google OAuth 2.0 Web Client ID (Owner Mode &amp; Slides)</span>
+              </label>
+              <SourceBadge source={resolvedConfig.sources.clientId} />
+            </div>
             <input
               id="input-google-oauth-client-id"
               type="text"
               value={draftClientId}
               onChange={(e) => setDraftClientId(e.target.value)}
-              placeholder="1234567890-xxxx.apps.googleusercontent.com"
+              placeholder={
+                resolvedConfig.sources.clientId === 'env'
+                  ? 'Configured via VITE_GOOGLE_CLIENT_ID'
+                  : '1234567890-xxxx.apps.googleusercontent.com'
+              }
               className="w-full rounded-lg border border-[#253D63] bg-[#0B172A] px-3 py-2 font-mono text-xs text-white placeholder-slate-500 outline-none focus:border-[#B91C1C]"
             />
-            <p className="mt-1.5 text-[11px] leading-relaxed text-slate-400">
-              Saved under <code className="font-mono text-slate-300">googleOAuthClientId</code>{' '}
-              in your local <code className="font-mono text-slate-300">config.json</code>.
-              Never committed to Git.
+            <p className="mt-1 text-[11px] text-slate-400">
+              Scopes: <code className="font-mono text-slate-300">drive</code> and{' '}
+              <code className="font-mono text-slate-300">presentations</code>. Only
+              required for Owner Mode editing and Google Slides export.
             </p>
-          </div>
-
-          {/* Setup Guide */}
-          <div className="rounded-xl border border-[#253D63] bg-[#0B172A]/60 p-4 text-xs text-slate-300">
-            <div className="mb-2 font-bold text-white">4-Step Setup Guide</div>
-            <ol className="list-decimal space-y-1.5 pl-4 text-[11px] leading-relaxed text-slate-300">
-              <li>
-                In Google Cloud Console, enable <strong>Google Drive API</strong> and{' '}
-                <strong>Google Slides API</strong>.
-              </li>
-              <li>
-                Create an <strong>OAuth 2.0 Client ID</strong> (Application type:{' '}
-                <em>Web application</em>).
-              </li>
-              <li>
-                Add the origin above to <strong>Authorized JavaScript origins</strong> (add
-                your deployed URL and <code className="font-mono">http://localhost:5173</code>{' '}
-                for local testing).
-              </li>
-              <li>
-                Required scopes: <code className="font-mono">drive.file</code> and{' '}
-                <code className="font-mono">presentations</code>. During export, slide PNGs in{' '}
-                <code className="font-mono">_PlaybookSlideExports</code> get temporary
-                public-read links that are automatically revoked right after Google Slides
-                imports them.
-              </li>
-            </ol>
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#253D63] pt-4">
             <button
               id="btn-clear-google-settings"
               type="button"
-              disabled={saving || !draftClientId}
+              disabled={saving || (!draftFolderId && !draftApiKey && !draftClientId)}
               onClick={() => void handleClear()}
               className="inline-flex items-center gap-1.5 rounded-lg border border-[#253D63] px-3 py-2 text-xs font-semibold text-slate-300 hover:border-red-500/60 hover:text-red-300 disabled:opacity-40"
             >
               <Trash2 className="h-3.5 w-3.5" />
-              <span>Clear</span>
+              <span>Clear Overrides</span>
             </button>
 
             <div className="flex items-center gap-2">
@@ -193,7 +276,7 @@ export function GoogleSettingsModal({
                 disabled={saving}
                 className="rounded-lg bg-[#B91C1C] px-4 py-2 text-xs font-semibold text-white shadow hover:bg-[#991B1B] disabled:opacity-60"
               >
-                {saving ? 'Saving...' : 'Save Client ID'}
+                {saving ? 'Saving...' : 'Save Settings'}
               </button>
             </div>
           </div>

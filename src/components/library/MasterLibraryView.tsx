@@ -1,5 +1,6 @@
 import {
   CheckSquare,
+  FolderOpen,
   FolderPlus,
   Layers,
   Plus,
@@ -37,6 +38,11 @@ interface MasterLibraryViewProps {
   brands?: BrandProfile[];
   activeBrandId?: string;
   filterOptions: FilterOptionsConfig;
+  isCoachView?: boolean;
+  masterPlayIds?: Set<string>;
+  hasLocalWorkspaceFolder?: boolean;
+  fsSupported?: boolean;
+  onSelectLocalFolder?: () => void;
   onSaveFilterOptions: (next: FilterOptionsConfig) => Promise<void>;
   onNewPlay: () => void;
   onOpenEditor: (playId: string) => void;
@@ -57,6 +63,11 @@ export function MasterLibraryView({
   brands = [],
   activeBrandId,
   filterOptions,
+  isCoachView,
+  masterPlayIds,
+  hasLocalWorkspaceFolder,
+  fsSupported,
+  onSelectLocalFolder,
   onSaveFilterOptions,
   onNewPlay,
   onOpenEditor,
@@ -72,6 +83,7 @@ export function MasterLibraryView({
   const [pendingDeletePlay, setPendingDeletePlay] = useState<PlayDocument | null>(null);
   const [quickOpenInstallId, setQuickOpenInstallId] = useState<string>('');
   const [filterManagerOpen, setFilterManagerOpen] = useState(false);
+  const [localBannerDismissed, setLocalBannerDismissed] = useState(false);
 
   const filteredPlays = useMemo(() => filterPlays(plays, filters), [plays, filters]);
   const usedTags = useMemo(() => collectUsedTags(plays), [plays]);
@@ -130,6 +142,42 @@ export function MasterLibraryView({
 
       <div className="flex-1 overflow-y-auto px-4 py-5">
         <div className="mx-auto max-w-[1600px]">
+          {/* Coach View: Local Workspace Prompt */}
+          {isCoachView &&
+            fsSupported &&
+            !hasLocalWorkspaceFolder &&
+            !localBannerDismissed &&
+            onSelectLocalFolder && (
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/40 bg-amber-950/30 px-4 py-3 text-xs text-amber-100">
+                <div className="flex items-center gap-2.5">
+                  <FolderOpen className="h-4 w-4 shrink-0 text-amber-400" />
+                  <span>
+                    <strong className="text-white">Select a Local Workspace Folder</strong>{' '}
+                    to save your Installs, Brand Profiles, Custom Play Copies &amp; Slide PNGs
+                    on your PC. Or skip and browse / download 16:9 PDFs anytime.
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    id="btn-banner-select-local-folder"
+                    type="button"
+                    onClick={onSelectLocalFolder}
+                    className="rounded-lg bg-amber-600 px-3 py-1.5 font-semibold text-white transition hover:bg-amber-500"
+                  >
+                    Select Local Workspace Folder
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Dismiss local folder prompt"
+                    onClick={() => setLocalBannerDismissed(true)}
+                    className="rounded p-1 text-amber-200/70 hover:bg-white/10 hover:text-white"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+            )}
+
           {/* Installs Quick-Open Bar */}
           {installs.length > 0 && (
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#253D63] bg-[#0F223D]/75 px-4 py-2.5">
@@ -258,12 +306,14 @@ export function MasterLibraryView({
             /* Responsive Play Card Grid */
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
               {filteredPlays.map((play) => (
-                <PlayCard
-                  key={play.id}
-                  play={play}
-                  thumbnailUrl={thumbnails[play.id]}
-                  selected={selectedSet.has(play.id)}
-                  onToggleSelect={toggleSelect}
+                  <PlayCard
+                    key={play.id}
+                    play={play}
+                    thumbnailUrl={thumbnails[play.id]}
+                    selected={selectedSet.has(play.id)}
+                    isCoachView={isCoachView}
+                    isMasterPlay={masterPlayIds?.has(play.id)}
+                    onToggleSelect={toggleSelect}
                   onOpenEditor={onOpenEditor}
                   onDuplicate={(id) => void onDuplicatePlay(id)}
                   onFlipCopy={(id) => void onFlipCopyPlay(id)}

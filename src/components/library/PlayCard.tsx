@@ -18,6 +18,8 @@ interface PlayCardProps {
   play: PlayDocument;
   thumbnailUrl?: string;
   selected: boolean;
+  isCoachView?: boolean;
+  isMasterPlay?: boolean;
   onToggleSelect: (playId: string) => void;
   onOpenEditor: (playId: string) => void;
   onDuplicate: (playId: string) => void;
@@ -39,6 +41,8 @@ export function PlayCard({
   play,
   thumbnailUrl,
   selected,
+  isCoachView,
+  isMasterPlay,
   onToggleSelect,
   onOpenEditor,
   onDuplicate,
@@ -52,6 +56,7 @@ export function PlayCard({
   const isFlip = m.direction === 'Flip (Boundary)';
   const formTags = (m.formationTags ?? []).slice(0, 3);
   const conceptTags = (m.conceptTags ?? []).slice(0, 2);
+  const isReadOnlyMaster = Boolean(isCoachView && isMasterPlay);
 
   return (
     <article
@@ -101,16 +106,29 @@ export function PlayCard({
           <Check className="h-3.5 w-3.5 stroke-[3]" />
         </button>
 
-        {/* Direction Pill */}
-        <span
-          className={`pointer-events-none absolute top-2.5 right-2.5 rounded px-1.5 py-0.5 text-[10px] font-bold tracking-wide uppercase ${
-            isFlip
-              ? 'bg-amber-100 text-amber-900 border border-amber-300'
-              : 'bg-slate-100 text-slate-700 border border-slate-300'
-          }`}
-        >
-          {isFlip ? 'Flip' : 'Base'}
-        </span>
+        {/* Direction Pill & optional Master/Local badge */}
+        <div className="pointer-events-none absolute top-2.5 right-2.5 flex items-center gap-1">
+          {isCoachView && (
+            <span
+              className={`rounded border px-1.5 py-0.5 text-[10px] font-bold tracking-wide uppercase ${
+                isMasterPlay
+                  ? 'border-sky-300 bg-sky-100 text-sky-900'
+                  : 'border-emerald-300 bg-emerald-100 text-emerald-900'
+              }`}
+            >
+              {isMasterPlay ? 'Master' : 'Local'}
+            </span>
+          )}
+          <span
+            className={`rounded px-1.5 py-0.5 text-[10px] font-bold tracking-wide uppercase ${
+              isFlip
+                ? 'border border-amber-300 bg-amber-100 text-amber-900'
+                : 'border border-slate-300 bg-slate-100 text-slate-700'
+            }`}
+          >
+            {isFlip ? 'Flip' : 'Base'}
+          </span>
+        </div>
       </div>
 
       {/* Card Body */}
@@ -218,15 +236,15 @@ export function PlayCard({
 
         {/* Quick Action Row */}
         <div className="flex items-center justify-between gap-1 border-t border-[#253D63]/80 pt-2.5">
-          <button
-            type="button"
-            onClick={() => onOpenEditor(play.id)}
-            title="Open in Play Editor"
-            className="flex items-center gap-1 rounded-md bg-[#162C4E] px-2.5 py-1.5 text-[11px] font-semibold text-slate-100 transition hover:bg-[#1E3A64]"
-          >
-            <PenTool className="h-3 w-3" />
-            <span>Edit</span>
-          </button>
+            <button
+              type="button"
+              onClick={() => onOpenEditor(play.id)}
+              title={isReadOnlyMaster ? 'Open in Editor (save copy locally)' : 'Open in Play Editor'}
+              className="flex items-center gap-1 rounded-md bg-[#162C4E] px-2.5 py-1.5 text-[11px] font-semibold text-slate-100 transition hover:bg-[#1E3A64]"
+            >
+              <PenTool className="h-3 w-3" />
+              <span>{isReadOnlyMaster ? 'View / Copy' : 'Edit'}</span>
+            </button>
 
           <div className="flex items-center gap-1">
             <button
@@ -256,15 +274,17 @@ export function PlayCard({
             >
               <FolderPlus className="h-3.5 w-3.5" />
             </button>
-            <button
-              type="button"
-              onClick={() => onRequestDelete(play)}
-              title="Delete play"
-              aria-label={`Delete ${m.name}`}
-              className="rounded-md p-1.5 text-slate-400 transition hover:bg-red-950/70 hover:text-red-300"
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-            </button>
+            {!isReadOnlyMaster && (
+              <button
+                type="button"
+                onClick={() => onRequestDelete(play)}
+                title="Delete play"
+                aria-label={`Delete ${m.name}`}
+                className="rounded-md p-1.5 text-slate-400 transition hover:bg-red-950/70 hover:text-red-300"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+              </button>
+            )}
           </div>
         </div>
       </div>

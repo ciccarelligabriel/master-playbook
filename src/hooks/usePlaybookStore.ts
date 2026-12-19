@@ -1,5 +1,16 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { PlaybookStorageAdapter } from '../storage/adapter';
+import { CoachCompositeStorageAdapter } from '../storage/coachCompositeAdapter';
+import {
+  GoogleDriveMasterReader,
+  GoogleDriveStorageAdapter,
+} from '../storage/googleDriveAdapter';
+import {
+  clearCachedOwnerAccessToken,
+  getCachedOwnerAccessToken,
+  requestOwnerGoogleAccessToken,
+  verifyDriveFolderAccess,
+} from '../storage/googleDriveClient';
 import {
   LocalFolderStorageAdapter,
   checkHandlePermission,
@@ -25,7 +36,15 @@ import {
   createStarterDefenseTemplates,
   resolveFilterOptions,
 } from '../utils/defaults';
+import { exportInstallSlidesAsPngs } from '../utils/exportInstallPngs';
 import { mirrorPlayDocument } from '../utils/fieldGeometry';
+import {
+  extractDriveFolderId,
+  loadStoredGoogleSettings,
+  resolveGoogleRuntimeConfig,
+  saveStoredGoogleSettings,
+  type StoredGoogleSettings,
+} from '../utils/googleConfig';
 import {
   createNewInstallManifest,
   createPlayCardSlide,
@@ -39,6 +58,8 @@ export type ConnectionStatus =
   | 'needs-folder'
   | 'needs-reconnect'
   | 'connected';
+
+export type AccessMode = 'coach' | 'owner' | 'local' | 'memory' | null;
 
 export interface ToastItem {
   id: string;
@@ -59,10 +80,26 @@ export type AddToInstallTarget =
 
 export function usePlaybookStore() {
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>('checking');
+  const [accessMode, setAccessMode] = useState<AccessMode>(null);
   const [savedHandleName, setSavedHandleName] = useState<string | null>(null);
   const [savedHandle, setSavedHandle] = useState<FileSystemDirectoryHandle | null>(null);
   const [adapter, setAdapter] = useState<PlaybookStorageAdapter | null>(null);
   const [fsSupported] = useState<boolean>(() => isFileSystemAccessSupported());
+
+  const [storedGoogleSettings, setStoredGoogleSettings] = useState<StoredGoogleSettings>(
+    () => loadStoredGoogleSettings(),
+  );
+  const [masterFolderName, setMasterFolderName] = useState<string | null>(null);
+  const [localFolderName, setLocalFolderName] = useState<string | null>(null);
+  const [ownerAccessToken, setOwnerAccessToken] = useState<string | null>(null);
+  const [isRefreshingMaster, setIsRefreshingMaster] = useState(false);
+
+  const [masterPlayIds, setMasterPlayIds] = useState<Set<string>>(() => new Set());
+  const [masterFormationIds, setMasterFormationIds] = useState<Set<string>>(
+    () => new Set(),
+  );
+  const [masterDefenseIds, setMasterDefenseIds] = useState<Set<string>>(() => new Set());
+  const [masterTemplateIds, setMasterTemplateIds] = useState<Set<string>>(() => new Set());
 
   const [config, setConfig] = useState<PlaybookConfig | null>(null);
   const [plays, setPlays] = useState<PlayDocument[]>([]);
@@ -124,8 +161,31 @@ export function usePlaybookStore() {
     };
   }, []);
 
+  const syncMasterIdSets = useCallback((nextAdapter: PlaybookStorageAdapter) => {
+    if (nextAdapter instanceof CoachCompositeStorageAdapter) {
+      setMasterPlayIds(new Set(nextAdapter.masterPlayIds));
+      setMasterFormationIds(new Set(nextAdapter.masterFormationIds));
+      setMasterDefenseIds(new Set(nextAdapter.masterDefenseIds));
+      setMasterTemplateIds(new Set(nextAdapter.masterTemplateIds));
+      setLocalFolderName(
+        nextAdapter.hasLocalFolder() ? nextAdapter.getLocalAdapter().workspaceName : null,
+      );
+    } else {
+      setMasterPlayIds(new Set());
+      setMasterFormationIds(new Set());
+      setMasterDefenseIds(new Set());
+      setMasterTemplateIds(new Set());
+      setLocalFolderName(
+        nextAdapter.mode === 'local-folder' ? nextAdapter.workspaceName : null,
+      );
+    }
+  }, []);
+
   const hydrateFromAdapter = useCallback(
-    async (nextAdapter: PlaybookStorageAdapter) => {
+    async (
+      nextAdapter: PlaybookStorageAdapter,
+      options?: { mode?: AccessMode; skipSeed?: boolean },
+    ) => {
       setIsLoadingWorkspace(true);
       setConnectionError(null);
       try {
@@ -149,7 +209,8 @@ export function usePlaybookStore() {
         let configNeedsSave = false;
         const nextSeeded = { ...(loadedConfig.seededDefaults ?? {}) };
 
-        if (!nextSeeded.defenses && loadedDefenses.length === 0) {
+        const shouldSeed = !options?.skipSeed && nextAdapter.mode !== 'coach-drive';
+        if (shouldSeed && !nextSeeded.defenses && loadedDefenses.length === 0) {
           const starterDefenses = createStarterDefenseTemplates();
           await Promise.all(starterDefenses.map((d) => nextAdapter.saveDefense(d)));
           loadedDefenses = starterDefenses.sort((a, b) => a.name.localeCompare(b.name));
@@ -157,7 +218,7 @@ export function usePlaybookStore() {
           configNeedsSave = true;
         }
 
-        if (!nextSeeded.templates && loadedTemplates.length === 0) {
+        if (shouldSeed && !nextSeeded.templates && loadedTemplates.length === 0) {
           const starterTemplates = createStarterTemplates();
           await Promise.all(starterTemplates.map((t) => nextAdapter.saveTemplate(t)));
           loadedTemplates = starterTemplates.sort((a, b) => a.name.localeCompare(b.name));
@@ -166,7 +227,7 @@ export function usePlaybookStore() {
         }
 
         const resolvedFilterOptions = resolveFilterOptions(loadedConfig);
-        if (!loadedConfig.filterOptions) {
+        if (!loadedConfig.filterOptions && shouldSeed) {
           configNeedsSave = true;
         }
 
@@ -218,6 +279,19 @@ export function usePlaybookStore() {
         setDefenses(loadedDefenses);
         setTemplates(loadedTemplates);
         setInstalls(loadedInstalls);
+        syncMasterIdSets(nextAdapter);
+
+        if (options?.mode) {
+          setAccessMode(options.mode);
+        } else if (nextAdapter.mode === 'coach-drive') {
+          setAccessMode('coach');
+        } else if (nextAdapter.mode === 'google-drive-owner') {
+          setAccessMode('owner');
+        } else if (nextAdapter.mode === 'local-folder') {
+          setAccessMode('local');
+        } else {
+          setAccessMode('memory');
+        }
         setConnectionStatus('connected');
       } catch (err) {
         const message =
@@ -229,13 +303,20 @@ export function usePlaybookStore() {
         setIsLoadingWorkspace(false);
       }
     },
-    [pushToast, revokeAllBrandLogos, revokeAllThumbnails],
+    [pushToast, revokeAllBrandLogos, revokeAllThumbnails, syncMasterIdSets],
   );
 
   // Check IndexedDB on mount for a persisted directory handle
   useEffect(() => {
     let active = true;
     async function checkSaved() {
+      const runtime = resolveGoogleRuntimeConfig({
+        storedOverride: loadStoredGoogleSettings(),
+      });
+      const hasDriveEntryConfig = Boolean(
+        runtime.masterFolderId && (runtime.apiKey || runtime.clientId),
+      );
+
       if (!isFileSystemAccessSupported()) {
         if (active) setConnectionStatus('needs-folder');
         return;
@@ -251,11 +332,19 @@ export function usePlaybookStore() {
       setSavedHandle(handle);
       setSavedHandleName(handle.name);
 
+      // When Drive Master is configured (env var or ?master= URL), present the dual-entry Landing Screen
+      if (hasDriveEntryConfig) {
+        setConnectionStatus('needs-folder');
+        return;
+      }
+
       try {
         const perm = await checkHandlePermission(handle);
         if (!active) return;
         if (perm === 'granted') {
-          await hydrateFromAdapter(new LocalFolderStorageAdapter(handle));
+          await hydrateFromAdapter(new LocalFolderStorageAdapter(handle), {
+            mode: 'local',
+          });
         } else {
           setConnectionStatus('needs-reconnect');
         }
@@ -325,22 +414,273 @@ export function usePlaybookStore() {
     pushToast('info', 'Temporary session active — plays are kept in memory only.');
   }, [hydrateFromAdapter, pushToast]);
 
+  const saveGoogleSettings = useCallback(
+    async (next: StoredGoogleSettings) => {
+      const cleaned: StoredGoogleSettings = {
+        apiKey: next.apiKey?.trim() || undefined,
+        clientId: next.clientId?.trim() || undefined,
+        masterFolderId: next.masterFolderId
+          ? extractDriveFolderId(next.masterFolderId) || undefined
+          : undefined,
+      };
+      saveStoredGoogleSettings(cleaned);
+      setStoredGoogleSettings(cleaned);
+      pushToast('success', 'Saved Google Drive settings');
+    },
+    [pushToast],
+  );
+
+  const enterCoachView = useCallback(
+    async (overrides?: { apiKey?: string; masterFolderId?: string }) => {
+      setConnectionError(null);
+      const mergedStored: StoredGoogleSettings = {
+        ...storedGoogleSettings,
+        ...(overrides?.apiKey?.trim() ? { apiKey: overrides.apiKey.trim() } : {}),
+        ...(overrides?.masterFolderId?.trim()
+          ? { masterFolderId: extractDriveFolderId(overrides.masterFolderId) }
+          : {}),
+      };
+      if (overrides?.apiKey?.trim() || overrides?.masterFolderId?.trim()) {
+        saveStoredGoogleSettings(mergedStored);
+        setStoredGoogleSettings(mergedStored);
+      }
+
+      const resolved = resolveGoogleRuntimeConfig({
+        configClientId: configRef.current?.googleOAuthClientId,
+        storedOverride: mergedStored,
+      });
+
+      if (!resolved.masterFolderId) {
+        const msg =
+          'Enter a Master Google Drive Folder ID or share link (or set VITE_MASTER_FOLDER_ID).';
+        setConnectionError(msg);
+        return;
+      }
+      if (!resolved.apiKey) {
+        const msg =
+          'Enter a Google Drive API Key for read-only Coach View (or set VITE_GOOGLE_API_KEY).';
+        setConnectionError(msg);
+        return;
+      }
+
+      setIsLoadingWorkspace(true);
+      try {
+        const folderInfo = await verifyDriveFolderAccess(resolved.masterFolderId, {
+          kind: 'api-key',
+          apiKey: resolved.apiKey,
+        });
+
+        let localAdapter: PlaybookStorageAdapter = new MemoryStorageAdapter();
+        if (isFileSystemAccessSupported()) {
+          const handle = await getSavedDirectoryHandle();
+          if (handle) {
+            const perm = await checkHandlePermission(handle).catch(() => 'prompt');
+            if (perm === 'granted') {
+              localAdapter = new LocalFolderStorageAdapter(handle);
+              setSavedHandle(handle);
+              setSavedHandleName(handle.name);
+            }
+          }
+        }
+
+        const reader = new GoogleDriveMasterReader({
+          folderId: folderInfo.id,
+          folderName: folderInfo.name,
+          auth: { kind: 'api-key', apiKey: resolved.apiKey },
+        });
+        const composite = new CoachCompositeStorageAdapter(reader, localAdapter);
+
+        setMasterFolderName(folderInfo.name);
+        setOwnerAccessToken(null);
+        await hydrateFromAdapter(composite, { mode: 'coach', skipSeed: true });
+        pushToast(
+          'success',
+          localAdapter.mode === 'local-folder'
+            ? `Coach View ready · Master "${folderInfo.name}" + Local "${localAdapter.workspaceName}"`
+            : `Coach View ready · Master "${folderInfo.name}" (read-only)`,
+        );
+      } catch (err) {
+        const message =
+          err instanceof Error
+            ? err.message
+            : 'Unable to connect to the shared Master Drive folder.';
+        setConnectionError(message);
+        pushToast('error', message);
+      } finally {
+        setIsLoadingWorkspace(false);
+      }
+    },
+    [hydrateFromAdapter, pushToast, storedGoogleSettings],
+  );
+
+  const attachCoachLocalFolder = useCallback(async () => {
+    if (!(adapter instanceof CoachCompositeStorageAdapter)) {
+      await connectNewFolder();
+      return;
+    }
+    try {
+      const handle = await pickAndSaveDirectory();
+      const granted = await requestHandlePermission(handle);
+      if (!granted) {
+        pushToast('error', 'Read/write permission is required for your local workspace folder.');
+        return;
+      }
+
+      const prevLocal = adapter.getLocalAdapter();
+      const nextLocal = new LocalFolderStorageAdapter(handle);
+      await nextLocal.initStructure();
+
+      // Migrate any in-memory local installs/plays created during this session
+      if (prevLocal.mode === 'memory') {
+        const [memPlays, memInstalls, memFormations, memDefenses, memTemplates] =
+          await Promise.all([
+            prevLocal.listPlays(),
+            prevLocal.listInstalls(),
+            prevLocal.listFormations(),
+            prevLocal.listDefenses(),
+            prevLocal.listTemplates(),
+          ]);
+        for (const p of memPlays) {
+          const blob = (await prevLocal.getPlayPngBlob(p.id)) ?? new Blob([], { type: 'image/png' });
+          await nextLocal.savePlay(p, blob);
+        }
+        for (const inst of memInstalls) await nextLocal.saveInstall(inst);
+        for (const f of memFormations) await nextLocal.saveFormation(f);
+        for (const d of memDefenses) await nextLocal.saveDefense(d);
+        for (const t of memTemplates) await nextLocal.saveTemplate(t);
+      }
+
+      adapter.attachLocalAdapter(nextLocal);
+      setSavedHandle(handle);
+      setSavedHandleName(handle.name);
+      await hydrateFromAdapter(adapter, { mode: 'coach', skipSeed: true });
+      pushToast('success', `Local workspace "${handle.name}" connected for your installs & copies`);
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') return;
+      const message = err instanceof Error ? err.message : 'Could not select local folder.';
+      pushToast('error', message);
+    }
+  }, [adapter, connectNewFolder, hydrateFromAdapter, pushToast]);
+
+  const signInOwnerMode = useCallback(
+    async (overrides?: { clientId?: string; masterFolderId?: string }) => {
+      setConnectionError(null);
+      const mergedStored: StoredGoogleSettings = {
+        ...storedGoogleSettings,
+        ...(overrides?.clientId?.trim() ? { clientId: overrides.clientId.trim() } : {}),
+        ...(overrides?.masterFolderId?.trim()
+          ? { masterFolderId: extractDriveFolderId(overrides.masterFolderId) }
+          : {}),
+      };
+      if (overrides?.clientId?.trim() || overrides?.masterFolderId?.trim()) {
+        saveStoredGoogleSettings(mergedStored);
+        setStoredGoogleSettings(mergedStored);
+      }
+
+      const resolved = resolveGoogleRuntimeConfig({
+        configClientId: configRef.current?.googleOAuthClientId,
+        storedOverride: mergedStored,
+      });
+
+      if (!resolved.clientId) {
+        setConnectionError(
+          'Owner Mode requires a Google OAuth 2.0 Web Client ID (set VITE_GOOGLE_CLIENT_ID or add it in Settings).',
+        );
+        return;
+      }
+      if (!resolved.masterFolderId) {
+        setConnectionError(
+          'Enter your Master Google Drive Folder ID or share link (or set VITE_MASTER_FOLDER_ID).',
+        );
+        return;
+      }
+
+      setIsLoadingWorkspace(true);
+      try {
+        const token = await requestOwnerGoogleAccessToken(resolved.clientId);
+        const folderInfo = await verifyDriveFolderAccess(resolved.masterFolderId, {
+          kind: 'oauth',
+          accessToken: token,
+        });
+
+        if (!folderInfo.canEdit) {
+          clearCachedOwnerAccessToken();
+          setOwnerAccessToken(null);
+          throw new Error(
+            'This Google account does not have edit permission on the Master Folder. Use Coach View instead.',
+          );
+        }
+
+        const driveAdapter = new GoogleDriveStorageAdapter({
+          folderId: folderInfo.id,
+          folderName: folderInfo.name,
+          accessToken: token,
+        });
+        setOwnerAccessToken(token);
+        setMasterFolderName(folderInfo.name);
+        await hydrateFromAdapter(driveAdapter, { mode: 'owner' });
+        pushToast('success', `Owner Mode unlocked for "${folderInfo.name}"`);
+      } catch (err) {
+        const message =
+          err instanceof Error ? err.message : 'Owner Sign-In failed.';
+        setConnectionError(message);
+        pushToast('error', message);
+      } finally {
+        setIsLoadingWorkspace(false);
+      }
+    },
+    [hydrateFromAdapter, pushToast, storedGoogleSettings],
+  );
+
+  const refreshMasterLibrary = useCallback(async () => {
+    if (!adapter) return;
+    setIsRefreshingMaster(true);
+    try {
+      if (adapter instanceof CoachCompositeStorageAdapter) {
+        const snap = await adapter.refreshMaster();
+        await hydrateFromAdapter(adapter, { mode: 'coach', skipSeed: true });
+        pushToast('success', `Master Library refreshed (${snap.plays.length} master plays)`);
+      } else if (adapter instanceof GoogleDriveStorageAdapter) {
+        await hydrateFromAdapter(adapter, { mode: 'owner' });
+        pushToast('success', 'Master Library refreshed from Google Drive');
+      } else {
+        await hydrateFromAdapter(adapter);
+        pushToast('success', 'Workspace refreshed');
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to refresh Master Library.';
+      pushToast('error', msg);
+    } finally {
+      setIsRefreshingMaster(false);
+    }
+  }, [adapter, hydrateFromAdapter, pushToast]);
+
   const disconnectFolder = useCallback(async () => {
     revokeAllThumbnails();
     revokeAllBrandLogos();
     setAdapter(null);
+    setAccessMode(null);
     setPlays([]);
     setFormations([]);
     setDefenses([]);
     setTemplates([]);
     setInstalls([]);
+    setMasterFolderName(null);
+    setLocalFolderName(null);
+    setMasterPlayIds(new Set());
+    setMasterFormationIds(new Set());
+    setMasterDefenseIds(new Set());
+    setMasterTemplateIds(new Set());
     configRef.current = null;
     setConfig(null);
-    await clearSavedDirectoryHandle().catch(() => undefined);
-    setSavedHandle(null);
-    setSavedHandleName(null);
+    if (accessMode === 'local') {
+      await clearSavedDirectoryHandle().catch(() => undefined);
+      setSavedHandle(null);
+      setSavedHandleName(null);
+    }
+    setOwnerAccessToken(null);
     setConnectionStatus('needs-folder');
-  }, [revokeAllBrandLogos, revokeAllThumbnails]);
+  }, [accessMode, revokeAllBrandLogos, revokeAllThumbnails]);
 
   const savePlayWithPng = useCallback(
     async (play: PlayDocument): Promise<PlayDocument> => {
@@ -377,6 +717,57 @@ export function usePlaybookStore() {
       return nextPlay;
     },
     [adapter, pushToast],
+  );
+
+  const savePlayAsLocalCopy = useCallback(
+    async (play: PlayDocument): Promise<PlayDocument> => {
+      if (!adapter) {
+        throw new Error('No workspace connected.');
+      }
+      const now = new Date().toISOString();
+      const baseName = play.metadata.name.trim() || 'Untitled Play';
+      const copyName = baseName.endsWith('(Local Copy)')
+        ? baseName
+        : `${baseName} (Local Copy)`;
+      const copy: PlayDocument = {
+        ...structuredClone(play),
+        id: crypto.randomUUID(),
+        createdAt: now,
+        updatedAt: now,
+        metadata: {
+          ...play.metadata,
+          name: copyName,
+        },
+      };
+      const saved = await savePlayWithPng(copy);
+      return saved;
+    },
+    [adapter, savePlayWithPng],
+  );
+
+  const exportInstallPngs = useCallback(
+    async (opts: {
+      manifest: InstallManifest;
+      brand: BrandProfile;
+      brandLogoUrl?: string;
+      playsById: Record<string, PlayDocument>;
+      onProgress?: (current: number, total: number) => void;
+    }) => {
+      const localExporter = adapter?.exportSlidePngs
+        ? (folder: string, slides: Array<{ fileName: string; blob: Blob }>) =>
+            adapter.exportSlidePngs!(folder, slides)
+        : undefined;
+      return exportInstallSlidesAsPngs({
+        manifest: opts.manifest,
+        brand: opts.brand,
+        brandLogoUrl: opts.brandLogoUrl,
+        playsById: opts.playsById,
+        thumbnails: thumbnailsRef.current,
+        localExporter,
+        onProgress: opts.onProgress,
+      });
+    },
+    [adapter],
   );
 
   const duplicatePlay = useCallback(
@@ -840,9 +1231,38 @@ export function usePlaybookStore() {
   );
 
   const activeBrand = resolveBrandForInstall(config);
+  const googleSettings = useMemo(
+    () =>
+      resolveGoogleRuntimeConfig({
+        configClientId: config?.googleOAuthClientId,
+        storedOverride: storedGoogleSettings,
+      }),
+    [config?.googleOAuthClientId, storedGoogleSettings],
+  );
+  const isCoachView = accessMode === 'coach';
+  const isOwnerMode = accessMode === 'owner';
+  const hasLocalWorkspaceFolder =
+    accessMode === 'local' ||
+    (adapter instanceof CoachCompositeStorageAdapter && adapter.hasLocalFolder());
+  const effectiveOwnerToken =
+    ownerAccessToken ?? getCachedOwnerAccessToken(googleSettings.clientId);
 
   return {
     connectionStatus,
+    accessMode,
+    isCoachView,
+    isOwnerMode,
+    hasLocalWorkspaceFolder,
+    localFolderName,
+    masterFolderName,
+    masterPlayIds,
+    masterFormationIds,
+    masterDefenseIds,
+    masterTemplateIds,
+    isRefreshingMaster,
+    googleSettings,
+    storedGoogleSettings,
+    ownerAccessToken: effectiveOwnerToken,
     savedHandleName,
     fsSupported,
     adapter,
@@ -863,8 +1283,13 @@ export function usePlaybookStore() {
     connectNewFolder,
     reconnectSavedFolder,
     connectMemorySession,
+    enterCoachView,
+    attachCoachLocalFolder,
+    signInOwnerMode,
+    refreshMasterLibrary,
     disconnectFolder,
     savePlayWithPng,
+    savePlayAsLocalCopy,
     duplicatePlay,
     flipCopyPlay,
     deletePlay,
@@ -878,11 +1303,13 @@ export function usePlaybookStore() {
     deleteBrandProfile,
     setActiveBrand,
     saveGoogleOAuthClientId,
+    saveGoogleSettings,
     saveFilterOptions,
     saveInstall,
     createInstall,
     duplicateInstall,
     deleteInstall,
     addPlaysToInstall,
+    exportInstallPngs,
   };
 }
