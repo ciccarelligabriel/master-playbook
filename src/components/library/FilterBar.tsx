@@ -3,6 +3,8 @@ import { useState } from 'react';
 import {
   ACTIVE_RUN_OPTION_FILTERS,
   DIRECTIONS,
+  FORMATION_FAMILIES,
+  MOTION_TYPES,
   PASS_TEMPO_BUCKETS,
   PERSONNEL_OPTIONS,
   PLAY_CATEGORIES,
@@ -12,6 +14,7 @@ import {
   RUN_SCHEMES,
   TIERS,
   type FilterState,
+  type PlayCategory,
 } from '../../types/playbook';
 import { countActiveFilters, toggleFilterValue } from '../../utils/filterPlays';
 
@@ -19,9 +22,18 @@ interface FilterBarProps {
   filters: FilterState;
   totalCount: number;
   filteredCount: number;
+  categoryCounts?: Partial<Record<PlayCategory, number>>;
   onChange: (next: FilterState) => void;
   onClearAll: () => void;
 }
+
+const CATEGORY_ACTIVE_STYLES: Record<PlayCategory, string> = {
+  Pass: 'border-[#B91C1C] bg-[#B91C1C] text-white shadow-sm',
+  Run: 'border-amber-500 bg-amber-600 text-white shadow-sm',
+  Formation: 'border-sky-500 bg-sky-600 text-white shadow-sm',
+  Motion: 'border-violet-500 bg-violet-600 text-white shadow-sm',
+  'Pass Protection': 'border-emerald-500 bg-emerald-600 text-white shadow-sm',
+};
 
 interface ChipGroupProps<T extends string> {
   groupKey: string;
@@ -75,16 +87,57 @@ export function FilterBar({
   filters,
   totalCount,
   filteredCount,
+  categoryCounts,
   onChange,
   onClearAll,
 }: FilterBarProps) {
   const [expanded, setExpanded] = useState(true);
   const activeCount = countActiveFilters(filters);
 
-  const onlyRun =
-    filters.playCategory.length === 1 && filters.playCategory[0] === 'Run';
-  const onlyPass =
-    filters.playCategory.length === 1 && filters.playCategory[0] === 'Pass';
+  const cats = filters.playCategory;
+  const showPass = cats.length === 0 || cats.includes('Pass');
+  const showRun = cats.length === 0 || cats.includes('Run');
+  const showFormation = cats.length === 0 || cats.includes('Formation');
+  const showMotion = cats.length === 0 || cats.includes('Motion');
+  const showStructure =
+    cats.length === 0 || cats.includes('Pass') || cats.includes('Formation');
+  const showProtection =
+    cats.length === 0 || cats.includes('Pass') || cats.includes('Pass Protection');
+
+  const handleToggleCategory = (cat: PlayCategory) => {
+    const nextCategories = toggleFilterValue(filters.playCategory, cat);
+    const nextShowPass = nextCategories.length === 0 || nextCategories.includes('Pass');
+    const nextShowRun = nextCategories.length === 0 || nextCategories.includes('Run');
+    const nextShowFormation =
+      nextCategories.length === 0 || nextCategories.includes('Formation');
+    const nextShowMotion =
+      nextCategories.length === 0 || nextCategories.includes('Motion');
+    const nextShowStructure =
+      nextCategories.length === 0 ||
+      nextCategories.includes('Pass') ||
+      nextCategories.includes('Formation');
+    const nextShowProtection =
+      nextCategories.length === 0 ||
+      nextCategories.includes('Pass') ||
+      nextCategories.includes('Pass Protection');
+
+    onChange({
+      ...filters,
+      playCategory: nextCategories,
+      runScheme: nextShowRun ? filters.runScheme : [],
+      runOption: nextShowRun ? filters.runOption : [],
+      formationFamily: nextShowFormation ? filters.formationFamily : [],
+      motionType: nextShowMotion ? filters.motionType : [],
+      tempoBucket: nextShowPass
+        ? filters.tempoBucket
+        : nextShowRun
+          ? filters.tempoBucket.filter((b) => b === 'Run')
+          : [],
+      readFilter: nextShowPass ? filters.readFilter : [],
+      routeStructure: nextShowStructure ? filters.routeStructure : [],
+      protection: nextShowProtection ? filters.protection : [],
+    });
+  };
 
   return (
     <section
@@ -101,7 +154,7 @@ export function FilterBar({
               type="text"
               value={filters.search}
               onChange={(e) => onChange({ ...filters, search: e.target.value })}
-              placeholder="Search play name, run scheme, option key, formation, or coaching notes..."
+              placeholder="Search name, formation, motion, protection, run scheme, or coaching notes..."
               className="w-full rounded-lg border border-[#253D63] bg-[#0B172A] py-2 pr-9 pl-9 text-sm text-white placeholder-slate-400 outline-none transition focus:border-red-500/70 focus:ring-2 focus:ring-red-500/20"
             />
             {filters.search && (
@@ -135,16 +188,16 @@ export function FilterBar({
               <span>Filters</span>
               {activeCount > 0 && (
                 <span
-                  data-testid="active-filter-badge"
-                  className="rounded-full bg-[#B91C1C] px-1.5 py-0.5 font-mono text-[10px] leading-none font-bold text-white"
+                  data-testid="active-filter-count"
+                  className="rounded-full bg-[#B91C1C] px-1.5 py-0.5 font-mono text-[10px] font-bold text-white"
                 >
                   {activeCount}
                 </span>
               )}
               {expanded ? (
-                <ChevronUp className="h-3.5 w-3.5 text-slate-400" />
+                <ChevronUp className="h-3.5 w-3.5" />
               ) : (
-                <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
+                <ChevronDown className="h-3.5 w-3.5" />
               )}
             </button>
 
@@ -153,7 +206,7 @@ export function FilterBar({
                 id="btn-clear-all-filters"
                 type="button"
                 onClick={onClearAll}
-                className="flex items-center gap-1 rounded-lg border border-red-500/40 bg-red-950/40 px-2.5 py-1.5 text-xs font-semibold text-red-200 transition hover:bg-red-900/50 hover:text-white"
+                className="flex items-center gap-1 rounded-lg border border-red-500/40 bg-red-950/50 px-2.5 py-1.5 text-xs font-semibold text-red-200 transition hover:bg-red-900/50 hover:text-white"
               >
                 <RotateCcw className="h-3 w-3" />
                 <span>Clear All</span>
@@ -164,20 +217,48 @@ export function FilterBar({
 
         {expanded && totalCount > 0 && (
           <div className="space-y-2 rounded-xl border border-[#253D63]/80 bg-[#0B172A]/60 p-3">
-            <ChipGroup
-              groupKey="category"
-              label="Play Type"
-              options={PLAY_CATEGORIES}
-              selected={filters.playCategory}
-              onToggle={(val) =>
-                onChange({
-                  ...filters,
-                  playCategory: toggleFilterValue(filters.playCategory, val),
-                })
-              }
-            />
+            {/* Color-coded Play Type row with optional counts */}
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="w-28 shrink-0 text-[11px] font-semibold tracking-wider text-slate-400 uppercase">
+                Play Type
+              </span>
+              <div className="flex flex-wrap gap-1.5">
+                {PLAY_CATEGORIES.map((cat) => {
+                  const active = filters.playCategory.includes(cat);
+                  const slug = cat.replace(/[^a-zA-Z0-9]/g, '-').toLowerCase();
+                  const count = categoryCounts?.[cat];
+                  return (
+                    <button
+                      key={cat}
+                      id={`filter-category-${slug}`}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => handleToggleCategory(cat)}
+                      className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium transition ${
+                        active
+                          ? CATEGORY_ACTIVE_STYLES[cat]
+                          : 'border-[#253D63] bg-[#0B172A]/80 text-slate-300 hover:border-slate-500 hover:text-white'
+                      }`}
+                    >
+                      <span>{cat}</span>
+                      {typeof count === 'number' && (
+                        <span
+                          className={`rounded px-1 py-0 font-mono text-[10px] ${
+                            active
+                              ? 'bg-black/25 text-white'
+                              : 'bg-[#162C4E] text-slate-300'
+                          }`}
+                        >
+                          {count}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
 
-            {!onlyPass && (
+            {showRun && (
               <>
                 <ChipGroup
                   groupKey="run-scheme"
@@ -208,41 +289,53 @@ export function FilterBar({
               </>
             )}
 
-            {!onlyRun && (
+            {showFormation && (
+              <ChipGroup
+                groupKey="formation-family"
+                label="Formation Type"
+                options={FORMATION_FAMILIES}
+                selected={filters.formationFamily}
+                activeClassName="border-sky-500 bg-sky-600 text-white shadow-sm"
+                onToggle={(val) =>
+                  onChange({
+                    ...filters,
+                    formationFamily: toggleFilterValue(filters.formationFamily, val),
+                  })
+                }
+              />
+            )}
+
+            {showMotion && (
+              <ChipGroup
+                groupKey="motion-type"
+                label="Motion Type"
+                options={MOTION_TYPES}
+                selected={filters.motionType}
+                activeClassName="border-violet-500 bg-violet-600 text-white shadow-sm"
+                onToggle={(val) =>
+                  onChange({
+                    ...filters,
+                    motionType: toggleFilterValue(filters.motionType, val),
+                  })
+                }
+              />
+            )}
+
+            {showPass && (
               <>
                 <ChipGroup
                   groupKey="tempo"
                   label="Pass Tempo"
                   options={PASS_TEMPO_BUCKETS}
-                  selected={filters.tempoBucket.filter((b) => b !== 'Run') as (typeof PASS_TEMPO_BUCKETS)[number][]}
+                  selected={
+                    filters.tempoBucket.filter(
+                      (b) => b !== 'Run',
+                    ) as (typeof PASS_TEMPO_BUCKETS)[number][]
+                  }
                   onToggle={(val) =>
                     onChange({
                       ...filters,
                       tempoBucket: toggleFilterValue(filters.tempoBucket, val),
-                    })
-                  }
-                />
-                <ChipGroup
-                  groupKey="structure"
-                  label="Structure"
-                  options={ROUTE_STRUCTURES}
-                  selected={filters.routeStructure}
-                  onToggle={(val) =>
-                    onChange({
-                      ...filters,
-                      routeStructure: toggleFilterValue(filters.routeStructure, val),
-                    })
-                  }
-                />
-                <ChipGroup
-                  groupKey="protection"
-                  label="Protection"
-                  options={PROTECTIONS}
-                  selected={filters.protection}
-                  onToggle={(val) =>
-                    onChange({
-                      ...filters,
-                      protection: toggleFilterValue(filters.protection, val),
                     })
                   }
                 />
@@ -259,6 +352,41 @@ export function FilterBar({
                   }
                 />
               </>
+            )}
+
+            {showStructure && (
+              <ChipGroup
+                groupKey="structure"
+                label="Structure"
+                options={ROUTE_STRUCTURES}
+                selected={filters.routeStructure}
+                onToggle={(val) =>
+                  onChange({
+                    ...filters,
+                    routeStructure: toggleFilterValue(filters.routeStructure, val),
+                  })
+                }
+              />
+            )}
+
+            {showProtection && (
+              <ChipGroup
+                groupKey="protection"
+                label="Protection"
+                options={PROTECTIONS}
+                selected={filters.protection}
+                activeClassName={
+                  cats.includes('Pass Protection')
+                    ? 'border-emerald-500 bg-emerald-600 text-white shadow-sm'
+                    : 'border-[#B91C1C] bg-[#B91C1C] text-white shadow-sm'
+                }
+                onToggle={(val) =>
+                  onChange({
+                    ...filters,
+                    protection: toggleFilterValue(filters.protection, val),
+                  })
+                }
+              />
             )}
 
             <ChipGroup

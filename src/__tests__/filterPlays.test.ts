@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   createNewPlay,
   getPlayCategory,
+  getShortFormationFamily,
+  getShortMotionType,
   getShortRunScheme,
   isRunOptionPlay,
 } from '../utils/defaults';
@@ -82,60 +84,174 @@ describe('filterPlays', () => {
   };
   play4.metadata.tier = 'Tier 1 (Foundation)';
   play4.metadata.personnel = '12P';
+  play4.metadata.routeStructure = '2x3';
   play4.metadata.direction = 'Base (Field)';
 
-  const catalog = [play1, play2, play3, play4];
+  const play5 = createNewPlay();
+  play5.id = 'p5';
+  play5.metadata.name = 'Quads Right Field';
+  play5.metadata.family = 'Quads';
+  play5.metadata.formationName = '4x2 Quads';
+  play5.metadata.playCategory = 'Formation';
+  play5.metadata.formationFamily = 'Quads (4x1 / 4x2)';
+  play5.metadata.routeStructure = '4x2';
+  play5.metadata.personnel = '10P';
+  play5.metadata.tier = 'Tier 1 (Foundation)';
+  play5.metadata.direction = 'Base (Field)';
+  play5.metadata.formationDetails = {
+    strengthCall: 'Four receivers to wide field',
+    alignmentRules: 'Stack #2 and #3 outside hash',
+    hashAdjustments: 'Middle aligns right',
+    stressPoints: 'Forces boundary solo coverage check',
+  };
 
-  it('matches instant text search across pass and run details', () => {
-    const f1 = { ...createEmptyFilterState(), search: 'mesh' };
-    expect(filterPlays(catalog, f1).map((p) => p.id)).toEqual(['p2']);
+  const play6 = createNewPlay();
+  play6.id = 'p6';
+  play6.metadata.name = 'Slot Forward Waggle';
+  play6.metadata.family = 'Waggle';
+  play6.metadata.formationName = '3x2 Spread';
+  play6.metadata.playCategory = 'Motion';
+  play6.metadata.motionType = 'Waggle (Forward)';
+  play6.metadata.personnel = '10P';
+  play6.metadata.tier = 'Tier 1 (Foundation)';
+  play6.metadata.direction = 'Base (Field)';
+  play6.metadata.motionDetails = {
+    motionPlayer: 'Field Slot starts 3 yds off LOS',
+    timingCue: 'Full-speed cross at cadence word Set',
+    manZoneTell: 'DB chases horizontally equals Man',
+    leverageGoal: 'Gain vertical head start into seam',
+  };
 
-    const f2 = { ...createEmptyFilterState(), search: '3x3 trips' };
-    expect(filterPlays(catalog, f2).map((p) => p.id)).toEqual(['p3']);
+  const play7 = createNewPlay();
+  play7.id = 'p7';
+  play7.metadata.name = 'Half-Slide 60 Boundary';
+  play7.metadata.family = 'Half-Slide';
+  play7.metadata.formationName = '3x2 Spread';
+  play7.metadata.playCategory = 'Pass Protection';
+  play7.metadata.protection = 'Half-Slide (Boundary Default)';
+  play7.metadata.protectionCall = '60 Slide Left';
+  play7.metadata.personnel = '10P';
+  play7.metadata.tier = 'Tier 1 (Foundation)';
+  play7.metadata.direction = 'Base (Field)';
+  play7.metadata.protectionDetails = {
+    slideDirection: '3-man slide away from field',
+    manSideRules: 'BOB play-side G/T, RB scans Will-Sam',
+    hotSightRules: 'Edge pressure alerts slant/flare hot',
+    blitzAdjustments: 'Odd front Center calls Mike',
+  };
 
-    const f3 = { ...createEmptyFilterState(), search: 'H.B.R.' };
-    expect(filterPlays(catalog, f3).map((p) => p.id)).toEqual(['p1']);
+  const catalog = [play1, play2, play3, play4, play5, play6, play7];
 
-    const f4 = { ...createEmptyFilterState(), search: 'bsde for pull' };
-    expect(filterPlays(catalog, f4).map((p) => p.id)).toEqual(['p2']);
+  it('matches instant text search across pass, run, formation, motion, and protection details', () => {
+    expect(
+      filterPlays(catalog, { ...createEmptyFilterState(), search: 'mesh' }).map((p) => p.id),
+    ).toEqual(['p2']);
 
-    const f5 = { ...createEmptyFilterState(), search: 'bst wraps pslb' };
-    expect(filterPlays(catalog, f5).map((p) => p.id)).toEqual(['p4']);
+    expect(
+      filterPlays(catalog, { ...createEmptyFilterState(), search: '3x3 trips' }).map(
+        (p) => p.id,
+      ),
+    ).toEqual(['p3']);
+
+    expect(
+      filterPlays(catalog, { ...createEmptyFilterState(), search: 'H.B.R.' }).map((p) => p.id),
+    ).toEqual(['p1']);
+
+    expect(
+      filterPlays(catalog, { ...createEmptyFilterState(), search: 'bsde for pull' }).map(
+        (p) => p.id,
+      ),
+    ).toEqual(['p2']);
+
+    expect(
+      filterPlays(catalog, { ...createEmptyFilterState(), search: 'bst wraps pslb' }).map(
+        (p) => p.id,
+      ),
+    ).toEqual(['p4']);
+
+    expect(
+      filterPlays(catalog, {
+        ...createEmptyFilterState(),
+        search: 'boundary solo coverage',
+      }).map((p) => p.id),
+    ).toEqual(['p5']);
+
+    expect(
+      filterPlays(catalog, {
+        ...createEmptyFilterState(),
+        search: 'cadence word set',
+      }).map((p) => p.id),
+    ).toEqual(['p6']);
+
+    expect(
+      filterPlays(catalog, {
+        ...createEmptyFilterState(),
+        search: 'bob play-side g/t',
+      }).map((p) => p.id),
+    ).toEqual(['p7']);
   });
 
-  it('filters Run vs Pass plays including legacy tempoBucket inference', () => {
+  it('filters all 5 play categories including legacy tempoBucket inference', () => {
     expect(getPlayCategory(play2.metadata)).toBe('Run');
     expect(getShortRunScheme('Inside Zone (IZ)')).toBe('IZ');
     expect(getShortRunScheme('Outside Zone (OZ)')).toBe('OZ');
     expect(getShortRunScheme('Gap Scheme (Gap)')).toBe('Gap');
+    expect(getShortFormationFamily('Quads (4x1 / 4x2)')).toBe('Quads');
+    expect(getShortMotionType('Waggle (Forward)')).toBe('Waggle');
     expect(isRunOptionPlay('Zone Read')).toBe(true);
     expect(isRunOptionPlay('None (Base Run)')).toBe(false);
 
-    const runOnly = { ...createEmptyFilterState(), playCategory: ['Run' as const] };
-    expect(filterPlays(catalog, runOnly).map((p) => p.id)).toEqual(['p2', 'p4']);
-
-    const passOnly = { ...createEmptyFilterState(), playCategory: ['Pass' as const] };
-    expect(filterPlays(catalog, passOnly).map((p) => p.id)).toEqual(['p1', 'p3']);
+    expect(
+      filterPlays(catalog, { ...createEmptyFilterState(), playCategory: ['Run'] }).map(
+        (p) => p.id,
+      ),
+    ).toEqual(['p2', 'p4']);
+    expect(
+      filterPlays(catalog, { ...createEmptyFilterState(), playCategory: ['Pass'] }).map(
+        (p) => p.id,
+      ),
+    ).toEqual(['p1', 'p3']);
+    expect(
+      filterPlays(catalog, {
+        ...createEmptyFilterState(),
+        playCategory: ['Formation'],
+      }).map((p) => p.id),
+    ).toEqual(['p5']);
+    expect(
+      filterPlays(catalog, {
+        ...createEmptyFilterState(),
+        playCategory: ['Motion'],
+      }).map((p) => p.id),
+    ).toEqual(['p6']);
+    expect(
+      filterPlays(catalog, {
+        ...createEmptyFilterState(),
+        playCategory: ['Pass Protection'],
+      }).map((p) => p.id),
+    ).toEqual(['p7']);
   });
 
-  it('filters by runScheme and runOption and excludes base non-option runs', () => {
-    const izOnly = {
-      ...createEmptyFilterState(),
-      runScheme: ['Inside Zone (IZ)' as const],
-    };
-    expect(filterPlays(catalog, izOnly).map((p) => p.id)).toEqual(['p2']);
+  it('filters by runScheme, runOption, formationFamily, and motionType without leaking across categories', () => {
+    expect(
+      filterPlays(catalog, {
+        ...createEmptyFilterState(),
+        runScheme: ['Inside Zone (IZ)'],
+      }).map((p) => p.id),
+    ).toEqual(['p2']);
 
-    const gapOnly = {
-      ...createEmptyFilterState(),
-      runScheme: ['Gap Scheme (Gap)' as const],
-    };
-    expect(filterPlays(catalog, gapOnly).map((p) => p.id)).toEqual(['p4']);
+    expect(
+      filterPlays(catalog, {
+        ...createEmptyFilterState(),
+        runScheme: ['Gap Scheme (Gap)'],
+      }).map((p) => p.id),
+    ).toEqual(['p4']);
 
-    const ozOnly = {
-      ...createEmptyFilterState(),
-      runScheme: ['Outside Zone (OZ)' as const],
-    };
-    expect(filterPlays(catalog, ozOnly)).toHaveLength(0);
+    expect(
+      filterPlays(catalog, {
+        ...createEmptyFilterState(),
+        runScheme: ['Outside Zone (OZ)'],
+      }),
+    ).toHaveLength(0);
 
     const optionOnly = {
       ...createEmptyFilterState(),
@@ -143,6 +259,54 @@ describe('filterPlays', () => {
     };
     expect(filterPlays(catalog, optionOnly).map((p) => p.id)).toEqual(['p2']);
     expect(countActiveFilters(optionOnly)).toBe(2);
+
+    const formationFilter = {
+      ...createEmptyFilterState(),
+      formationFamily: ['Quads (4x1 / 4x2)' as const],
+    };
+    expect(filterPlays(catalog, formationFilter).map((p) => p.id)).toEqual(['p5']);
+    expect(countActiveFilters(formationFilter)).toBe(1);
+
+    const motionFilter = {
+      ...createEmptyFilterState(),
+      motionType: ['Waggle (Forward)' as const],
+    };
+    expect(filterPlays(catalog, motionFilter).map((p) => p.id)).toEqual(['p6']);
+    expect(countActiveFilters(motionFilter)).toBe(1);
+  });
+
+  it('scopes protection, tempoBucket, readFilter, and routeStructure to relevant categories', () => {
+    // Half-Slide matches Pass (p1) and Pass Protection (p7), NOT Run/Formation/Motion defaults
+    expect(
+      filterPlays(catalog, {
+        ...createEmptyFilterState(),
+        protection: ['Half-Slide (Boundary Default)'],
+      }).map((p) => p.id),
+    ).toEqual(['p1', 'p7']);
+
+    // Quick tempo matches Pass (p1), NOT Formation (p5), Motion (p6), or Pass Protection (p7)
+    expect(
+      filterPlays(catalog, {
+        ...createEmptyFilterState(),
+        tempoBucket: ['Quick'],
+      }).map((p) => p.id),
+    ).toEqual(['p1']);
+
+    // routeStructure 3x2 matches Pass (p1), NOT Motion (p6) or Pass Protection (p7)
+    expect(
+      filterPlays(catalog, {
+        ...createEmptyFilterState(),
+        routeStructure: ['3x2'],
+      }).map((p) => p.id),
+    ).toEqual(['p1']);
+
+    // readFilter matches Pass only (not default values on Formation/Motion/Protection)
+    expect(
+      filterPlays(catalog, {
+        ...createEmptyFilterState(),
+        readFilter: ['Split-Field (Numbers/H.B.R.)'],
+      }).map((p) => p.id),
+    ).toEqual(['p1']);
   });
 
   it('applies OR logic within a filter category and AND logic across categories', () => {
@@ -160,6 +324,6 @@ describe('filterPlays', () => {
   it('returns all plays when filters are cleared', () => {
     const empty = createEmptyFilterState();
     expect(countActiveFilters(empty)).toBe(0);
-    expect(filterPlays(catalog, empty)).toHaveLength(4);
+    expect(filterPlays(catalog, empty)).toHaveLength(7);
   });
 });

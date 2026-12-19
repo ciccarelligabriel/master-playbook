@@ -2,10 +2,14 @@ import type {
   BrandProfile,
   InstallManifest,
   InstallSlide,
+  InstallSlideConceptIntro,
   InstallSlideCover,
+  InstallSlideDiagramNotes,
   InstallSlidePlayCard,
+  InstallSlidePlayComparison,
   InstallSlidePlayGrid,
   InstallSlideSectionDivider,
+  InstallSlideTwoColumnNotes,
   PlayDocument,
   PlayGridLayout,
   PlaybookConfig,
@@ -64,6 +68,16 @@ export function createCoverSlide(
 }
 
 /**
+ * Splits multi-line slide notes into clean bullet/paragraph lines without leading markers.
+ */
+export function parseSlideTextLines(text: string): string[] {
+  return text
+    .split(/\r?\n/)
+    .map((line) => line.replace(/^\s*(?:[-*•]|\d+[.)])\s*/, '').trim())
+    .filter(Boolean);
+}
+
+/**
  * Creates a Section Divider banner slide.
  */
 export function createSectionDividerSlide(
@@ -75,6 +89,94 @@ export function createSectionDividerSlide(
     type: 'section-divider',
     title,
     subtitle,
+  };
+}
+
+/**
+ * Creates a text-forward Concept Introduction slide with overview, key points, and callout.
+ */
+export function createConceptIntroSlide(
+  title = 'Concept Introduction',
+  subtitle = 'Install Foundation & Key Rules',
+  badge = 'Concept Intro',
+): InstallSlideConceptIntro {
+  return {
+    id: crypto.randomUUID(),
+    type: 'concept-intro',
+    title,
+    subtitle,
+    badge,
+    overview:
+      'Summarize why we run this concept, the defensive problem it solves, and what every unit must execute with urgency.',
+    bulletPoints: [
+      'Pre-snap picture: identify shell, front, and leverage before the snap.',
+      'Core rule: execute base landmarks first, then layer adjustments.',
+      'Tempo & finish: stay on schedule and play fast with clear eyes.',
+    ],
+    calloutTitle: 'Coach Emphasis',
+    calloutBody: 'Keep rules simple so players execute at full speed.',
+  };
+}
+
+/**
+ * Creates a 2-Column Notes / Rules comparison text slide.
+ */
+export function createTwoColumnNotesSlide(
+  title = 'Rules & Adjustments',
+  subtitle = 'Side-by-Side Breakdown',
+): InstallSlideTwoColumnNotes {
+  return {
+    id: crypto.randomUUID(),
+    type: 'two-column-notes',
+    title,
+    subtitle,
+    leftHeading: 'Base Rules',
+    leftBody:
+      '- Alignment and base landmark\n- Primary assignment vs. 4-down\n- Key coaching cue on snap',
+    rightHeading: 'Adjustments & Checks',
+    rightBody:
+      '- Blitz / overloaded front check\n- Hash or field/boundary adjustment\n- Alert / kill option if outnumbered',
+    footerNote: '',
+  };
+}
+
+/**
+ * Creates a split Diagram + Custom Notes teaching slide linked to a master play/diagram.
+ */
+export function createDiagramNotesSlide(
+  playId = '',
+  title = '',
+): InstallSlideDiagramNotes {
+  return {
+    id: crypto.randomUUID(),
+    type: 'diagram-notes',
+    playId,
+    title,
+    subtitle: '',
+    notesHeading: 'Concept Teaching Points',
+    bodyText: '',
+    highlightBox: '',
+  };
+}
+
+/**
+ * Creates a side-by-side 2-Play Comparison slide for showing base vs. adjustment or variation.
+ */
+export function createPlayComparisonSlide(
+  leftPlayId = '',
+  rightPlayId = '',
+  title = 'Concept Comparison',
+): InstallSlidePlayComparison {
+  return {
+    id: crypto.randomUUID(),
+    type: 'play-comparison',
+    title,
+    subtitle: 'Base vs. Adjustment',
+    leftPlayId,
+    leftCaption: '',
+    rightPlayId,
+    rightCaption: '',
+    comparisonNotes: '',
   };
 }
 
@@ -217,8 +319,16 @@ export function getSlideTypeLabel(slide: InstallSlide): string {
       return 'Cover';
     case 'section-divider':
       return 'Divider';
+    case 'concept-intro':
+      return 'Concept Intro';
+    case 'two-column-notes':
+      return '2-Col Notes';
+    case 'diagram-notes':
+      return 'Diagram + Notes';
     case 'play-card':
       return '1-Play Card';
+    case 'play-comparison':
+      return '2-Play Compare';
     case 'play-grid':
       return slide.gridLayout === '3x2' ? '3×2 Grid' : '2×2 Grid';
   }
