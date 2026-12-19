@@ -63,7 +63,7 @@ export function Header({
   const showMasterRefresh = isCoachView || isOwnerMode;
 
   return (
-    <header className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-[#253D63] bg-[#0F223D] px-3 shadow-sm sm:px-4">
+    <header className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-[#253D63] bg-[#0F223D] px-2.5 shadow-sm sm:h-14 sm:px-4">
       <div className="flex items-center gap-3 lg:gap-4">
         <div className="flex items-center gap-2">
           <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#B91C1C] text-white shadow">
@@ -253,10 +253,11 @@ export function Header({
           id="btn-header-new-play"
           type="button"
           onClick={onNewPlay}
-          className="flex items-center gap-1.5 rounded-lg bg-[#B91C1C] px-3 py-1.5 text-xs font-semibold text-white shadow transition hover:bg-[#991B1B]"
+          aria-label={isCoachView ? 'New Local Play' : 'New Play'}
+          className="flex items-center gap-1.5 rounded-lg bg-[#B91C1C] px-2.5 py-1.5 text-xs font-semibold text-white shadow transition hover:bg-[#991B1B] sm:px-3"
         >
           <Plus className="h-3.5 w-3.5" />
-          <span>{isCoachView ? 'Local Play' : 'New Play'}</span>
+          <span className="hidden sm:inline">{isCoachView ? 'Local Play' : 'New Play'}</span>
         </button>
       </div>
     </header>

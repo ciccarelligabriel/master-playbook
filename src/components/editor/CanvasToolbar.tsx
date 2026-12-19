@@ -4,6 +4,7 @@ import {
   FlipHorizontal2,
   Grid,
   LayoutTemplate,
+  PanelRightOpen,
   Plus,
   Redo2,
   Save,
@@ -66,6 +67,8 @@ interface CanvasToolbarProps {
   onOpenSaveDefense: () => void;
   onMirrorPlay: () => void;
   onSavePlay: () => void;
+  onOpenMobileMetadata?: () => void;
+  mobileMetadataOpen?: boolean;
 }
 
 export function CanvasToolbar({
@@ -109,7 +112,12 @@ export function CanvasToolbar({
   onOpenSaveDefense,
   onMirrorPlay,
   onSavePlay,
+  onOpenMobileMetadata,
+  mobileMetadataOpen,
 }: CanvasToolbarProps) {
+  const isCoarsePointer =
+    typeof window !== 'undefined' &&
+    Boolean(window.matchMedia?.('(pointer: coarse)').matches);
   const [formationMenuOpen, setFormationMenuOpen] = useState(false);
   const [formationSearch, setFormationSearch] = useState('');
   const [formationPersonnelFilter, setFormationPersonnelFilter] = useState<
@@ -225,8 +233,8 @@ export function CanvasToolbar({
   )?.name;
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#253D63] bg-[#162C4E] px-3 py-2 text-xs">
-      <div className="flex flex-wrap items-center gap-1.5">
+    <div className="flex shrink-0 flex-nowrap items-center justify-between gap-1.5 border-b border-[#253D63] bg-[#162C4E] px-2 py-1.5 text-xs lg:flex-wrap lg:gap-2 lg:px-3 lg:py-2">
+      <div className="no-scrollbar flex min-w-0 flex-1 flex-nowrap items-center gap-1.5 overflow-x-auto lg:flex-wrap lg:overflow-visible">
         {/* Field View */}
         <label className="flex items-center gap-1.5 rounded-lg border border-[#253D63] bg-[#0B172A] px-2 py-1 text-[11px] font-medium text-slate-300">
           <span className="text-slate-400">Field</span>
@@ -364,7 +372,7 @@ export function CanvasToolbar({
           {formationMenuOpen && (
             <>
               <div className="fixed inset-0 z-30" onClick={closeFormationMenu} />
-              <div className="absolute top-full left-0 z-40 mt-1.5 flex w-80 flex-col overflow-hidden rounded-xl border border-[#253D63] bg-[#0F223D] shadow-2xl">
+              <div className="fixed inset-x-3 top-24 z-50 flex max-h-[70dvh] flex-col overflow-hidden rounded-xl border border-[#253D63] bg-[#0F223D] shadow-2xl lg:absolute lg:inset-x-auto lg:top-full lg:left-0 lg:z-40 lg:mt-1.5 lg:w-80 lg:max-h-none">
                 <div className="space-y-2 border-b border-[#253D63] bg-[#0B172A]/60 p-2.5">
                   <div className="flex items-center justify-between px-0.5">
                     <p className="text-[10px] font-bold tracking-wider text-amber-400 uppercase">
@@ -380,7 +388,7 @@ export function CanvasToolbar({
                     <input
                       id="input-formation-search"
                       type="text"
-                      autoFocus
+                      autoFocus={!isCoarsePointer}
                       value={formationSearch}
                       onChange={(e) => setFormationSearch(e.target.value)}
                       onKeyDown={(e) => {
@@ -537,7 +545,7 @@ export function CanvasToolbar({
           {templatesMenuOpen && (
             <>
               <div className="fixed inset-0 z-30" onClick={closeTemplatesMenu} />
-              <div className="absolute top-full left-0 z-40 mt-1.5 flex w-84 flex-col overflow-hidden rounded-xl border border-[#253D63] bg-[#0F223D] shadow-2xl">
+              <div className="fixed inset-x-3 top-24 z-50 flex max-h-[70dvh] flex-col overflow-hidden rounded-xl border border-[#253D63] bg-[#0F223D] shadow-2xl lg:absolute lg:inset-x-auto lg:top-full lg:left-0 lg:z-40 lg:mt-1.5 lg:w-84 lg:max-h-none">
                 <div className="space-y-2 border-b border-[#253D63] bg-[#0B172A]/60 p-2.5">
                   <div className="flex items-center gap-1 rounded-lg bg-[#0F223D] p-0.5">
                     <button
@@ -569,7 +577,7 @@ export function CanvasToolbar({
                     <input
                       id="input-template-search"
                       type="text"
-                      autoFocus
+                      autoFocus={!isCoarsePointer}
                       value={templateSearch}
                       onChange={(e) => setTemplateSearch(e.target.value)}
                       onKeyDown={(e) => {
@@ -687,7 +695,7 @@ export function CanvasToolbar({
         </div>
 
         {/* Editable Defense Templates Overlay */}
-        <div className="relative flex flex-wrap items-center gap-1 rounded-lg border border-[#253D63] bg-[#0B172A] px-1.5 py-1">
+        <div className="relative flex shrink-0 flex-nowrap items-center gap-1 rounded-lg border border-[#253D63] bg-[#0B172A] px-1.5 py-1 lg:flex-wrap">
           <button
             id="btn-toggle-defense"
             type="button"
@@ -763,7 +771,7 @@ export function CanvasToolbar({
               {defenseMenuOpen && (
                 <>
                   <div className="fixed inset-0 z-30" onClick={closeDefenseMenu} />
-                  <div className="absolute top-full left-0 z-40 mt-1.5 flex w-72 flex-col overflow-hidden rounded-xl border border-[#253D63] bg-[#0F223D] shadow-2xl">
+                  <div className="fixed inset-x-3 top-24 z-50 flex max-h-[70dvh] flex-col overflow-hidden rounded-xl border border-[#253D63] bg-[#0F223D] shadow-2xl lg:absolute lg:inset-x-auto lg:top-full lg:left-0 lg:z-40 lg:mt-1.5 lg:w-72 lg:max-h-none">
                     <div className="space-y-2 border-b border-[#253D63] bg-[#0B172A]/60 p-2.5">
                       <div className="flex items-center justify-between">
                         <p className="text-[10px] font-bold tracking-wider text-red-400 uppercase">
@@ -778,7 +786,7 @@ export function CanvasToolbar({
                         <input
                           id="input-defense-search"
                           type="text"
-                          autoFocus
+                          autoFocus={!isCoarsePointer}
                           value={defenseSearch}
                           onChange={(e) => setDefenseSearch(e.target.value)}
                           onKeyDown={(e) => {
@@ -854,28 +862,51 @@ export function CanvasToolbar({
         </div>
       </div>
 
-      {/* Right CTA cluster: Mirror & Save */}
-      <div className="flex items-center gap-2">
+      {/* Right CTA cluster: Mirror, Details (mobile), & Save */}
+      <div className="flex shrink-0 items-center gap-1.5 lg:gap-2">
         <button
           id="btn-mirror-play"
           type="button"
           onClick={onMirrorPlay}
+          aria-label="Mirror / Flip play"
           title="1-Click Horizontal Mirror / Flip (Base ↔ Flip)"
-          className="flex items-center gap-1.5 rounded-lg border border-[#253D63] bg-[#0B172A] px-2.5 py-1.5 text-[11px] font-semibold text-amber-300 transition hover:border-amber-400/70 hover:bg-[#0B172A]/80"
+          className="flex items-center gap-1.5 rounded-lg border border-[#253D63] bg-[#0B172A] px-2 py-1.5 text-[11px] font-semibold text-amber-300 transition hover:border-amber-400/70 hover:bg-[#0B172A]/80 sm:px-2.5"
         >
           <FlipHorizontal2 className="h-3.5 w-3.5" />
-          <span>Mirror / Flip</span>
+          <span className="hidden sm:inline">Mirror / Flip</span>
         </button>
+
+        {onOpenMobileMetadata && (
+          <button
+            id="btn-open-mobile-metadata"
+            type="button"
+            onClick={onOpenMobileMetadata}
+            aria-label="Open play details and assignments"
+            aria-expanded={Boolean(mobileMetadataOpen)}
+            title="Play Details & Assignments"
+            className={`flex items-center gap-1 rounded-lg border px-2 py-1.5 text-[11px] font-semibold transition lg:hidden ${
+              mobileMetadataOpen
+                ? 'border-white bg-[#0F223D] text-white'
+                : 'border-[#253D63] bg-[#0B172A] text-slate-200 hover:border-slate-400'
+            }`}
+          >
+            <PanelRightOpen className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">Details</span>
+          </button>
+        )}
 
         <button
           id="btn-save-play"
           type="button"
           disabled={isSaving}
           onClick={onSavePlay}
-          className="flex items-center gap-1.5 rounded-lg bg-[#B91C1C] px-3.5 py-1.5 text-xs font-bold text-white shadow transition hover:bg-[#991B1B] disabled:opacity-60"
+          className="flex items-center gap-1.5 rounded-lg bg-[#B91C1C] px-2.5 py-1.5 text-xs font-bold text-white shadow transition hover:bg-[#991B1B] disabled:opacity-60 sm:px-3.5"
         >
           <Save className="h-3.5 w-3.5" />
-          <span>
+          <span className="sm:hidden">
+            {isSaving ? 'Saving...' : isDirty ? 'Save *' : 'Save'}
+          </span>
+          <span className="hidden sm:inline">
             {isSaving
               ? 'Saving...'
               : isCoachView

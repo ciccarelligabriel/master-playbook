@@ -316,6 +316,17 @@ export function FieldLayer({
         stroke="#FFFFFF"
         strokeWidth={1.2}
       />
+
+      {/* Crisp Outer Border for Full-Viewport Stage */}
+      <Rect
+        x={0}
+        y={0}
+        width={STAGE_WIDTH}
+        height={STAGE_HEIGHT}
+        stroke="#CBD5E1"
+        strokeWidth={2}
+        listening={false}
+      />
     </Layer>
   );
 }

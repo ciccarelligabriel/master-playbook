@@ -121,7 +121,7 @@ export function App() {
     store.isCoachView && store.masterPlayIds.has(editingPlay.id);
 
   return (
-    <div className="flex h-screen flex-col overflow-hidden bg-[#0B172A] text-slate-100">
+    <div className="flex h-dvh flex-col overflow-hidden bg-[#0B172A] text-slate-100">
       <Header
         activeView={activeView}
         onChangeView={(view) => {

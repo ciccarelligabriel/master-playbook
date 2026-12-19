@@ -74,9 +74,14 @@ export function RouteShape({
               dash={dash}
               lineCap="round"
               lineJoin="round"
-              hitStrokeWidth={14}
+              hitStrokeWidth={22}
               listening={canInteract}
               onClick={(e) => {
+                if (!canInteract) return;
+                e.cancelBubble = true;
+                onSelect(route.id);
+              }}
+              onTap={(e) => {
                 if (!canInteract) return;
                 e.cancelBubble = true;
                 onSelect(route.id);
@@ -128,11 +133,15 @@ export function RouteShape({
               x={cx}
               y={cy}
               radius={6}
+              hitStrokeWidth={22}
               fill="#FFFFFF"
               stroke="#2563EB"
               strokeWidth={2.2}
               draggable
               onMouseDown={(e) => {
+                e.cancelBubble = true;
+              }}
+              onTouchStart={(e) => {
                 e.cancelBubble = true;
               }}
               onDragMove={(e) => {

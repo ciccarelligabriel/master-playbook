@@ -23,6 +23,8 @@ interface MetadataDrawerProps {
   filterOptions: FilterOptionsConfig;
   onSaveFilterOptions: (next: FilterOptionsConfig) => Promise<void>;
   onChange: (next: PlayMetadata) => void;
+  mobileOpen?: boolean;
+  onCloseMobile?: () => void;
 }
 
 const TAB_LABELS: Record<PlayCategory, string> = {
@@ -352,13 +354,15 @@ export function MetadataDrawer({
   filterOptions,
   onSaveFilterOptions,
   onChange,
+  mobileOpen = false,
+  onCloseMobile,
 }: MetadataDrawerProps) {
   const [collapsed, setCollapsed] = useState(false);
   const [activeTab, setActiveTab] = useState<'tags' | 'assignments'>('tags');
 
-  if (collapsed) {
+  if (collapsed && !mobileOpen) {
     return (
-      <div className="flex w-10 shrink-0 flex-col items-center border-l border-[#253D63] bg-[#0F223D] py-3">
+      <div className="order-3 hidden w-10 shrink-0 flex-col items-center border-l border-[#253D63] bg-[#0F223D] py-3 lg:flex">
         <button
           id="btn-expand-meta-drawer"
           type="button"
@@ -465,10 +469,41 @@ export function MetadataDrawer({
         : 'e.g., 60 / Bob / Slide Left';
 
   return (
-    <aside
-      aria-label="Play Metadata and Assignments"
-      className="flex w-80 shrink-0 flex-col border-l border-[#253D63] bg-[#0F223D] xl:w-96"
-    >
+    <>
+      {/* Mobile Slide-Over Backdrop */}
+      {mobileOpen && (
+        <div
+          className="fixed inset-0 z-40 bg-black/60 lg:hidden"
+          onClick={onCloseMobile}
+        />
+      )}
+
+      {/* Desktop Collapsed Rail when mobile drawer is open */}
+      {collapsed && (
+        <div className="order-3 hidden w-10 shrink-0 flex-col items-center border-l border-[#253D63] bg-[#0F223D] py-3 lg:flex">
+          <button
+            id="btn-expand-meta-drawer"
+            type="button"
+            onClick={() => setCollapsed(false)}
+            title="Expand Play Details & Assignments Drawer"
+            aria-label="Expand metadata drawer"
+            className="rounded-lg p-2 text-slate-300 hover:bg-[#162C4E] hover:text-white"
+          >
+            <PanelRightOpen className="h-4 w-4" />
+          </button>
+        </div>
+      )}
+
+      <aside
+        aria-label="Play Metadata and Assignments"
+        className={
+          mobileOpen
+            ? `fixed inset-y-0 right-0 z-50 flex w-full max-w-sm flex-col border-l border-[#253D63] bg-[#0F223D] shadow-2xl ${
+                collapsed ? 'lg:hidden' : 'lg:static lg:order-3 lg:z-auto lg:w-80 lg:max-w-none lg:shrink-0 lg:shadow-none xl:w-96'
+              }`
+            : 'order-3 hidden w-80 shrink-0 flex-col border-l border-[#253D63] bg-[#0F223D] lg:flex xl:w-96'
+        }
+      >
       {/* Drawer Header & Tabs */}
       <div className="flex items-center justify-between border-b border-[#253D63] px-3 py-2.5">
         <div className="flex flex-1 items-center gap-1 rounded-lg bg-[#0B172A] p-1">
@@ -505,10 +540,22 @@ export function MetadataDrawer({
           onClick={() => setCollapsed(true)}
           title="Collapse Drawer"
           aria-label="Collapse metadata drawer"
-          className="ml-2 rounded-lg p-1.5 text-slate-400 hover:bg-[#162C4E] hover:text-white"
+          className="ml-2 hidden rounded-lg p-1.5 text-slate-400 hover:bg-[#162C4E] hover:text-white lg:inline-flex"
         >
           <PanelRightClose className="h-4 w-4" />
         </button>
+        {onCloseMobile && (
+          <button
+            id="btn-close-mobile-meta-drawer"
+            type="button"
+            onClick={onCloseMobile}
+            title="Close Drawer"
+            aria-label="Close play details drawer"
+            className="ml-2 rounded-lg p-1.5 text-slate-300 hover:bg-[#162C4E] hover:text-white lg:hidden"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        )}
       </div>
 
       {/* Drawer Content */}
@@ -1157,6 +1204,7 @@ export function MetadataDrawer({
           </>
         )}
       </div>
-    </aside>
+      </aside>
+    </>
   );
 }

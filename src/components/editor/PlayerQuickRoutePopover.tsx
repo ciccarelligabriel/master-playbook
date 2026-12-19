@@ -4,6 +4,7 @@ import {
   Pencil,
   Search,
   Trash2,
+  TrendingUp,
   X,
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
@@ -22,6 +23,7 @@ interface PlayerQuickRoutePopoverProps {
   onDeleteRouteTemplate: (templateId: string) => void;
   onClearPlayerRoutes: () => void;
   onSavePlayerRouteAsTemplate: () => void;
+  onStartDrawRoute?: () => void;
   onEditPlayer: () => void;
   onClose: () => void;
 }
@@ -38,6 +40,7 @@ export function PlayerQuickRoutePopover({
   onDeleteRouteTemplate,
   onClearPlayerRoutes,
   onSavePlayerRouteAsTemplate,
+  onStartDrawRoute,
   onEditPlayer,
   onClose,
 }: PlayerQuickRoutePopoverProps) {
@@ -45,8 +48,12 @@ export function PlayerQuickRoutePopover({
   const [category, setCategory] = useState<string>('All');
   const [flipHorizontal, setFlipHorizontal] = useState(false);
 
-  const popoverW = 284;
-  const popoverH = 330;
+  const isCoarsePointer =
+    typeof window !== 'undefined' &&
+    Boolean(window.matchMedia?.('(pointer: coarse)').matches);
+
+  const popoverW = Math.min(284, Math.max(220, containerWidth - 16));
+  const popoverH = Math.min(330, Math.max(220, containerHeight - 16));
   const left = Math.max(
     8,
     Math.min(anchorX + 20, Math.max(8, containerWidth - popoverW - 8)),
@@ -79,8 +86,9 @@ export function PlayerQuickRoutePopover({
     <div
       data-testid="player-quick-route-popover"
       style={{ left, top, width: popoverW }}
-      className="absolute z-30 flex max-h-[340px] flex-col overflow-hidden rounded-xl border border-[#253D63] bg-[#0F223D] shadow-2xl"
+      className="absolute z-30 flex max-h-[min(340px,calc(100%-1rem))] flex-col overflow-hidden rounded-xl border border-[#253D63] bg-[#0F223D] shadow-2xl"
       onMouseDown={(e) => e.stopPropagation()}
+      onTouchStart={(e) => e.stopPropagation()}
       onClick={(e) => e.stopPropagation()}
     >
       {/* Header */}
@@ -94,6 +102,19 @@ export function PlayerQuickRoutePopover({
           </span>
         </div>
         <div className="flex items-center gap-1">
+          {onStartDrawRoute && (
+            <button
+              id="btn-quick-draw-route"
+              type="button"
+              title="Draw route from this player"
+              aria-label="Draw route from this player"
+              onClick={onStartDrawRoute}
+              className="flex items-center gap-1 rounded-md bg-[#B91C1C] px-2 py-1 text-[10px] font-bold text-white transition hover:bg-[#991B1B]"
+            >
+              <TrendingUp className="h-3 w-3" />
+              <span>Draw</span>
+            </button>
+          )}
           <button
             type="button"
             title="Edit player label / shape / color"
@@ -143,7 +164,7 @@ export function PlayerQuickRoutePopover({
             <Search className="pointer-events-none absolute top-1/2 left-2 h-3 w-3 -translate-y-1/2 text-slate-400" />
             <input
               type="text"
-              autoFocus
+              autoFocus={!isCoarsePointer}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search routes..."

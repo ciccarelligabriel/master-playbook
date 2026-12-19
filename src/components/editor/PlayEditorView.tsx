@@ -103,6 +103,7 @@ export function PlayEditorView({
   const [activeEnding, setActiveEnding] = useState<LineEnding>('arrow');
   const [activeZoneShape, setActiveZoneShape] = useState<'oval' | 'rect'>('oval');
   const [selectedElement, setSelectedElement] = useState<SelectedElement>(null);
+  const [mobileMetaOpen, setMobileMetaOpen] = useState(false);
 
   const [saveFormationOpen, setSaveFormationOpen] = useState(false);
   const [formationNameInput, setFormationNameInput] = useState('');
@@ -712,9 +713,11 @@ export function PlayEditorView({
           history.set((prev) => mirrorPlayDocument(prev, { asCopy: false }), true);
         }}
         onSavePlay={() => void handleSavePlay()}
+        onOpenMobileMetadata={() => setMobileMetaOpen(true)}
+        mobileMetadataOpen={mobileMetaOpen}
       />
 
-      <div className="flex flex-1 overflow-hidden">
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden lg:flex-row">
         <ToolPalette
           activeTool={activeTool}
           activeSegmentStyle={activeSegmentStyle}
@@ -736,23 +739,25 @@ export function PlayEditorView({
           onDeleteSelected={handleDeleteSelected}
         />
 
-        <PlayCanvas
-          canvas={c}
-          activeTool={activeTool}
-          activeSegmentStyle={activeSegmentStyle}
-          activeColor={activeColor}
-          activeEnding={activeEnding}
-          activeZoneShape={activeZoneShape}
-          selectedElement={selectedElement}
-          routeTemplates={routeTemplates}
-          onSelectElement={setSelectedElement}
-          onChangeCanvas={updateCanvas}
-          onCommitCanvasTransition={commitCanvasTransition}
-          onSelectTool={handleSelectTool}
-          onChangeSegmentStyle={handleChangeSegmentStyle}
-          onDeleteRouteTemplate={(id) => void onDeleteTemplate(id)}
-          onRequestSaveRouteTemplate={openSaveRouteTemplateModal}
-        />
+        <div className="order-1 flex min-h-0 flex-1 overflow-hidden lg:order-2">
+          <PlayCanvas
+            canvas={c}
+            activeTool={activeTool}
+            activeSegmentStyle={activeSegmentStyle}
+            activeColor={activeColor}
+            activeEnding={activeEnding}
+            activeZoneShape={activeZoneShape}
+            selectedElement={selectedElement}
+            routeTemplates={routeTemplates}
+            onSelectElement={setSelectedElement}
+            onChangeCanvas={updateCanvas}
+            onCommitCanvasTransition={commitCanvasTransition}
+            onSelectTool={handleSelectTool}
+            onChangeSegmentStyle={handleChangeSegmentStyle}
+            onDeleteRouteTemplate={(id) => void onDeleteTemplate(id)}
+            onRequestSaveRouteTemplate={openSaveRouteTemplateModal}
+          />
+        </div>
 
         <MetadataDrawer
           metadata={currentPlay.metadata}
@@ -760,6 +765,8 @@ export function PlayEditorView({
           filterOptions={filterOptions}
           onSaveFilterOptions={onSaveFilterOptions}
           onChange={updateMetadata}
+          mobileOpen={mobileMetaOpen}
+          onCloseMobile={() => setMobileMetaOpen(false)}
         />
       </div>
 
