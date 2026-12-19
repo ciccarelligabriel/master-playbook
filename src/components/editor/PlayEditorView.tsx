@@ -15,7 +15,6 @@ import type {
   RouteSegmentStyle,
 } from '../../types/playbook';
 import {
-  BUILT_IN_FORMATION_PRESETS,
   ROUTE_COLOR_SWATCHES,
   createDefensePreset,
   instantiateFormationPlayers,
@@ -450,10 +449,6 @@ export function PlayEditorView({
         }
         onUndo={history.undo}
         onRedo={history.redo}
-        onApplyPresetFormation={(presetId) => {
-          const preset = BUILT_IN_FORMATION_PRESETS.find((p) => p.id === presetId);
-          if (preset) applyFormationSlots(preset.name, preset.slots);
-        }}
         onApplySavedFormation={(f) => applyFormationSlots(f.name, f.players)}
         onDeleteSavedFormation={(id) => void onDeleteFormation(id)}
         onOpenSaveFormation={() => {
@@ -540,7 +535,11 @@ export function PlayEditorView({
           onChangeSegmentStyle={handleChangeSegmentStyle}
         />
 
-        <MetadataDrawer metadata={currentPlay.metadata} onChange={updateMetadata} />
+        <MetadataDrawer
+          metadata={currentPlay.metadata}
+          offense={c.offense}
+          onChange={updateMetadata}
+        />
       </div>
 
       {/* Save Formation Template Modal */}

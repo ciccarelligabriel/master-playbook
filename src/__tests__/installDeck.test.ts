@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { createDefaultConfig, createNewPlay } from '../utils/defaults';
+import {
+  createDefaultConfig,
+  createNewPlay,
+  resolveAssignmentRoleLabel,
+} from '../utils/defaults';
 import {
   createBrandProfile,
   createConceptIntroSlide,
@@ -139,5 +143,57 @@ describe('installDeck utilities', () => {
 
     expect(getContrastTextColor('#0F223D')).toBe('#FFFFFF');
     expect(getContrastTextColor('#F3F4F6')).toBe('#0F172A');
+  });
+
+  it('resolves custom canvas player labels for roles and install slides', () => {
+    const play = createNewPlay();
+    // Simulate coach renaming W -> X, F -> W, RB -> B, H -> S, Slot -> Y
+    play.canvas.offense = play.canvas.offense.map((p) => {
+      if (p.roleKey === 'W') return { ...p, label: 'X' };
+      if (p.roleKey === 'F') return { ...p, label: 'W' };
+      if (p.roleKey === 'RB') return { ...p, label: 'B' };
+      if (p.roleKey === 'H') return { ...p, label: 'S' };
+      if (p.roleKey === 'Slot') return { ...p, label: 'y' };
+      return p;
+    });
+
+    expect(
+      resolveAssignmentRoleLabel('OL', play.canvas.offense, 'OL (5)', {
+        preferCustomOnly: true,
+      }),
+    ).toBe('OL (5)');
+    expect(
+      resolveAssignmentRoleLabel('W', play.canvas.offense, 'W (Weak WR)', {
+        preferCustomOnly: true,
+      }),
+    ).toBe('X');
+    expect(
+      resolveAssignmentRoleLabel('F', play.canvas.offense, 'F (FB / Weak Slot)', {
+        preferCustomOnly: true,
+      }),
+    ).toBe('W');
+    expect(
+      resolveAssignmentRoleLabel('RB', play.canvas.offense, 'RB', {
+        preferCustomOnly: true,
+      }),
+    ).toBe('B');
+    // Unchanged roleKey keeps default descriptive label in MetadataDrawer
+    expect(
+      resolveAssignmentRoleLabel('Z', play.canvas.offense, 'Z (Strong WR)', {
+        preferCustomOnly: true,
+      }),
+    ).toBe('Z (Strong WR)');
+    // Uppercase formatting for 1-Play Install Cards
+    expect(
+      resolveAssignmentRoleLabel('Slot', play.canvas.offense, 'SLOT', {
+        uppercase: true,
+      }),
+    ).toBe('Y');
+    // Missing offense falls back to default label
+    expect(
+      resolveAssignmentRoleLabel('W', undefined, 'W (Weak WR)', {
+        preferCustomOnly: true,
+      }),
+    ).toBe('W (Weak WR)');
   });
 });

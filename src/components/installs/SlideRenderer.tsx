@@ -19,6 +19,7 @@ import {
   getShortMotionType,
   getShortRunScheme,
   isRunOptionPlay,
+  resolveAssignmentRoleLabel,
 } from '../../utils/defaults';
 import {
   getContrastTextColor,
@@ -1156,7 +1157,9 @@ function PlayCardSlide({
                       color: brand.accentColor,
                     }}
                   >
-                    {row.label}
+                    {resolveAssignmentRoleLabel(row.key, play.canvas.offense, row.label, {
+                      uppercase: true,
+                    })}
                   </span>
                   <span
                     style={{

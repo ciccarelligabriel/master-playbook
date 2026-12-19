@@ -6,6 +6,7 @@ import type {
   FormationFamily,
   FormationPlayerSlot,
   MotionType,
+  PlayAssignments,
   PlayCategory,
   PlayDocument,
   PlayFormationDetails,
@@ -458,6 +459,27 @@ export function getShortMotionType(motion?: MotionType): string {
 
 export function isRunOptionPlay(option?: RunOptionConcept): boolean {
   return Boolean(option && option !== 'None (Base Run)');
+}
+
+/**
+ * Resolves the display label for a positional assignment row using the current
+ * canvas player's custom label (matched by stable `roleKey`) when renamed.
+ */
+export function resolveAssignmentRoleLabel(
+  roleKey: keyof PlayAssignments,
+  offense: readonly PlayPlayer[] | undefined,
+  defaultLabel: string,
+  options?: { uppercase?: boolean; preferCustomOnly?: boolean },
+): string {
+  if (roleKey === 'OL') return defaultLabel;
+  const matched = offense?.find((p) => p.roleKey === roleKey);
+  const custom = matched?.label.trim();
+  if (!custom) return defaultLabel;
+  if (options?.uppercase) return custom.toUpperCase();
+  if (options?.preferCustomOnly) {
+    return custom !== roleKey ? custom : defaultLabel;
+  }
+  return custom;
 }
 
 export function createNewPlay(

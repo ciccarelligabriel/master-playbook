@@ -19,6 +19,7 @@ import {
   getShortMotionType,
   getShortRunScheme,
   isRunOptionPlay,
+  resolveAssignmentRoleLabel,
 } from './defaults';
 import {
   getContrastTextColor,
@@ -899,7 +900,15 @@ function drawPlayCardSlide(
     ctx.textAlign = 'left';
     ctx.fillStyle = brand.accentColor;
     ctx.font = `700 19px ${FONT_MONO}`;
-    ctx.fillText(row.label, rightX + 24, ry + rowStep / 2);
+    drawTruncatedText(
+      ctx,
+      resolveAssignmentRoleLabel(row.key, play.canvas.offense, row.label, {
+        uppercase: true,
+      }),
+      rightX + 24,
+      ry + rowStep / 2,
+      82,
+    );
 
     ctx.fillStyle = '#0F172A';
     ctx.font = `600 20px ${FONT_SANS}`;

@@ -18,6 +18,7 @@ import {
   type Personnel,
   type PlayCategory,
   type PlayMetadata,
+  type PlayPlayer,
   type Protection,
   type ReadFilter,
   type RouteStructure,
@@ -33,10 +34,12 @@ import {
   createDefaultRunDetails,
   getPlayCategory,
   isRunOptionPlay,
+  resolveAssignmentRoleLabel,
 } from '../../utils/defaults';
 
 interface MetadataDrawerProps {
   metadata: PlayMetadata;
+  offense?: PlayPlayer[];
   onChange: (next: PlayMetadata) => void;
 }
 
@@ -115,7 +118,11 @@ const ASSIGNMENT_PLACEHOLDERS: Record<
   ],
 };
 
-export function MetadataDrawer({ metadata, onChange }: MetadataDrawerProps) {
+export function MetadataDrawer({
+  metadata,
+  offense,
+  onChange,
+}: MetadataDrawerProps) {
   const [collapsed, setCollapsed] = useState(false);
   const [activeTab, setActiveTab] = useState<'tags' | 'assignments'>('tags');
 
@@ -1018,13 +1025,18 @@ export function MetadataDrawer({ metadata, onChange }: MetadataDrawerProps) {
               <p className="text-[10px] font-bold tracking-widest text-slate-300 uppercase">
                 Positional Assignments
               </p>
-              {ASSIGNMENT_PLACEHOLDERS[category].map(([key, label, placeholder]) => (
+              {ASSIGNMENT_PLACEHOLDERS[category].map(([key, label, placeholder]) => {
+                const resolvedLabel = resolveAssignmentRoleLabel(key, offense, label, {
+                  preferCustomOnly: true,
+                });
+                return (
                 <div key={key} className="grid grid-cols-[90px_1fr] items-center gap-2">
                   <label
                     htmlFor={`assign-${key}`}
-                    className="text-[11px] font-semibold text-slate-300"
+                    className="truncate text-[11px] font-semibold text-slate-300"
+                    title={resolvedLabel}
                   >
-                    {label}
+                    {resolvedLabel}
                   </label>
                   <input
                     id={`assign-${key}`}
@@ -1040,7 +1052,8 @@ export function MetadataDrawer({ metadata, onChange }: MetadataDrawerProps) {
                     className="w-full rounded-md border border-[#253D63] bg-[#0F223D] px-2.5 py-1.5 text-xs text-white placeholder-slate-500 outline-none focus:border-red-500"
                   />
                 </div>
-              ))}
+                );
+              })}
             </div>
 
             <div>

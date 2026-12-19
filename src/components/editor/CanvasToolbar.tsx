@@ -5,19 +5,21 @@ import {
   Grid,
   Redo2,
   Save,
+  Search,
   ShieldAlert,
   Trash2,
   Undo2,
+  X,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import type {
   BallPlacement,
   DefenseFront,
   DefenseShellPreset,
   FieldView,
   FormationTemplate,
+  Personnel,
 } from '../../types/playbook';
-import { BUILT_IN_FORMATION_PRESETS } from '../../utils/defaults';
 
 interface CanvasToolbarProps {
   fieldView: FieldView;
@@ -39,7 +41,6 @@ interface CanvasToolbarProps {
   onChangeSnapStep: (step: 0.5 | 1) => void;
   onUndo: () => void;
   onRedo: () => void;
-  onApplyPresetFormation: (presetId: string) => void;
   onApplySavedFormation: (formation: FormationTemplate) => void;
   onDeleteSavedFormation: (formationId: string) => void;
   onOpenSaveFormation: () => void;
@@ -71,7 +72,6 @@ export function CanvasToolbar({
   onChangeSnapStep,
   onUndo,
   onRedo,
-  onApplyPresetFormation,
   onApplySavedFormation,
   onDeleteSavedFormation,
   onOpenSaveFormation,
@@ -83,6 +83,52 @@ export function CanvasToolbar({
   onSavePlay,
 }: CanvasToolbarProps) {
   const [formationMenuOpen, setFormationMenuOpen] = useState(false);
+  const [formationSearch, setFormationSearch] = useState('');
+  const [formationPersonnelFilter, setFormationPersonnelFilter] = useState<
+    Personnel | 'All'
+  >('All');
+
+  const closeFormationMenu = () => {
+    setFormationMenuOpen(false);
+    setFormationSearch('');
+    setFormationPersonnelFilter('All');
+  };
+
+  const sortedFormations = useMemo(
+    () =>
+      [...savedFormations].sort((a, b) =>
+        a.name.localeCompare(b.name, undefined, {
+          numeric: true,
+          sensitivity: 'base',
+        }),
+      ),
+    [savedFormations],
+  );
+
+  const availablePersonnel = useMemo(() => {
+    const set = new Set<Personnel>();
+    for (const f of sortedFormations) {
+      if (f.personnel) set.add(f.personnel);
+    }
+    return Array.from(set).sort();
+  }, [sortedFormations]);
+
+  const filteredFormations = useMemo(() => {
+    const q = formationSearch.trim().toLowerCase();
+    return sortedFormations.filter((f) => {
+      if (
+        formationPersonnelFilter !== 'All' &&
+        f.personnel !== formationPersonnelFilter
+      ) {
+        return false;
+      }
+      if (!q) return true;
+      const haystack = [f.name, f.personnel ?? '', f.routeStructure ?? '']
+        .join(' ')
+        .toLowerCase();
+      return haystack.includes(q);
+    });
+  }, [sortedFormations, formationSearch, formationPersonnelFilter]);
 
   return (
     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#253D63] bg-[#162C4E] px-3 py-2 text-xs">
@@ -196,7 +242,13 @@ export function CanvasToolbar({
           <button
             id="btn-formations-menu"
             type="button"
-            onClick={() => setFormationMenuOpen((v) => !v)}
+            onClick={() => {
+              if (formationMenuOpen) {
+                closeFormationMenu();
+              } else {
+                setFormationMenuOpen(true);
+              }
+            }}
             className="flex items-center gap-1 rounded-lg border border-[#253D63] bg-[#0B172A] px-2.5 py-1.5 text-[11px] font-semibold text-slate-200 hover:border-slate-400"
           >
             <span>Load Formation</span>
@@ -217,61 +269,155 @@ export function CanvasToolbar({
             <>
               <div
                 className="fixed inset-0 z-30"
-                onClick={() => setFormationMenuOpen(false)}
+                onClick={closeFormationMenu}
               />
-              <div className="absolute top-full left-0 z-40 mt-1.5 w-64 rounded-xl border border-[#253D63] bg-[#0F223D] p-2 shadow-2xl">
-                {savedFormations.length > 0 && (
-                  <div className="mb-2 border-b border-[#253D63] pb-2">
-                    <p className="px-2 py-1 text-[10px] font-bold tracking-wider text-amber-400 uppercase">
-                      Saved Formations (/formations/)
+              <div className="absolute top-full left-0 z-40 mt-1.5 flex w-80 flex-col overflow-hidden rounded-xl border border-[#253D63] bg-[#0F223D] shadow-2xl">
+                {/* Pinned Header & Search Bar */}
+                <div className="space-y-2 border-b border-[#253D63] bg-[#0B172A]/60 p-2.5">
+                  <div className="flex items-center justify-between px-0.5">
+                    <p className="text-[10px] font-bold tracking-wider text-amber-400 uppercase">
+                      Saved Formations
                     </p>
-                    <div className="max-h-40 space-y-0.5 overflow-y-auto">
-                      {savedFormations.map((f) => (
+                    <span className="font-mono text-[10px] font-semibold text-slate-400">
+                      {filteredFormations.length} / {savedFormations.length}
+                    </span>
+                  </div>
+
+                  <div className="relative">
+                    <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                    <input
+                      id="input-formation-search"
+                      type="text"
+                      autoFocus
+                      value={formationSearch}
+                      onChange={(e) => setFormationSearch(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Escape') {
+                          e.preventDefault();
+                          closeFormationMenu();
+                        } else if (e.key === 'Enter' && filteredFormations[0]) {
+                          e.preventDefault();
+                          onApplySavedFormation(filteredFormations[0]);
+                          closeFormationMenu();
+                        }
+                      }}
+                      placeholder="Search formation, personnel, structure..."
+                      className="w-full rounded-lg border border-[#253D63] bg-[#0B172A] py-1.5 pr-7 pl-8 text-xs text-white placeholder-slate-400 outline-none focus:border-amber-400"
+                    />
+                    {formationSearch && (
+                      <button
+                        type="button"
+                        aria-label="Clear formation search"
+                        onClick={() => setFormationSearch('')}
+                        className="absolute top-1/2 right-2 -translate-y-1/2 rounded p-0.5 text-slate-400 hover:bg-white/10 hover:text-white"
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    )}
+                  </div>
+
+                  {availablePersonnel.length >= 2 && (
+                    <div className="flex flex-wrap gap-1 pt-0.5">
+                      <button
+                        type="button"
+                        onClick={() => setFormationPersonnelFilter('All')}
+                        className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold transition ${
+                          formationPersonnelFilter === 'All'
+                            ? 'border-amber-500 bg-amber-600 text-white'
+                            : 'border-[#253D63] bg-[#0B172A] text-slate-300 hover:text-white'
+                        }`}
+                      >
+                        All
+                      </button>
+                      {availablePersonnel.map((p) => (
+                        <button
+                          key={p}
+                          type="button"
+                          onClick={() =>
+                            setFormationPersonnelFilter(
+                              formationPersonnelFilter === p ? 'All' : p,
+                            )
+                          }
+                          className={`rounded border px-1.5 py-0.5 font-mono text-[10px] font-semibold transition ${
+                            formationPersonnelFilter === p
+                              ? 'border-amber-500 bg-amber-600 text-white'
+                              : 'border-[#253D63] bg-[#0B172A] text-slate-300 hover:text-white'
+                          }`}
+                        >
+                          {p}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Scrollable Formations List */}
+                <div className="max-h-80 overflow-y-auto p-1.5">
+                  {savedFormations.length === 0 ? (
+                    <div className="px-3 py-6 text-center text-xs text-slate-400">
+                      <p className="font-semibold text-slate-300">
+                        No saved formations yet
+                      </p>
+                      <p className="mt-1 text-[11px]">
+                        Arrange players and click{' '}
+                        <span className="font-semibold text-amber-300">
+                          Save Formation
+                        </span>{' '}
+                        to build your library.
+                      </p>
+                    </div>
+                  ) : filteredFormations.length === 0 ? (
+                    <div className="px-3 py-6 text-center text-xs text-slate-400">
+                      <p>No formations match your filter.</p>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setFormationSearch('');
+                          setFormationPersonnelFilter('All');
+                        }}
+                        className="mt-2 rounded-md border border-[#253D63] bg-[#162C4E] px-2.5 py-1 text-[11px] font-semibold text-white hover:border-slate-400"
+                      >
+                        Clear filter
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="space-y-0.5">
+                      {filteredFormations.map((f) => (
                         <div
                           key={f.id}
-                          className="flex items-center justify-between rounded-lg px-2 py-1.5 hover:bg-[#162C4E]"
+                          className="flex items-center justify-between gap-1 rounded-lg px-2 py-1.5 hover:bg-[#162C4E]"
                         >
                           <button
                             type="button"
                             onClick={() => {
                               onApplySavedFormation(f);
-                              setFormationMenuOpen(false);
+                              closeFormationMenu();
                             }}
-                            className="flex-1 text-left text-xs font-medium text-white"
+                            className="flex min-w-0 flex-1 items-center justify-between gap-2 text-left"
                           >
-                            {f.name}
+                            <span className="truncate text-xs font-medium text-white">
+                              {f.name}
+                            </span>
+                            {(f.personnel || f.routeStructure) && (
+                              <span className="shrink-0 font-mono text-[10px] text-slate-400">
+                                {[f.personnel, f.routeStructure]
+                                  .filter(Boolean)
+                                  .join(' · ')}
+                              </span>
+                            )}
                           </button>
                           <button
                             type="button"
                             aria-label={`Delete formation ${f.name}`}
                             onClick={() => onDeleteSavedFormation(f.id)}
-                            className="rounded p-1 text-slate-400 hover:text-red-400"
+                            className="shrink-0 rounded p-1 text-slate-400 hover:text-red-400"
                           >
                             <Trash2 className="h-3 w-3" />
                           </button>
                         </div>
                       ))}
                     </div>
-                  </div>
-                )}
-
-                <p className="px-2 py-1 text-[10px] font-bold tracking-wider text-slate-400 uppercase">
-                  Standard 12-Man Alignments
-                </p>
-                <div className="space-y-0.5">
-                  {BUILT_IN_FORMATION_PRESETS.map((preset) => (
-                    <button
-                      key={preset.id}
-                      type="button"
-                      onClick={() => {
-                        onApplyPresetFormation(preset.id);
-                        setFormationMenuOpen(false);
-                      }}
-                      className="block w-full rounded-lg px-2 py-1.5 text-left text-xs font-medium text-slate-200 hover:bg-[#162C4E] hover:text-white"
-                    >
-                      {preset.name}
-                    </button>
-                  ))}
+                  )}
                 </div>
               </div>
             </>
