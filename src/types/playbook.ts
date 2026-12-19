@@ -390,12 +390,24 @@ export interface RelativeRouteSpec {
   strokeWidth?: number;
 }
 
+export const TEMPLATE_POSITIONS = [
+  'WR',
+  'Slot',
+  'Wing',
+  'FB',
+  'RB',
+  'QB',
+  'OL',
+] as const;
+export type TemplatePosition = (typeof TEMPLATE_POSITIONS)[number];
+
 export interface RouteTemplate {
   schemaVersion: 1;
   kind: 'route';
   id: string;
   name: string;
   category: string;
+  positions?: TemplatePosition[];
   autoMirrorBySide: boolean;
   route: RelativeRouteSpec;
   createdAt: string;
@@ -404,6 +416,7 @@ export interface RouteTemplate {
 
 export interface BlockingPlayerRule {
   roleKey: string;
+  label?: string;
   routes: RelativeRouteSpec[];
 }
 
@@ -435,6 +448,9 @@ export interface InstallSlideCover {
   title: string;
   teamLevel: string;
   subtitle: string;
+  headerTagline?: string;
+  footerLeft?: string;
+  footerRight?: string;
 }
 
 export interface InstallSlideSectionDivider {
@@ -442,6 +458,7 @@ export interface InstallSlideSectionDivider {
   type: 'section-divider';
   title: string;
   subtitle: string;
+  badge?: string;
 }
 
 export interface InstallSlideConceptIntro {
@@ -450,6 +467,7 @@ export interface InstallSlideConceptIntro {
   title: string;
   subtitle: string;
   badge?: string;
+  overviewHeading?: string;
   overview: string;
   bulletPoints: string[];
   calloutTitle?: string;
@@ -461,6 +479,7 @@ export interface InstallSlideTwoColumnNotes {
   type: 'two-column-notes';
   title: string;
   subtitle: string;
+  badge?: string;
   leftHeading: string;
   leftBody: string;
   rightHeading: string;
@@ -474,8 +493,10 @@ export interface InstallSlideDiagramNotes {
   playId: string;
   title: string;
   subtitle: string;
+  badge?: string;
   notesHeading: string;
   bodyText: string;
+  highlightHeading?: string;
   highlightBox?: string;
 }
 
@@ -484,6 +505,13 @@ export interface InstallSlidePlayCard {
   type: 'play-card';
   playId: string;
   titleOverride?: string;
+  subtitleOverride?: string;
+  badgeOverride?: string;
+  panelTitleOverride?: string;
+  panelBadgeOverride?: string;
+  coachingPointsHeading?: string;
+  coachingPointsOverride?: string;
+  assignmentsHeading?: string;
 }
 
 export interface InstallSlidePlayComparison {
@@ -491,10 +519,16 @@ export interface InstallSlidePlayComparison {
   type: 'play-comparison';
   title: string;
   subtitle: string;
+  badge?: string;
   leftPlayId: string;
+  leftTitleOverride?: string;
+  leftBadgeOverride?: string;
   leftCaption: string;
   rightPlayId: string;
+  rightTitleOverride?: string;
+  rightBadgeOverride?: string;
   rightCaption: string;
+  notesHeading?: string;
   comparisonNotes: string;
 }
 
@@ -505,8 +539,10 @@ export interface InstallSlidePlayGrid {
   type: 'play-grid';
   title: string;
   subtitle?: string;
+  badge?: string;
   gridLayout: PlayGridLayout;
   playIds: string[];
+  cardBadgeOverrides?: Record<string, string>;
 }
 
 export type InstallSlide =
@@ -538,6 +574,36 @@ export interface InstallFilterState {
   search: string;
   teams: string[];
   topics: string[];
+}
+
+export interface PlaybookSection {
+  id: string;
+  name: string;
+  playIds: string[];
+}
+
+export interface PlaybookPhase {
+  id: string;
+  name: string;
+  subtitle?: string;
+  targetDate?: string;
+  notes?: string;
+  linkedInstallId?: string;
+  sections: PlaybookSection[];
+}
+
+export interface PlaybookPlan {
+  schemaVersion: 1;
+  id: string;
+  title: string;
+  season: string;
+  teamLevel: string;
+  brandId: string;
+  notes?: string;
+  fullPlaybookInstallId?: string;
+  phases: PlaybookPhase[];
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface PlaybookConfig {

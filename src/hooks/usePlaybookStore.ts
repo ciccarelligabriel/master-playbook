@@ -31,6 +31,7 @@ import type {
   PlayDocument,
   PlayTemplate,
   PlaybookConfig,
+  PlaybookPlan,
 } from '../types/playbook';
 import {
   createStarterDefenseTemplates,
@@ -51,6 +52,7 @@ import {
   resolveBrandForInstall,
   sanitizeBrandLogoFileName,
 } from '../utils/installDeck';
+import { createNewPlaybookPlan } from '../utils/playbookBuilder';
 import { createStarterTemplates } from '../utils/templates';
 
 export type ConnectionStatus =
@@ -109,6 +111,7 @@ export function usePlaybookStore() {
   const [defenses, setDefenses] = useState<DefenseTemplate[]>([]);
   const [templates, setTemplates] = useState<PlayTemplate[]>([]);
   const [installs, setInstalls] = useState<InstallManifest[]>([]);
+  const [playbooks, setPlaybooks] = useState<PlaybookPlan[]>([]);
   const [isLoadingWorkspace, setIsLoadingWorkspace] = useState(false);
   const [connectionError, setConnectionError] = useState<string | null>(null);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
@@ -196,12 +199,14 @@ export function usePlaybookStore() {
           initialDefenses,
           initialTemplates,
           loadedInstalls,
+          loadedPlaybooks,
         ] = await Promise.all([
           nextAdapter.listPlays(),
           nextAdapter.listFormations(),
           nextAdapter.listDefenses(),
           nextAdapter.listTemplates(),
           nextAdapter.listInstalls(),
+          nextAdapter.listPlaybooks(),
         ]);
 
         let loadedDefenses = initialDefenses;
@@ -279,6 +284,7 @@ export function usePlaybookStore() {
         setDefenses(loadedDefenses);
         setTemplates(loadedTemplates);
         setInstalls(loadedInstalls);
+        setPlaybooks(loadedPlaybooks);
         syncMasterIdSets(nextAdapter);
 
         if (options?.mode) {
@@ -665,6 +671,7 @@ export function usePlaybookStore() {
     setDefenses([]);
     setTemplates([]);
     setInstalls([]);
+    setPlaybooks([]);
     setMasterFolderName(null);
     setLocalFolderName(null);
     setMasterPlayIds(new Set());
@@ -1183,6 +1190,94 @@ export function usePlaybookStore() {
     [adapter, installs, pushToast],
   );
 
+  const savePlaybook = useCallback(
+    async (
+      playbook: PlaybookPlan,
+      options?: { silent?: boolean },
+    ): Promise<PlaybookPlan> => {
+      if (!adapter) {
+        throw new Error('No workspace connected.');
+      }
+      const nextPlan: PlaybookPlan = {
+        ...structuredClone(playbook),
+        updatedAt: new Date().toISOString(),
+      };
+      await adapter.savePlaybook(nextPlan);
+      setPlaybooks((prev) => {
+        const exists = prev.some((p) => p.id === nextPlan.id);
+        const next = exists
+          ? prev.map((p) => (p.id === nextPlan.id ? nextPlan : p))
+          : [nextPlan, ...prev];
+        return next.sort(
+          (a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime(),
+        );
+      });
+      if (!options?.silent) {
+        pushToast('success', `Saved playbook "${nextPlan.title}"`);
+      }
+      return nextPlan;
+    },
+    [adapter, pushToast],
+  );
+
+  const createPlaybook = useCallback(
+    async (opts: {
+      title: string;
+      season: string;
+      teamLevel: string;
+      brandId?: string;
+      phaseCount?: number;
+    }): Promise<PlaybookPlan> => {
+      const plan = createNewPlaybookPlan({
+        title: opts.title,
+        season: opts.season,
+        teamLevel: opts.teamLevel,
+        brandId: opts.brandId ?? config?.activeBrandId ?? 'default-studio',
+        phaseCount: opts.phaseCount,
+      });
+      return savePlaybook(plan);
+    },
+    [config?.activeBrandId, savePlaybook],
+  );
+
+  const duplicatePlaybook = useCallback(
+    async (playbookId: string): Promise<PlaybookPlan | null> => {
+      const source = playbooks.find((p) => p.id === playbookId);
+      if (!source || !adapter) return null;
+      const now = new Date().toISOString();
+      const cloned: PlaybookPlan = {
+        ...structuredClone(source),
+        id: crypto.randomUUID(),
+        title: `${source.title} (Copy)`,
+        fullPlaybookInstallId: undefined,
+        phases: source.phases.map((phase) => ({
+          ...structuredClone(phase),
+          id: crypto.randomUUID(),
+          linkedInstallId: undefined,
+          sections: phase.sections.map((section) => ({
+            ...structuredClone(section),
+            id: crypto.randomUUID(),
+          })),
+        })),
+        createdAt: now,
+        updatedAt: now,
+      };
+      return savePlaybook(cloned);
+    },
+    [adapter, playbooks, savePlaybook],
+  );
+
+  const deletePlaybook = useCallback(
+    async (playbookId: string) => {
+      if (!adapter) return;
+      const target = playbooks.find((p) => p.id === playbookId);
+      await adapter.deletePlaybook(playbookId);
+      setPlaybooks((prev) => prev.filter((p) => p.id !== playbookId));
+      pushToast('info', `Deleted playbook "${target?.title ?? 'plan'}"`);
+    },
+    [adapter, playbooks, pushToast],
+  );
+
   const addPlaysToInstall = useCallback(
     async (playIds: string[], target: AddToInstallTarget): Promise<InstallManifest | null> => {
       if (!adapter || playIds.length === 0) return null;
@@ -1275,6 +1370,7 @@ export function usePlaybookStore() {
     defenses,
     templates,
     installs,
+    playbooks,
     isLoadingWorkspace,
     connectionError,
     toasts,
@@ -1309,6 +1405,10 @@ export function usePlaybookStore() {
     createInstall,
     duplicateInstall,
     deleteInstall,
+    savePlaybook,
+    createPlaybook,
+    duplicatePlaybook,
+    deletePlaybook,
     addPlaysToInstall,
     exportInstallPngs,
   };

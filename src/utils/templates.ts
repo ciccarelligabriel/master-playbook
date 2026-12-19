@@ -1,17 +1,20 @@
-import type {
-  BlockingPlayerRule,
-  BlockingSchemeTemplate,
-  PlayCanvasState,
-  PlayPlayer,
-  PlayRoute,
-  PlayTemplate,
-  RelativeRouteSpec,
-  RouteTemplate,
+import {
+  TEMPLATE_POSITIONS,
+  type BlockingPlayerRule,
+  type BlockingSchemeTemplate,
+  type PlayCanvasState,
+  type PlayPlayer,
+  type PlayRoute,
+  type PlayTemplate,
+  type RelativeRouteSpec,
+  type RouteTemplate,
+  type TemplatePosition,
 } from '../types/playbook';
 import { clampFieldYard, collectAttachedRouteIds, getBallX, roundYard } from './fieldGeometry';
 
 export const OL_ROLE_KEYS = ['LT', 'LG', 'C', 'RG', 'RT'] as const;
 export const EXTRA_BLOCKING_ROLE_KEYS = ['RB', 'H', 'F'] as const;
+export const PRIMARY_EXTRA_BLOCKING_ROLE_KEYS = ['QB', 'RB', 'F', 'H'] as const;
 
 export const ROUTE_TEMPLATE_CATEGORIES = [
   'WR / Slot',
@@ -21,6 +24,75 @@ export const ROUTE_TEMPLATE_CATEGORIES = [
 ] as const;
 
 export const BLOCKING_SCHEME_TYPES = ['Pass Protection', 'Run Blocking'] as const;
+
+export function inferPlayerTemplatePosition(
+  player: Pick<PlayPlayer, 'roleKey' | 'label'>,
+): TemplatePosition {
+  if ((OL_ROLE_KEYS as readonly string[]).includes(player.roleKey)) {
+    return 'OL';
+  }
+  const role = player.roleKey.trim().toUpperCase();
+  const label = player.label.trim().toUpperCase();
+
+  if (label === 'QB' || role === 'QB') return 'QB';
+  if (label === 'FB') return 'FB';
+  if (label === 'RB' || label === 'B' || label === 'TB' || role === 'RB') return 'RB';
+  if (
+    label === 'WING' ||
+    label === 'TE' ||
+    label === 'H' ||
+    label === 'Y' ||
+    role === 'H'
+  ) {
+    return 'Wing';
+  }
+  if (
+    label === 'SLOT' ||
+    label === 'SB' ||
+    label === 'SING' ||
+    label === 'S' ||
+    role === 'SLOT' ||
+    role === 'F'
+  ) {
+    return 'Slot';
+  }
+  return 'WR';
+}
+
+export function getRouteTemplatePositions(tpl: RouteTemplate): TemplatePosition[] {
+  if (Array.isArray(tpl.positions) && tpl.positions.length > 0) {
+    return tpl.positions;
+  }
+  const cat = tpl.category.trim();
+  const directMatch = TEMPLATE_POSITIONS.find(
+    (p) => p.toLowerCase() === cat.toLowerCase(),
+  );
+  if (directMatch) return [directMatch];
+
+  switch (cat) {
+    case 'WR / Slot':
+      return ['WR', 'Slot', 'Wing'];
+    case 'RB / Backfield':
+      return ['RB', 'FB'];
+    case 'Motion':
+      return ['Slot', 'Wing', 'RB'];
+    case 'Block':
+      return ['WR', 'Slot', 'Wing', 'FB', 'RB'];
+    default:
+      return ['WR', 'Slot', 'Wing', 'FB', 'RB'];
+  }
+}
+
+export function isPrimaryExtraBlockingPlayer(
+  player: Pick<PlayPlayer, 'roleKey' | 'label'>,
+): boolean {
+  const role = player.roleKey.trim();
+  const label = player.label.trim().toUpperCase();
+  if ((PRIMARY_EXTRA_BLOCKING_ROLE_KEYS as readonly string[]).includes(role)) {
+    return true;
+  }
+  return ['QB', 'RB', 'B', 'S', 'SING', 'F', 'FB', 'W', 'WING', 'H'].includes(label);
+}
 
 function swapOlRole(roleKey: string): string {
   switch (roleKey) {
@@ -345,6 +417,7 @@ export function createStarterTemplates(): PlayTemplate[] {
       id: 'starter-route-slant',
       name: 'Slant',
       category: 'WR / Slot',
+      positions: ['WR', 'Slot', 'Wing'],
       autoMirrorBySide: true,
       route: {
         points: [
@@ -364,6 +437,7 @@ export function createStarterTemplates(): PlayTemplate[] {
       id: 'starter-route-hitch',
       name: 'Hitch',
       category: 'WR / Slot',
+      positions: ['WR', 'Slot', 'Wing'],
       autoMirrorBySide: true,
       route: {
         points: [
@@ -383,6 +457,7 @@ export function createStarterTemplates(): PlayTemplate[] {
       id: 'starter-route-out-5',
       name: 'Out (5 yd)',
       category: 'WR / Slot',
+      positions: ['WR', 'Slot', 'Wing'],
       autoMirrorBySide: true,
       route: {
         points: [
@@ -402,6 +477,7 @@ export function createStarterTemplates(): PlayTemplate[] {
       id: 'starter-route-out-10',
       name: 'Out (10 yd)',
       category: 'WR / Slot',
+      positions: ['WR', 'Slot', 'Wing'],
       autoMirrorBySide: true,
       route: {
         points: [
@@ -421,6 +497,7 @@ export function createStarterTemplates(): PlayTemplate[] {
       id: 'starter-route-in-dig-10',
       name: 'In / Dig (10 yd)',
       category: 'WR / Slot',
+      positions: ['WR', 'Slot', 'Wing'],
       autoMirrorBySide: true,
       route: {
         points: [
@@ -440,6 +517,7 @@ export function createStarterTemplates(): PlayTemplate[] {
       id: 'starter-route-curl-12',
       name: 'Curl (12 yd)',
       category: 'WR / Slot',
+      positions: ['WR', 'Slot', 'Wing'],
       autoMirrorBySide: true,
       route: {
         points: [
@@ -459,6 +537,7 @@ export function createStarterTemplates(): PlayTemplate[] {
       id: 'starter-route-go-fade',
       name: 'Go / Fade',
       category: 'WR / Slot',
+      positions: ['WR', 'Slot', 'Wing'],
       autoMirrorBySide: true,
       route: {
         points: [
@@ -477,6 +556,7 @@ export function createStarterTemplates(): PlayTemplate[] {
       id: 'starter-route-post',
       name: 'Post',
       category: 'WR / Slot',
+      positions: ['WR', 'Slot', 'Wing'],
       autoMirrorBySide: true,
       route: {
         points: [
@@ -496,6 +576,7 @@ export function createStarterTemplates(): PlayTemplate[] {
       id: 'starter-route-corner',
       name: 'Corner',
       category: 'WR / Slot',
+      positions: ['WR', 'Slot', 'Wing'],
       autoMirrorBySide: true,
       route: {
         points: [
@@ -515,6 +596,7 @@ export function createStarterTemplates(): PlayTemplate[] {
       id: 'starter-route-drag-shallow',
       name: 'Drag / Shallow',
       category: 'WR / Slot',
+      positions: ['WR', 'Slot', 'Wing'],
       autoMirrorBySide: true,
       route: {
         points: [
@@ -534,6 +616,7 @@ export function createStarterTemplates(): PlayTemplate[] {
       id: 'starter-route-swing-flat',
       name: 'Swing / Flat',
       category: 'RB / Backfield',
+      positions: ['RB', 'FB'],
       autoMirrorBySide: true,
       route: {
         points: [
@@ -553,6 +636,7 @@ export function createStarterTemplates(): PlayTemplate[] {
       id: 'starter-route-wheel',
       name: 'Wheel',
       category: 'RB / Backfield',
+      positions: ['RB', 'FB', 'Slot'],
       autoMirrorBySide: true,
       route: {
         points: [
@@ -573,6 +657,7 @@ export function createStarterTemplates(): PlayTemplate[] {
       id: 'starter-route-check-release',
       name: 'Check & Release',
       category: 'RB / Backfield',
+      positions: ['RB', 'FB', 'Wing'],
       autoMirrorBySide: true,
       route: {
         points: [
@@ -592,6 +677,7 @@ export function createStarterTemplates(): PlayTemplate[] {
       id: 'starter-route-waggle-out',
       name: 'Waggle + Out',
       category: 'Motion',
+      positions: ['Slot', 'Wing'],
       autoMirrorBySide: true,
       route: {
         points: [
@@ -612,6 +698,7 @@ export function createStarterTemplates(): PlayTemplate[] {
       id: 'starter-route-waggle-seam',
       name: 'Waggle + Seam',
       category: 'Motion',
+      positions: ['Slot', 'Wing'],
       autoMirrorBySide: true,
       route: {
         points: [
@@ -631,6 +718,7 @@ export function createStarterTemplates(): PlayTemplate[] {
       id: 'starter-route-stalk-block',
       name: 'Stalk Block',
       category: 'Block',
+      positions: ['WR', 'Slot', 'Wing'],
       autoMirrorBySide: true,
       route: {
         points: [
@@ -651,6 +739,7 @@ export function createStarterTemplates(): PlayTemplate[] {
       id: 'starter-route-crack-block',
       name: 'Crack Block',
       category: 'Block',
+      positions: ['WR', 'Slot', 'Wing'],
       autoMirrorBySide: true,
       route: {
         points: [
@@ -659,6 +748,92 @@ export function createStarterTemplates(): PlayTemplate[] {
         ],
         lineType: 'block',
         segmentStyles: ['solid'],
+        ending: 't-cap',
+        color: '#0F172A',
+        strokeWidth: 3.2,
+      },
+      createdAt,
+    },
+    {
+      schemaVersion: 1,
+      kind: 'route',
+      id: 'starter-route-kick-out-block',
+      name: 'Kick-Out Block',
+      category: 'Block',
+      positions: ['FB', 'Wing', 'RB'],
+      autoMirrorBySide: true,
+      route: {
+        points: [
+          { dx: 0, dy: 0 },
+          { dx: 2.5, dy: 3.5 },
+          { dx: 5, dy: 4.5 },
+        ],
+        lineType: 'block',
+        segmentStyles: ['curved', 'solid'],
+        ending: 't-cap',
+        color: '#0F172A',
+        strokeWidth: 3.2,
+      },
+      createdAt,
+    },
+    {
+      schemaVersion: 1,
+      kind: 'route',
+      id: 'starter-route-lead-iso-block',
+      name: 'Lead / Iso Block',
+      category: 'Block',
+      positions: ['FB', 'RB'],
+      autoMirrorBySide: true,
+      route: {
+        points: [
+          { dx: 0, dy: 0 },
+          { dx: 0.5, dy: 4 },
+          { dx: 0.5, dy: 7 },
+        ],
+        lineType: 'block',
+        segmentStyles: ['solid', 'solid'],
+        ending: 't-cap',
+        color: '#0F172A',
+        strokeWidth: 3.2,
+      },
+      createdAt,
+    },
+    {
+      schemaVersion: 1,
+      kind: 'route',
+      id: 'starter-route-chip-release',
+      name: 'Chip & Release',
+      category: 'RB / Backfield',
+      positions: ['RB', 'FB', 'Wing'],
+      autoMirrorBySide: true,
+      route: {
+        points: [
+          { dx: 0, dy: 0 },
+          { dx: 2.5, dy: 2 },
+          { dx: 6, dy: 4.5 },
+        ],
+        lineType: 'curved',
+        segmentStyles: ['curved', 'solid'],
+        ending: 'arrow',
+      },
+      createdAt,
+    },
+    {
+      schemaVersion: 1,
+      kind: 'route',
+      id: 'starter-route-pass-pro-scan',
+      name: 'Pass Pro Scan',
+      category: 'Block',
+      positions: ['RB', 'FB'],
+      autoMirrorBySide: true,
+      route: {
+        points: [
+          { dx: 0, dy: 0 },
+          { dx: 1.5, dy: 2.5 },
+          { dx: 3.5, dy: 3.2 },
+        ],
+        lineType: 'block',
+        segmentStyles: ['solid', 'solid'],
         ending: 't-cap',
         color: '#0F172A',
         strokeWidth: 3.2,
@@ -804,12 +979,17 @@ export function extractRouteTemplateFromCanvas(
     id?: string;
     name: string;
     category: string;
+    positions?: TemplatePosition[];
     autoMirrorBySide: boolean;
     createdAt?: string;
   },
 ): RouteTemplate {
   const sideSign: 1 | -1 = meta.autoMirrorBySide && player.x < ballX - 0.1 ? -1 : 1;
   const now = new Date().toISOString();
+  const resolvedPositions =
+    meta.positions && meta.positions.length > 0
+      ? [...meta.positions]
+      : [inferPlayerTemplatePosition(player)];
 
   return {
     schemaVersion: 1,
@@ -817,6 +997,7 @@ export function extractRouteTemplateFromCanvas(
     id: meta.id ?? crypto.randomUUID(),
     name: meta.name.trim(),
     category: meta.category.trim() || 'WR / Slot',
+    positions: resolvedPositions,
     autoMirrorBySide: meta.autoMirrorBySide,
     route: {
       points: route.points.map((pt) => ({
@@ -842,13 +1023,16 @@ export function extractBlockingSchemeFromCanvas(
     name: string;
     schemeType: string;
     includeBackfieldAndWing?: boolean;
+    includedRoleKeys?: string[];
     createdAt?: string;
   },
 ): BlockingSchemeTemplate {
   const allowedRoles = new Set<string>(
-    meta.includeBackfieldAndWing
-      ? [...OL_ROLE_KEYS, ...EXTRA_BLOCKING_ROLE_KEYS]
-      : [...OL_ROLE_KEYS],
+    meta.includedRoleKeys !== undefined
+      ? [...OL_ROLE_KEYS, ...meta.includedRoleKeys]
+      : meta.includeBackfieldAndWing
+        ? [...OL_ROLE_KEYS, ...EXTRA_BLOCKING_ROLE_KEYS]
+        : [...OL_ROLE_KEYS],
   );
 
   const rules: BlockingPlayerRule[] = [];
@@ -859,6 +1043,7 @@ export function extractBlockingSchemeFromCanvas(
 
     rules.push({
       roleKey: player.roleKey,
+      label: player.label,
       routes: playerRoutes.map((route) => ({
         points: route.points.map((pt) => ({
           dx: roundYard(pt.x - player.x),

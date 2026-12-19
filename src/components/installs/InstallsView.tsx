@@ -939,6 +939,7 @@ export function InstallsView({
           <SlideInspector
             slide={selectedSlide}
             plays={plays}
+            thumbnails={thumbnails}
             onUpdateSlide={handleUpdateSlide}
             onOpenPlayInEditor={onOpenPlayInEditor}
           />

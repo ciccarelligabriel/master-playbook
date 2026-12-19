@@ -5,6 +5,7 @@ import type {
   PlayDocument,
   PlayTemplate,
   PlaybookConfig,
+  PlaybookPlan,
 } from '../types/playbook';
 
 export type WorkspaceMode =
@@ -34,6 +35,9 @@ export interface PlaybookStorageAdapter {
   listInstalls(): Promise<InstallManifest[]>;
   saveInstall(install: InstallManifest): Promise<void>;
   deleteInstall(installId: string): Promise<void>;
+  listPlaybooks(): Promise<PlaybookPlan[]>;
+  savePlaybook(playbook: PlaybookPlan): Promise<void>;
+  deletePlaybook(playbookId: string): Promise<void>;
   saveBrandLogo(fileName: string, blob: Blob): Promise<void>;
   getBrandLogoBlob(fileName: string): Promise<Blob | null>;
   deleteBrandLogo(fileName: string): Promise<void>;

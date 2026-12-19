@@ -5,6 +5,7 @@ import type {
   PlayDocument,
   PlayTemplate,
   PlaybookConfig,
+  PlaybookPlan,
 } from '../types/playbook';
 import { createDefaultConfig } from '../utils/defaults';
 import type { PlaybookStorageAdapter } from './adapter';
@@ -20,6 +21,7 @@ export class MemoryStorageAdapter implements PlaybookStorageAdapter {
   private defenses = new Map<string, DefenseTemplate>();
   private templates = new Map<string, PlayTemplate>();
   private installs = new Map<string, InstallManifest>();
+  private playbooks = new Map<string, PlaybookPlan>();
   private brandLogos = new Map<string, Blob>();
 
   async initStructure(): Promise<PlaybookConfig> {
@@ -107,6 +109,20 @@ export class MemoryStorageAdapter implements PlaybookStorageAdapter {
 
   async deleteInstall(installId: string): Promise<void> {
     this.installs.delete(installId);
+  }
+
+  async listPlaybooks(): Promise<PlaybookPlan[]> {
+    return Array.from(this.playbooks.values())
+      .map((p) => structuredClone(p))
+      .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
+  }
+
+  async savePlaybook(playbook: PlaybookPlan): Promise<void> {
+    this.playbooks.set(playbook.id, structuredClone(playbook));
+  }
+
+  async deletePlaybook(playbookId: string): Promise<void> {
+    this.playbooks.delete(playbookId);
   }
 
   async saveBrandLogo(fileName: string, blob: Blob): Promise<void> {

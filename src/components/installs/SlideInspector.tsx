@@ -1,21 +1,19 @@
-import { ExternalLink, Grid2x2, Search } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { ExternalLink, Grid2x2 } from 'lucide-react';
 import {
   DEFAULT_PASS_TEMPO_BUCKETS,
   DEFAULT_PROTECTIONS,
   DEFAULT_RUN_SCHEMES,
-  PLAY_CATEGORIES,
   type InstallSlide,
-  type PlayCategory,
   type PlayDocument,
   type PlayGridLayout,
 } from '../../types/playbook';
-import { getPlayCategory } from '../../utils/defaults';
 import { getGridSlotCapacity, getSlideTypeLabel } from '../../utils/installDeck';
+import { InstallPlayPicker } from './InstallPlayPicker';
 
 interface SlideInspectorProps {
   slide: InstallSlide | null;
   plays: PlayDocument[];
+  thumbnails?: Record<string, string>;
   onUpdateSlide: (updated: InstallSlide) => void;
   onOpenPlayInEditor: (playId: string) => void;
 }
@@ -62,62 +60,13 @@ const TWO_COLUMN_PRESETS = [
   },
 ] as const;
 
-function CategoryFilterPills({
-  value,
-  onChange,
-}: {
-  value: PlayCategory | 'All';
-  onChange: (next: PlayCategory | 'All') => void;
-}) {
-  const options: Array<PlayCategory | 'All'> = ['All', ...PLAY_CATEGORIES];
-  return (
-    <div className="mb-2 flex flex-wrap gap-1">
-      {options.map((opt) => {
-        const active = value === opt;
-        return (
-          <button
-            key={opt}
-            type="button"
-            onClick={() => onChange(opt)}
-            className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold transition ${
-              active
-                ? 'border-[#B91C1C] bg-[#B91C1C] text-white'
-                : 'border-[#253D63] bg-[#0B172A] text-slate-300 hover:border-slate-500 hover:text-white'
-            }`}
-          >
-            {opt === 'Pass Protection' ? 'Prot.' : opt}
-          </button>
-        );
-      })}
-    </div>
-  );
-}
-
 export function SlideInspector({
   slide,
   plays,
+  thumbnails,
   onUpdateSlide,
   onOpenPlayInEditor,
 }: SlideInspectorProps) {
-  const [gridSearch, setGridSearch] = useState('');
-  const [pickerCategory, setPickerCategory] = useState<PlayCategory | 'All'>('All');
-
-  const categoryFilteredPlays = useMemo(() => {
-    if (pickerCategory === 'All') return plays;
-    return plays.filter((p) => getPlayCategory(p.metadata) === pickerCategory);
-  }, [pickerCategory, plays]);
-
-  const filteredGridPlays = useMemo(() => {
-    const q = gridSearch.trim().toLowerCase();
-    if (!q) return categoryFilteredPlays;
-    return categoryFilteredPlays.filter(
-      (p) =>
-        p.metadata.name.toLowerCase().includes(q) ||
-        p.metadata.formationName.toLowerCase().includes(q) ||
-        p.metadata.family.toLowerCase().includes(q) ||
-        getPlayCategory(p.metadata).toLowerCase().includes(q),
-    );
-  }, [categoryFilteredPlays, gridSearch]);
 
   if (!slide) {
     return (
@@ -200,11 +149,89 @@ export function SlideInspector({
               className="w-full rounded-lg border border-[#253D63] bg-[#0B172A] px-3 py-2 text-sm text-white outline-none focus:border-[#B91C1C]"
             />
           </div>
+
+          <div className="space-y-2.5 rounded-xl border border-[#253D63] bg-[#0B172A]/60 p-3">
+            <span className="block text-[10px] font-bold tracking-wider text-slate-400 uppercase">
+              Header &amp; Footer Labels
+            </span>
+            <div>
+              <label
+                htmlFor="input-slide-cover-tagline"
+                className="mb-1 block text-[11px] font-semibold text-slate-300"
+              >
+                Header Tagline
+              </label>
+              <input
+                id="input-slide-cover-tagline"
+                type="text"
+                value={slide.headerTagline ?? ''}
+                onChange={(e) =>
+                  onUpdateSlide({ ...slide, headerTagline: e.target.value })
+                }
+                placeholder="Canadian 12-Man Football Playbook"
+                className="w-full rounded-md border border-[#253D63] bg-[#0F223D] px-2.5 py-1.5 text-xs text-white outline-none focus:border-[#B91C1C]"
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label
+                  htmlFor="input-slide-cover-footer-left"
+                  className="mb-1 block text-[11px] font-semibold text-slate-300"
+                >
+                  Footer Left
+                </label>
+                <input
+                  id="input-slide-cover-footer-left"
+                  type="text"
+                  value={slide.footerLeft ?? ''}
+                  onChange={(e) =>
+                    onUpdateSlide({ ...slide, footerLeft: e.target.value })
+                  }
+                  placeholder="Install Title"
+                  className="w-full rounded-md border border-[#253D63] bg-[#0F223D] px-2 py-1.5 text-xs text-white outline-none focus:border-[#B91C1C]"
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor="input-slide-cover-footer-right"
+                  className="mb-1 block text-[11px] font-semibold text-slate-300"
+                >
+                  Footer Right
+                </label>
+                <input
+                  id="input-slide-cover-footer-right"
+                  type="text"
+                  value={slide.footerRight ?? ''}
+                  onChange={(e) =>
+                    onUpdateSlide({ ...slide, footerRight: e.target.value })
+                  }
+                  placeholder="Season Install"
+                  className="w-full rounded-md border border-[#253D63] bg-[#0F223D] px-2 py-1.5 text-xs text-white outline-none focus:border-[#B91C1C]"
+                />
+              </div>
+            </div>
+          </div>
         </div>
       )}
 
       {slide.type === 'section-divider' && (
         <div className="space-y-4">
+          <div>
+            <label
+              htmlFor="input-slide-divider-badge"
+              className="mb-1.5 block text-xs font-semibold text-slate-300"
+            >
+              Section Badge
+            </label>
+            <input
+              id="input-slide-divider-badge"
+              type="text"
+              value={slide.badge ?? ''}
+              onChange={(e) => onUpdateSlide({ ...slide, badge: e.target.value })}
+              placeholder="Install Section"
+              className="w-full rounded-lg border border-[#253D63] bg-[#0B172A] px-3 py-1.5 text-xs text-white outline-none focus:border-[#B91C1C]"
+            />
+          </div>
           <div>
             <label
               htmlFor="input-slide-divider-title"
@@ -377,6 +404,25 @@ export function SlideInspector({
 
           <div>
             <label
+              htmlFor="input-slide-intro-overview-heading"
+              className="mb-1.5 block text-xs font-semibold text-slate-300"
+            >
+              Overview Card Heading
+            </label>
+            <input
+              id="input-slide-intro-overview-heading"
+              type="text"
+              value={slide.overviewHeading ?? ''}
+              onChange={(e) =>
+                onUpdateSlide({ ...slide, overviewHeading: e.target.value })
+              }
+              placeholder="Overview"
+              className="w-full rounded-lg border border-[#253D63] bg-[#0B172A] px-3 py-1.5 text-xs text-white outline-none focus:border-[#B91C1C]"
+            />
+          </div>
+
+          <div>
+            <label
               htmlFor="input-slide-intro-overview"
               className="mb-1.5 block text-xs font-semibold text-slate-300"
             >
@@ -453,6 +499,22 @@ export function SlideInspector({
 
       {slide.type === 'two-column-notes' && (
         <div className="space-y-4">
+          <div>
+            <label
+              htmlFor="input-slide-2col-badge"
+              className="mb-1.5 block text-xs font-semibold text-slate-300"
+            >
+              Header Badge
+            </label>
+            <input
+              id="input-slide-2col-badge"
+              type="text"
+              value={slide.badge ?? ''}
+              onChange={(e) => onUpdateSlide({ ...slide, badge: e.target.value })}
+              placeholder="Rules & Notes"
+              className="w-full rounded-lg border border-[#253D63] bg-[#0B172A] px-3 py-1.5 text-xs text-white outline-none focus:border-[#B91C1C]"
+            />
+          </div>
           <div>
             <label
               htmlFor="input-slide-2col-title"
@@ -591,33 +653,14 @@ export function SlideInspector({
 
       {slide.type === 'diagram-notes' && (
         <div className="space-y-4">
-          <div>
-            <span className="mb-1.5 block text-xs font-semibold text-slate-300">
-              Filter Diagram Picker
-            </span>
-            <CategoryFilterPills value={pickerCategory} onChange={setPickerCategory} />
-            <label
-              htmlFor="select-slide-diag-play-id"
-              className="mb-1.5 block text-xs font-semibold text-slate-300"
-            >
-              Assigned Diagram
-            </label>
-            <select
-              id="select-slide-diag-play-id"
-              value={slide.playId}
-              onChange={(e) => onUpdateSlide({ ...slide, playId: e.target.value })}
-              className="w-full rounded-lg border border-[#253D63] bg-[#0B172A] px-3 py-2 text-xs text-white outline-none focus:border-[#B91C1C]"
-            >
-              {categoryFilteredPlays.length === 0 && (
-                <option value="">No items in this category</option>
-              )}
-              {categoryFilteredPlays.map((p) => (
-                <option key={p.id} value={p.id}>
-                  [{getPlayCategory(p.metadata)}] {p.metadata.name}
-                </option>
-              ))}
-            </select>
-          </div>
+          <InstallPlayPicker
+            mode="single"
+            label="Assigned Diagram"
+            plays={plays}
+            thumbnails={thumbnails}
+            selectedPlayId={slide.playId}
+            onSelectPlay={(playId) => onUpdateSlide({ ...slide, playId })}
+          />
 
           {plays.some((p) => p.id === slide.playId) && (
             <button
@@ -667,6 +710,23 @@ export function SlideInspector({
 
           <div>
             <label
+              htmlFor="input-slide-diag-badge"
+              className="mb-1.5 block text-xs font-semibold text-slate-300"
+            >
+              Header Badge
+            </label>
+            <input
+              id="input-slide-diag-badge"
+              type="text"
+              value={slide.badge ?? ''}
+              onChange={(e) => onUpdateSlide({ ...slide, badge: e.target.value })}
+              placeholder="Auto (Play Category)"
+              className="w-full rounded-lg border border-[#253D63] bg-[#0B172A] px-3 py-1.5 text-xs text-white outline-none focus:border-[#B91C1C]"
+            />
+          </div>
+
+          <div>
+            <label
               htmlFor="input-slide-diag-notes-heading"
               className="mb-1.5 block text-xs font-semibold text-slate-300"
             >
@@ -701,10 +761,26 @@ export function SlideInspector({
             />
           </div>
 
-          <div>
+          <div className="space-y-2 rounded-xl border border-[#253D63] bg-[#0B172A]/60 p-3">
+            <label
+              htmlFor="input-slide-diag-highlight-heading"
+              className="block text-[11px] font-semibold text-slate-300"
+            >
+              Emphasis Box Heading
+            </label>
+            <input
+              id="input-slide-diag-highlight-heading"
+              type="text"
+              value={slide.highlightHeading ?? ''}
+              onChange={(e) =>
+                onUpdateSlide({ ...slide, highlightHeading: e.target.value })
+              }
+              placeholder="Coaching Emphasis"
+              className="w-full rounded-md border border-[#253D63] bg-[#0F223D] px-2.5 py-1.5 text-xs text-white outline-none focus:border-[#B91C1C]"
+            />
             <label
               htmlFor="input-slide-diag-highlight"
-              className="mb-1.5 block text-xs font-semibold text-slate-300"
+              className="block text-[11px] font-semibold text-slate-300"
             >
               Coaching Emphasis Box (Optional)
             </label>
@@ -716,7 +792,7 @@ export function SlideInspector({
                 onUpdateSlide({ ...slide, highlightBox: e.target.value })
               }
               placeholder="Highlight one must-remember rule or adjustment..."
-              className="w-full rounded-lg border border-[#253D63] bg-[#0B172A] px-3 py-2 text-xs leading-relaxed text-white outline-none focus:border-[#B91C1C]"
+              className="w-full rounded-md border border-[#253D63] bg-[#0F223D] px-2.5 py-1.5 text-xs leading-relaxed text-white outline-none focus:border-[#B91C1C]"
             />
           </div>
         </div>
@@ -724,33 +800,14 @@ export function SlideInspector({
 
       {slide.type === 'play-card' && (
         <div className="space-y-4">
-          <div>
-            <span className="mb-1.5 block text-xs font-semibold text-slate-300">
-              Filter by Category
-            </span>
-            <CategoryFilterPills value={pickerCategory} onChange={setPickerCategory} />
-            <label
-              htmlFor="select-slide-play-id"
-              className="mb-1.5 block text-xs font-semibold text-slate-300"
-            >
-              Assigned Master Play
-            </label>
-            <select
-              id="select-slide-play-id"
-              value={slide.playId}
-              onChange={(e) => onUpdateSlide({ ...slide, playId: e.target.value })}
-              className="w-full rounded-lg border border-[#253D63] bg-[#0B172A] px-3 py-2 text-sm text-white outline-none focus:border-[#B91C1C]"
-            >
-              {categoryFilteredPlays.length === 0 && (
-                <option value="">No items in this category</option>
-              )}
-              {categoryFilteredPlays.map((p) => (
-                <option key={p.id} value={p.id}>
-                  [{getPlayCategory(p.metadata)}] {p.metadata.name} ({p.metadata.formationName})
-                </option>
-              ))}
-            </select>
-          </div>
+          <InstallPlayPicker
+            mode="single"
+            label="Assigned Master Play"
+            plays={plays}
+            thumbnails={thumbnails}
+            selectedPlayId={slide.playId}
+            onSelectPlay={(playId) => onUpdateSlide({ ...slide, playId })}
+          />
 
           <div>
             <label
@@ -772,10 +829,143 @@ export function SlideInspector({
               placeholder="Leave blank to use Master Play name"
               className="w-full rounded-lg border border-[#253D63] bg-[#0B172A] px-3 py-2 text-sm text-white placeholder-slate-500 outline-none focus:border-[#B91C1C]"
             />
-            <p className="mt-1.5 text-[11px] leading-relaxed text-slate-400">
-              Overrides the slide header for this install deck only — the Master Library play
-              name stays unchanged.
+            <p className="mt-1 text-[10px] leading-relaxed text-slate-400">
+              Overrides are scoped to this install deck only — Master Library stays intact.
             </p>
+          </div>
+
+          <div className="space-y-2.5 rounded-xl border border-[#253D63] bg-[#0B172A]/60 p-3">
+            <span className="block text-[10px] font-bold tracking-wider text-slate-400 uppercase">
+              Badges &amp; Labels Overrides
+            </span>
+            <div>
+              <label
+                htmlFor="input-slide-play-badge-override"
+                className="mb-1 block text-[11px] font-semibold text-slate-300"
+              >
+                Header Badge
+              </label>
+              <input
+                id="input-slide-play-badge-override"
+                type="text"
+                value={slide.badgeOverride ?? ''}
+                onChange={(e) =>
+                  onUpdateSlide({ ...slide, badgeOverride: e.target.value })
+                }
+                placeholder="Auto (Category · Personnel)"
+                className="w-full rounded-md border border-[#253D63] bg-[#0F223D] px-2.5 py-1.5 text-xs text-white outline-none focus:border-[#B91C1C]"
+              />
+            </div>
+            <div>
+              <label
+                htmlFor="input-slide-play-subtitle-override"
+                className="mb-1 block text-[11px] font-semibold text-slate-300"
+              >
+                Header Subtitle
+              </label>
+              <input
+                id="input-slide-play-subtitle-override"
+                type="text"
+                value={slide.subtitleOverride ?? ''}
+                onChange={(e) =>
+                  onUpdateSlide({ ...slide, subtitleOverride: e.target.value })
+                }
+                placeholder="Auto metadata line"
+                className="w-full rounded-md border border-[#253D63] bg-[#0F223D] px-2.5 py-1.5 text-xs text-white outline-none focus:border-[#B91C1C]"
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label
+                  htmlFor="input-slide-play-panel-title"
+                  className="mb-1 block text-[11px] font-semibold text-slate-300"
+                >
+                  Top Panel Title
+                </label>
+                <input
+                  id="input-slide-play-panel-title"
+                  type="text"
+                  value={slide.panelTitleOverride ?? ''}
+                  onChange={(e) =>
+                    onUpdateSlide({ ...slide, panelTitleOverride: e.target.value })
+                  }
+                  placeholder="Auto"
+                  className="w-full rounded-md border border-[#253D63] bg-[#0F223D] px-2 py-1.5 text-xs text-white outline-none focus:border-[#B91C1C]"
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor="input-slide-play-panel-badge"
+                  className="mb-1 block text-[11px] font-semibold text-slate-300"
+                >
+                  Panel Badge
+                </label>
+                <input
+                  id="input-slide-play-panel-badge"
+                  type="text"
+                  value={slide.panelBadgeOverride ?? ''}
+                  onChange={(e) =>
+                    onUpdateSlide({ ...slide, panelBadgeOverride: e.target.value })
+                  }
+                  placeholder="Auto"
+                  className="w-full rounded-md border border-[#253D63] bg-[#0F223D] px-2 py-1.5 text-xs text-white outline-none focus:border-[#B91C1C]"
+                />
+              </div>
+            </div>
+            <div>
+              <label
+                htmlFor="input-slide-play-assignments-heading"
+                className="mb-1 block text-[11px] font-semibold text-slate-300"
+              >
+                Assignments Table Title
+              </label>
+              <input
+                id="input-slide-play-assignments-heading"
+                type="text"
+                value={slide.assignmentsHeading ?? ''}
+                onChange={(e) =>
+                  onUpdateSlide({ ...slide, assignmentsHeading: e.target.value })
+                }
+                placeholder="Positional Assignments"
+                className="w-full rounded-md border border-[#253D63] bg-[#0F223D] px-2.5 py-1.5 text-xs text-white outline-none focus:border-[#B91C1C]"
+              />
+            </div>
+            <div>
+              <label
+                htmlFor="input-slide-play-cp-heading"
+                className="mb-1 block text-[11px] font-semibold text-slate-300"
+              >
+                Coaching Points Label
+              </label>
+              <input
+                id="input-slide-play-cp-heading"
+                type="text"
+                value={slide.coachingPointsHeading ?? ''}
+                onChange={(e) =>
+                  onUpdateSlide({ ...slide, coachingPointsHeading: e.target.value })
+                }
+                placeholder="Coaching Points"
+                className="w-full rounded-md border border-[#253D63] bg-[#0F223D] px-2.5 py-1.5 text-xs text-white outline-none focus:border-[#B91C1C]"
+              />
+            </div>
+            <div>
+              <label
+                htmlFor="input-slide-play-cp-override"
+                className="mb-1 block text-[11px] font-semibold text-slate-300"
+              >
+                Coaching Points Text Override
+              </label>
+              <textarea
+                id="input-slide-play-cp-override"
+                rows={3}
+                value={slide.coachingPointsOverride ?? ''}
+                onChange={(e) =>
+                  onUpdateSlide({ ...slide, coachingPointsOverride: e.target.value })
+                }
+                placeholder="Leave blank to use Master Play coaching points"
+                className="w-full rounded-md border border-[#253D63] bg-[#0F223D] px-2.5 py-1.5 text-xs leading-relaxed text-white outline-none focus:border-[#B91C1C]"
+              />
+            </div>
           </div>
 
           {plays.some((p) => p.id === slide.playId) && (
@@ -828,34 +1018,51 @@ export function SlideInspector({
           </div>
 
           <div>
-            <span className="mb-1.5 block text-xs font-semibold text-slate-300">
-              Filter Diagram Pickers
-            </span>
-            <CategoryFilterPills value={pickerCategory} onChange={setPickerCategory} />
+            <label
+              htmlFor="input-slide-cmp-badge"
+              className="mb-1.5 block text-xs font-semibold text-slate-300"
+            >
+              Header Badge
+            </label>
+            <input
+              id="input-slide-cmp-badge"
+              type="text"
+              value={slide.badge ?? ''}
+              onChange={(e) => onUpdateSlide({ ...slide, badge: e.target.value })}
+              placeholder="Comparison"
+              className="w-full rounded-lg border border-[#253D63] bg-[#0B172A] px-3 py-1.5 text-xs text-white outline-none focus:border-[#B91C1C]"
+            />
           </div>
 
           <div className="space-y-2 rounded-xl border border-[#253D63] bg-[#0B172A]/60 p-3">
-            <label
-              htmlFor="select-slide-cmp-left-play"
-              className="block text-[11px] font-semibold text-slate-300"
-            >
-              Left Diagram
-            </label>
-            <select
-              id="select-slide-cmp-left-play"
-              value={slide.leftPlayId}
-              onChange={(e) => onUpdateSlide({ ...slide, leftPlayId: e.target.value })}
-              className="w-full rounded-md border border-[#253D63] bg-[#0F223D] px-2.5 py-1.5 text-xs text-white outline-none focus:border-[#B91C1C]"
-            >
-              {categoryFilteredPlays.length === 0 && (
-                <option value="">No items in this category</option>
-              )}
-              {categoryFilteredPlays.map((p) => (
-                <option key={p.id} value={p.id}>
-                  [{getPlayCategory(p.metadata)}] {p.metadata.name}
-                </option>
-              ))}
-            </select>
+            <InstallPlayPicker
+              mode="single"
+              label="Left Diagram"
+              plays={plays}
+              thumbnails={thumbnails}
+              selectedPlayId={slide.leftPlayId}
+              onSelectPlay={(leftPlayId) => onUpdateSlide({ ...slide, leftPlayId })}
+            />
+            <div className="grid grid-cols-2 gap-1.5">
+              <input
+                type="text"
+                value={slide.leftTitleOverride ?? ''}
+                onChange={(e) =>
+                  onUpdateSlide({ ...slide, leftTitleOverride: e.target.value })
+                }
+                placeholder="Title override"
+                className="w-full rounded-md border border-[#253D63] bg-[#0F223D] px-2 py-1 text-xs text-white outline-none focus:border-[#B91C1C]"
+              />
+              <input
+                type="text"
+                value={slide.leftBadgeOverride ?? ''}
+                onChange={(e) =>
+                  onUpdateSlide({ ...slide, leftBadgeOverride: e.target.value })
+                }
+                placeholder="Badge override"
+                className="w-full rounded-md border border-[#253D63] bg-[#0F223D] px-2 py-1 text-xs text-white outline-none focus:border-[#B91C1C]"
+              />
+            </div>
             <input
               id="input-slide-cmp-left-caption"
               type="text"
@@ -867,27 +1074,34 @@ export function SlideInspector({
           </div>
 
           <div className="space-y-2 rounded-xl border border-[#253D63] bg-[#0B172A]/60 p-3">
-            <label
-              htmlFor="select-slide-cmp-right-play"
-              className="block text-[11px] font-semibold text-slate-300"
-            >
-              Right Diagram
-            </label>
-            <select
-              id="select-slide-cmp-right-play"
-              value={slide.rightPlayId}
-              onChange={(e) => onUpdateSlide({ ...slide, rightPlayId: e.target.value })}
-              className="w-full rounded-md border border-[#253D63] bg-[#0F223D] px-2.5 py-1.5 text-xs text-white outline-none focus:border-[#B91C1C]"
-            >
-              {categoryFilteredPlays.length === 0 && (
-                <option value="">No items in this category</option>
-              )}
-              {categoryFilteredPlays.map((p) => (
-                <option key={p.id} value={p.id}>
-                  [{getPlayCategory(p.metadata)}] {p.metadata.name}
-                </option>
-              ))}
-            </select>
+            <InstallPlayPicker
+              mode="single"
+              label="Right Diagram"
+              plays={plays}
+              thumbnails={thumbnails}
+              selectedPlayId={slide.rightPlayId}
+              onSelectPlay={(rightPlayId) => onUpdateSlide({ ...slide, rightPlayId })}
+            />
+            <div className="grid grid-cols-2 gap-1.5">
+              <input
+                type="text"
+                value={slide.rightTitleOverride ?? ''}
+                onChange={(e) =>
+                  onUpdateSlide({ ...slide, rightTitleOverride: e.target.value })
+                }
+                placeholder="Title override"
+                className="w-full rounded-md border border-[#253D63] bg-[#0F223D] px-2 py-1 text-xs text-white outline-none focus:border-[#B91C1C]"
+              />
+              <input
+                type="text"
+                value={slide.rightBadgeOverride ?? ''}
+                onChange={(e) =>
+                  onUpdateSlide({ ...slide, rightBadgeOverride: e.target.value })
+                }
+                placeholder="Badge override"
+                className="w-full rounded-md border border-[#253D63] bg-[#0F223D] px-2 py-1 text-xs text-white outline-none focus:border-[#B91C1C]"
+              />
+            </div>
             <input
               id="input-slide-cmp-right-caption"
               type="text"
@@ -901,6 +1115,22 @@ export function SlideInspector({
           </div>
 
           <div>
+            <label
+              htmlFor="input-slide-cmp-notes-heading"
+              className="mb-1 block text-[11px] font-semibold text-slate-300"
+            >
+              Bottom Notes Heading
+            </label>
+            <input
+              id="input-slide-cmp-notes-heading"
+              type="text"
+              value={slide.notesHeading ?? ''}
+              onChange={(e) =>
+                onUpdateSlide({ ...slide, notesHeading: e.target.value })
+              }
+              placeholder="Key Differences & Coaching Notes"
+              className="mb-2 w-full rounded-lg border border-[#253D63] bg-[#0B172A] px-2.5 py-1.5 text-xs text-white outline-none focus:border-[#B91C1C]"
+            />
             <label
               htmlFor="input-slide-cmp-notes"
               className="mb-1.5 block text-xs font-semibold text-slate-300"
@@ -992,6 +1222,23 @@ export function SlideInspector({
           </div>
 
           <div>
+            <label
+              htmlFor="input-slide-grid-badge"
+              className="mb-1.5 block text-xs font-semibold text-slate-300"
+            >
+              Header Badge
+            </label>
+            <input
+              id="input-slide-grid-badge"
+              type="text"
+              value={slide.badge ?? ''}
+              onChange={(e) => onUpdateSlide({ ...slide, badge: e.target.value })}
+              placeholder={slide.gridLayout === '3x2' ? '3×2 Grid' : '2×2 Grid'}
+              className="w-full rounded-lg border border-[#253D63] bg-[#0B172A] px-3 py-1.5 text-xs text-white outline-none focus:border-[#B91C1C]"
+            />
+          </div>
+
+          <div>
             <div className="mb-1.5 flex items-center justify-between">
               <span className="text-xs font-semibold text-slate-300">
                 Plays in Grid ({slide.playIds.length} /{' '}
@@ -1009,68 +1256,51 @@ export function SlideInspector({
               )}
             </div>
 
-            <CategoryFilterPills value={pickerCategory} onChange={setPickerCategory} />
+            <InstallPlayPicker
+              mode="multi"
+              variant="inline"
+              plays={plays}
+              thumbnails={thumbnails}
+              selectedPlayIds={slide.playIds}
+              maxSelection={getGridSlotCapacity(slide.gridLayout)}
+              onChangeSelectedPlayIds={(nextIds) =>
+                onUpdateSlide({ ...slide, playIds: nextIds })
+              }
+            />
 
-            <div className="relative mb-2">
-              <Search className="pointer-events-none absolute top-2.5 left-2.5 h-3.5 w-3.5 text-slate-500" />
-              <input
-                id="input-grid-play-search"
-                type="text"
-                value={gridSearch}
-                onChange={(e) => setGridSearch(e.target.value)}
-                placeholder="Filter plays..."
-                className="w-full rounded-lg border border-[#253D63] bg-[#0B172A] py-1.5 pr-2.5 pl-8 text-xs text-white placeholder-slate-500 outline-none focus:border-[#B91C1C]"
-              />
-            </div>
-
-            <div className="max-h-64 space-y-1.5 overflow-y-auto pr-1">
-              {filteredGridPlays.length === 0 ? (
-                <div className="rounded-lg border border-[#253D63] bg-[#0B172A] p-3 text-center text-xs text-slate-400">
-                  No plays available.
-                </div>
-              ) : (
-                filteredGridPlays.map((play) => {
-                  const checked = slide.playIds.includes(play.id);
-                  const capacity = getGridSlotCapacity(slide.gridLayout);
-                  const atCapacity = !checked && slide.playIds.length >= capacity;
-
+            {slide.playIds.length > 0 && (
+              <div className="mt-3 space-y-1.5 rounded-xl border border-[#253D63] bg-[#0B172A]/60 p-2.5">
+                <span className="block text-[10px] font-bold tracking-wider text-slate-400 uppercase">
+                  Per-Card Badge Overrides
+                </span>
+                {slide.playIds.map((pid) => {
+                  const p = plays.find((item) => item.id === pid);
+                  if (!p) return null;
                   return (
-                    <label
-                      key={play.id}
-                      htmlFor={`checkbox-grid-play-${play.id}`}
-                      className={`flex cursor-pointer items-center gap-2 rounded-lg border px-2.5 py-2 text-xs transition ${
-                        checked
-                          ? 'border-[#B91C1C] bg-[#162C4E] text-white'
-                          : atCapacity
-                            ? 'cursor-not-allowed border-[#253D63]/60 bg-[#0B172A]/40 text-slate-500'
-                            : 'border-[#253D63] bg-[#0B172A] text-slate-300 hover:border-slate-500'
-                      }`}
-                    >
+                    <div key={`grid-badge-${pid}`} className="flex items-center gap-2">
+                      <span className="min-w-0 flex-1 truncate text-[11px] font-medium text-slate-200">
+                        {p.metadata.name}
+                      </span>
                       <input
-                        id={`checkbox-grid-play-${play.id}`}
-                        type="checkbox"
-                        checked={checked}
-                        disabled={atCapacity}
-                        onChange={() => {
-                          const nextIds = checked
-                            ? slide.playIds.filter((id) => id !== play.id)
-                            : [...slide.playIds, play.id].slice(0, capacity);
-                          onUpdateSlide({ ...slide, playIds: nextIds });
-                        }}
-                        className="accent-[#B91C1C]"
+                        type="text"
+                        value={slide.cardBadgeOverrides?.[pid] ?? ''}
+                        onChange={(e) =>
+                          onUpdateSlide({
+                            ...slide,
+                            cardBadgeOverrides: {
+                              ...(slide.cardBadgeOverrides ?? {}),
+                              [pid]: e.target.value,
+                            },
+                          })
+                        }
+                        placeholder={p.metadata.personnel || 'Badge'}
+                        className="w-24 shrink-0 rounded border border-[#253D63] bg-[#0F223D] px-2 py-1 text-[11px] text-white outline-none focus:border-[#B91C1C]"
                       />
-                      <div className="min-w-0 flex-1">
-                        <div className="truncate font-semibold">{play.metadata.name}</div>
-                        <div className="truncate text-[10px] text-slate-400">
-                          {getPlayCategory(play.metadata)} · {play.metadata.formationName} ·{' '}
-                          {play.metadata.personnel}
-                        </div>
-                      </div>
-                    </label>
+                    </div>
                   );
-                })
-              )}
-            </div>
+                })}
+              </div>
+            )}
           </div>
         </div>
       )}

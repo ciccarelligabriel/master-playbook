@@ -25,6 +25,7 @@ import type {
   PlayTemplate,
   RouteTemplate,
 } from '../../types/playbook';
+import { getRouteTemplatePositions } from '../../utils/templates';
 
 interface CanvasToolbarProps {
   fieldView: FieldView;
@@ -670,7 +671,7 @@ export function CanvasToolbar({
                               {tpl.name}
                             </div>
                             <div className="truncate text-[10px] text-slate-400">
-                              {tpl.category}
+                              {tpl.category} · {getRouteTemplatePositions(tpl).join('/')}
                               {tpl.autoMirrorBySide ? ' · Auto-mirror' : ''}
                             </div>
                           </div>

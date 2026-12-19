@@ -1,4 +1,5 @@
 import {
+  BookOpen,
   Eye,
   FolderCog,
   FolderOpen,
@@ -15,7 +16,7 @@ import {
 import type { AccessMode } from '../hooks/usePlaybookStore';
 import type { BrandProfile } from '../types/playbook';
 
-export type AppView = 'library' | 'editor' | 'installs';
+export type AppView = 'library' | 'editor' | 'playbooks' | 'installs';
 
 interface HeaderProps {
   activeView: AppView;
@@ -27,6 +28,7 @@ interface HeaderProps {
   fsSupported: boolean;
   isRefreshingMaster: boolean;
   playCount: number;
+  playbookCount: number;
   installCount: number;
   activeBrand: BrandProfile;
   hasUnsavedEditorChanges: boolean;
@@ -48,6 +50,7 @@ export function Header({
   fsSupported,
   isRefreshingMaster,
   playCount,
+  playbookCount,
   installCount,
   activeBrand,
   hasUnsavedEditorChanges,
@@ -135,6 +138,23 @@ export function Header({
                 className="h-2 w-2 rounded-full bg-amber-400"
               />
             )}
+          </button>
+
+          <button
+            id="nav-playbooks-tab"
+            type="button"
+            onClick={() => onChangeView('playbooks')}
+            className={`flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-semibold transition sm:px-3 ${
+              activeView === 'playbooks'
+                ? 'bg-[#162C4E] text-white shadow-sm'
+                : 'text-slate-300 hover:text-white'
+            }`}
+          >
+            <BookOpen className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">Playbooks</span>
+            <span className="ml-0.5 rounded-full bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-slate-300">
+              {playbookCount}
+            </span>
           </button>
 
           <button

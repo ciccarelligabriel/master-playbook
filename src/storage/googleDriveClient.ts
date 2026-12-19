@@ -294,7 +294,13 @@ export async function downloadDriveBlob(
   }
   const url = `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(file.id)}?alt=media&supportsAllDrives=true`;
   const res = await fetchDriveOk(url, auth, `Download ${file.name}`, fetchFn);
-  const blob = await res.blob();
+  const buffer = await res.arrayBuffer();
+  const blob = new Blob([buffer], {
+    type:
+      res.headers.get('content-type') ||
+      file.mimeType ||
+      'application/octet-stream',
+  });
   await cache.setBlob(file.id, file.modifiedTime, blob);
   return blob;
 }

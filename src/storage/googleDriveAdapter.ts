@@ -5,6 +5,7 @@ import type {
   PlayDocument,
   PlayTemplate,
   PlaybookConfig,
+  PlaybookPlan,
 } from '../types/playbook';
 import { createDefaultConfig, resolveFilterOptions } from '../utils/defaults';
 import type { PlaybookStorageAdapter } from './adapter';
@@ -28,6 +29,7 @@ const SUBFOLDERS = [
   'templates',
   'plays',
   'installs',
+  'playbooks',
 ] as const;
 
 type SubfolderName = (typeof SUBFOLDERS)[number];
@@ -543,6 +545,21 @@ export class GoogleDriveStorageAdapter implements PlaybookStorageAdapter {
 
   async deleteInstall(installId: string): Promise<void> {
     await this.deleteInSubfolder('installs', `${installId}.json`);
+  }
+
+  async listPlaybooks(): Promise<PlaybookPlan[]> {
+    const list = await this.listJsonSubfolder<PlaybookPlan>('playbooks');
+    return list.sort(
+      (a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime(),
+    );
+  }
+
+  async savePlaybook(playbook: PlaybookPlan): Promise<void> {
+    await this.saveJsonInSubfolder('playbooks', `${playbook.id}.json`, playbook);
+  }
+
+  async deletePlaybook(playbookId: string): Promise<void> {
+    await this.deleteInSubfolder('playbooks', `${playbookId}.json`);
   }
 
   async saveBrandLogo(fileName: string, blob: Blob): Promise<void> {

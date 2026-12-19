@@ -5,6 +5,7 @@ import type {
   PlayDocument,
   PlayTemplate,
   PlaybookConfig,
+  PlaybookPlan,
 } from '../types/playbook';
 import { resolveFilterOptions } from '../utils/defaults';
 import type { PlaybookStorageAdapter } from './adapter';
@@ -238,6 +239,18 @@ export class CoachCompositeStorageAdapter implements PlaybookStorageAdapter {
 
   async deleteInstall(installId: string): Promise<void> {
     await this.localAdapter.deleteInstall(installId);
+  }
+
+  async listPlaybooks(): Promise<PlaybookPlan[]> {
+    return this.localAdapter.listPlaybooks();
+  }
+
+  async savePlaybook(playbook: PlaybookPlan): Promise<void> {
+    await this.localAdapter.savePlaybook(playbook);
+  }
+
+  async deletePlaybook(playbookId: string): Promise<void> {
+    await this.localAdapter.deletePlaybook(playbookId);
   }
 
   async saveBrandLogo(fileName: string, blob: Blob): Promise<void> {

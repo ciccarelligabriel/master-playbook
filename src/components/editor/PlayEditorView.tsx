@@ -1,20 +1,22 @@
 import { BookmarkPlus, ShieldAlert, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useHistory } from '../../hooks/useHistory';
-import type {
-  BallPlacement,
-  CanvasTool,
-  DefenseTemplate,
-  FieldView,
-  FilterOptionsConfig,
-  FormationTemplate,
-  LineEnding,
-  PlayCanvasState,
-  PlayDocument,
-  PlayMetadata,
-  PlayTemplate,
-  RouteSegmentStyle,
-  RouteTemplate,
+import {
+  TEMPLATE_POSITIONS,
+  type BallPlacement,
+  type CanvasTool,
+  type DefenseTemplate,
+  type FieldView,
+  type FilterOptionsConfig,
+  type FormationTemplate,
+  type LineEnding,
+  type PlayCanvasState,
+  type PlayDocument,
+  type PlayMetadata,
+  type PlayTemplate,
+  type RouteSegmentStyle,
+  type RouteTemplate,
+  type TemplatePosition,
 } from '../../types/playbook';
 import {
   ROUTE_COLOR_SWATCHES,
@@ -31,10 +33,13 @@ import {
 } from '../../utils/fieldGeometry';
 import {
   BLOCKING_SCHEME_TYPES,
+  OL_ROLE_KEYS,
   ROUTE_TEMPLATE_CATEGORIES,
   applyBlockingSchemeToCanvas,
   extractBlockingSchemeFromCanvas,
   extractRouteTemplateFromCanvas,
+  inferPlayerTemplatePosition,
+  isPrimaryExtraBlockingPlayer,
 } from '../../utils/templates';
 import { CanvasToolbar } from './CanvasToolbar';
 import { MetadataDrawer } from './MetadataDrawer';
@@ -119,7 +124,7 @@ export function PlayEditorView({
   const [blockingTypeInput, setBlockingTypeInput] = useState<string>(
     BLOCKING_SCHEME_TYPES[0],
   );
-  const [blockingIncludeExtras, setBlockingIncludeExtras] = useState(true);
+  const [blockingSelectedRoles, setBlockingSelectedRoles] = useState<string[]>([]);
 
   const [saveRouteTarget, setSaveRouteTarget] = useState<{
     routeId: string;
@@ -129,6 +134,7 @@ export function PlayEditorView({
   const [routeTplCategoryInput, setRouteTplCategoryInput] = useState<string>(
     ROUTE_TEMPLATE_CATEGORIES[0],
   );
+  const [routeTplPositions, setRouteTplPositions] = useState<TemplatePosition[]>(['WR']);
   const [routeTplAutoMirror, setRouteTplAutoMirror] = useState(true);
 
   const routeTemplates = useMemo(
@@ -485,7 +491,7 @@ export function PlayEditorView({
     const tpl = extractBlockingSchemeFromCanvas(currentPlay.canvas, {
       name,
       schemeType: blockingTypeInput,
-      includeBackfieldAndWing: blockingIncludeExtras,
+      includedRoleKeys: blockingSelectedRoles,
     });
     await onSaveTemplate(tpl);
     setBlockingNameInput('');
@@ -496,6 +502,13 @@ export function PlayEditorView({
     setSaveRouteTarget({ routeId, playerId });
     setRouteTplNameInput('');
     setRouteTplCategoryInput(ROUTE_TEMPLATE_CATEGORIES[0]);
+    const route = currentPlay.canvas.routes.find((r) => r.id === routeId);
+    const targetPlayer = currentPlay.canvas.offense.find(
+      (p) => p.id === (playerId ?? route?.playerId),
+    );
+    setRouteTplPositions(
+      targetPlayer ? [inferPlayerTemplatePosition(targetPlayer)] : ['WR'],
+    );
     setRouteTplAutoMirror(true);
   };
 
@@ -533,6 +546,7 @@ export function PlayEditorView({
       {
         name,
         category: routeTplCategoryInput,
+        positions: routeTplPositions,
         autoMirrorBySide: routeTplAutoMirror,
       },
     );
@@ -657,7 +671,15 @@ export function PlayEditorView({
               ? 'Run Blocking'
               : 'Pass Protection',
           );
-          setBlockingIncludeExtras(true);
+          const preselected = currentPlay.canvas.offense
+            .filter(
+              (p) =>
+                !(OL_ROLE_KEYS as readonly string[]).includes(p.roleKey) &&
+                isPrimaryExtraBlockingPlayer(p) &&
+                currentPlay.canvas.routes.some((r) => r.playerId === p.id),
+            )
+            .map((p) => p.roleKey);
+          setBlockingSelectedRoles(preselected);
           setSaveBlockingOpen(true);
         }}
         onToggleDefense={() =>
@@ -1041,15 +1063,84 @@ export function PlayEditorView({
                   ))}
                 </select>
               </div>
-              <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-300">
-                <input
-                  type="checkbox"
-                  checked={blockingIncludeExtras}
-                  onChange={(e) => setBlockingIncludeExtras(e.target.checked)}
-                  className="accent-sky-500"
-                />
-                <span>Include RB / H / F lines if drawn</span>
-              </label>
+              <div>
+                <div className="mb-1.5 flex items-center justify-between">
+                  <span className="text-xs font-semibold text-slate-300">
+                    Additional Players to Keep (plus 5 OL)
+                  </span>
+                  <span className="font-mono text-[10px] text-slate-400">
+                    {blockingSelectedRoles.length} selected
+                  </span>
+                </div>
+                <div className="max-h-48 space-y-1 overflow-y-auto rounded-lg border border-[#253D63] bg-[#0B172A] p-2">
+                  {[...currentPlay.canvas.offense]
+                    .filter((p) => !(OL_ROLE_KEYS as readonly string[]).includes(p.roleKey))
+                    .sort((a, b) => {
+                      const aPrim = isPrimaryExtraBlockingPlayer(a) ? 0 : 1;
+                      const bPrim = isPrimaryExtraBlockingPlayer(b) ? 0 : 1;
+                      if (aPrim !== bPrim) return aPrim - bPrim;
+                      return a.label.localeCompare(b.label);
+                    })
+                    .map((player) => {
+                      const lineCount = currentPlay.canvas.routes.filter(
+                        (r) => r.playerId === player.id,
+                      ).length;
+                      const checked = blockingSelectedRoles.includes(player.roleKey);
+                      const isPrimary = isPrimaryExtraBlockingPlayer(player);
+                      return (
+                        <label
+                          key={player.id}
+                          className={`flex cursor-pointer items-center justify-between gap-2 rounded-md border px-2 py-1.5 text-xs transition ${
+                            checked
+                              ? 'border-sky-500/60 bg-sky-950/50 text-white'
+                              : 'border-[#253D63]/70 bg-[#0F223D]/70 text-slate-300 hover:border-slate-500'
+                          }`}
+                        >
+                          <span className="flex items-center gap-2">
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() => {
+                                setBlockingSelectedRoles((prev) =>
+                                  checked
+                                    ? prev.filter((rk) => rk !== player.roleKey)
+                                    : [...prev, player.roleKey],
+                                );
+                              }}
+                              className="accent-sky-500"
+                            />
+                            <span className="font-bold">{player.label}</span>
+                            {player.label !== player.roleKey && (
+                              <span className="font-mono text-[10px] text-slate-400">
+                                ({player.roleKey})
+                              </span>
+                            )}
+                            {isPrimary && (
+                              <span className="rounded bg-amber-500/20 px-1 py-0.5 text-[9px] font-bold text-amber-300 uppercase">
+                                Key
+                              </span>
+                            )}
+                          </span>
+                          <span
+                            className={`rounded px-1.5 py-0.5 font-mono text-[10px] ${
+                              lineCount > 0
+                                ? 'bg-emerald-500/20 text-emerald-300'
+                                : 'bg-slate-800 text-slate-400'
+                            }`}
+                          >
+                            {lineCount > 0
+                              ? `${lineCount} line${lineCount === 1 ? '' : 's'}`
+                              : 'No line'}
+                          </span>
+                        </label>
+                      );
+                    })}
+                </div>
+                <p className="mt-1 text-[10px] text-slate-400">
+                  Keep QB dropback, RB, Sing (S/F), Wing (W/H), or any receiver line on top
+                  of the 5 OL.
+                </p>
+              </div>
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
@@ -1138,6 +1229,40 @@ export function PlayEditorView({
                     </option>
                   ))}
                 </select>
+              </div>
+              <div>
+                <span className="mb-1.5 block text-xs font-semibold text-slate-300">
+                  Assigned Position(s)
+                </span>
+                <div className="flex flex-wrap gap-1.5">
+                  {TEMPLATE_POSITIONS.map((pos) => {
+                    const selected = routeTplPositions.includes(pos);
+                    return (
+                      <button
+                        key={pos}
+                        type="button"
+                        aria-pressed={selected}
+                        onClick={() => {
+                          setRouteTplPositions((prev) => {
+                            if (selected) {
+                              return prev.length > 1
+                                ? prev.filter((p) => p !== pos)
+                                : prev;
+                            }
+                            return [...prev, pos];
+                          });
+                        }}
+                        className={`rounded-md border px-2.5 py-1 text-[11px] font-bold transition ${
+                          selected
+                            ? 'border-sky-400 bg-sky-600 text-white'
+                            : 'border-[#253D63] bg-[#0B172A] text-slate-300 hover:border-slate-500'
+                        }`}
+                      >
+                        {pos}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
               <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-300">
                 <input

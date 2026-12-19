@@ -237,7 +237,7 @@ function CoverSlide({
                 marginTop: 6,
               }}
             >
-              Canadian 12-Man Football Playbook
+              {slide.headerTagline?.trim() || 'Canadian 12-Man Football Playbook'}
             </div>
           </div>
         </div>
@@ -317,9 +317,9 @@ function CoverSlide({
           opacity: 0.82,
         }}
       >
-        <span>{manifest.title}</span>
+        <span>{slide.footerLeft?.trim() || manifest.title}</span>
         <span style={{ fontFamily: 'var(--font-mono)' }}>
-          {manifest.seasonDate || 'Season Install'}
+          {slide.footerRight?.trim() || manifest.seasonDate || 'Season Install'}
         </span>
       </div>
     </div>
@@ -451,7 +451,7 @@ function SectionDividerSlide({
             textTransform: 'uppercase',
           }}
         >
-          Install Section
+          {slide.badge?.trim() || 'Install Section'}
         </div>
         <h2
           style={{
@@ -876,8 +876,8 @@ function PlayCardSlide({
         brand={brand}
         brandLogoUrl={brandLogoUrl}
         title={displayTitle}
-        subtitle={metaLine}
-        badgeText={`${category} · ${play.metadata.personnel}`}
+        subtitle={slide.subtitleOverride?.trim() || metaLine}
+        badgeText={slide.badgeOverride?.trim() || `${category} · ${play.metadata.personnel}`}
         slideNumber={slideNumber}
         totalSlides={totalSlides}
       />
@@ -933,7 +933,9 @@ function PlayCardSlide({
             )}
           </div>
 
-          {play.metadata.coachingPoints.trim() && (
+          {((slide.coachingPointsOverride !== undefined &&
+            slide.coachingPointsOverride.trim() !== '') ||
+            play.metadata.coachingPoints.trim()) && (
             <div
               style={{
                 backgroundColor: '#FFFFFF',
@@ -956,7 +958,7 @@ function PlayCardSlide({
                   marginBottom: 4,
                 }}
               >
-                Coaching Points
+                {slide.coachingPointsHeading?.trim() || 'Coaching Points'}
               </div>
               <div
                 style={{
@@ -966,7 +968,10 @@ function PlayCardSlide({
                   color: '#1E293B',
                 }}
               >
-                {play.metadata.coachingPoints}
+                {slide.coachingPointsOverride !== undefined &&
+                slide.coachingPointsOverride.trim() !== ''
+                  ? slide.coachingPointsOverride
+                  : play.metadata.coachingPoints}
               </div>
             </div>
           )}
@@ -1011,7 +1016,7 @@ function PlayCardSlide({
                   textTransform: 'uppercase',
                 }}
               >
-                {panelTitle}
+                {slide.panelTitleOverride?.trim() || panelTitle}
               </span>
               <span
                 style={{
@@ -1024,7 +1029,7 @@ function PlayCardSlide({
                   whiteSpace: 'nowrap',
                 }}
               >
-                {panelBadge}
+                {slide.panelBadgeOverride?.trim() || panelBadge}
               </span>
             </div>
 
@@ -1123,7 +1128,7 @@ function PlayCardSlide({
                 textTransform: 'uppercase',
               }}
             >
-              Positional Assignments
+              {slide.assignmentsHeading?.trim() || 'Positional Assignments'}
             </div>
 
             <div
@@ -1221,7 +1226,9 @@ function PlayGridSlide({
           slide.subtitle?.trim() ||
           `${slide.gridLayout === '3x2' ? '3×2' : '2×2'} Multi-Play Install Summary`
         }
-        badgeText={slide.gridLayout === '3x2' ? '3×2 Grid' : '2×2 Grid'}
+        badgeText={
+          slide.badge?.trim() || (slide.gridLayout === '3x2' ? '3×2 Grid' : '2×2 Grid')
+        }
         slideNumber={slideNumber}
         totalSlides={totalSlides}
       />
@@ -1343,7 +1350,7 @@ function PlayGridSlide({
                     letterSpacing: '0.05em',
                   }}
                 >
-                  {play.metadata.personnel}
+                  {slide.cardBadgeOverrides?.[play.id]?.trim() || play.metadata.personnel}
                 </span>
               </div>
 
@@ -1454,7 +1461,7 @@ function ConceptIntroSlide({
               marginBottom: 10,
             }}
           >
-            Overview
+            {slide.overviewHeading?.trim() || 'Overview'}
           </div>
           <div
             style={{
@@ -1708,7 +1715,7 @@ function TwoColumnNotesSlide({
         brandLogoUrl={brandLogoUrl}
         title={slide.title || 'Rules & Adjustments'}
         subtitle={slide.subtitle || 'Side-by-Side Breakdown'}
-        badgeText="Rules & Notes"
+        badgeText={slide.badge?.trim() || 'Rules & Notes'}
         slideNumber={slideNumber}
         totalSlides={totalSlides}
       />
@@ -1818,7 +1825,7 @@ function DiagramNotesSlide({
         brandLogoUrl={brandLogoUrl}
         title={headerTitle}
         subtitle={headerSubtitle}
-        badgeText={category || 'Teaching Notes'}
+        badgeText={slide.badge?.trim() || category || 'Teaching Notes'}
         slideNumber={slideNumber}
         totalSlides={totalSlides}
       />
@@ -1974,7 +1981,7 @@ function DiagramNotesSlide({
                   marginBottom: 6,
                 }}
               >
-                Coaching Emphasis
+                {slide.highlightHeading?.trim() || 'Coaching Emphasis'}
               </div>
               <div
                 style={{
@@ -2018,10 +2025,13 @@ function PlayComparisonSlide({
     playId: string,
     caption: string,
     slotLabel: string,
+    titleOverride?: string,
+    badgeOverride?: string,
   ) => {
     const play = playId ? playsById[playId] : undefined;
     const thumbUrl = playId ? thumbnails[playId] : undefined;
     const cat = play ? getPlayCategory(play.metadata) : undefined;
+    const slotBadgeText = badgeOverride?.trim() || cat;
     const defaultCaption = play
       ? [play.metadata.formationName, cat, play.metadata.personnel]
           .filter(Boolean)
@@ -2066,10 +2076,10 @@ function PlayComparisonSlide({
                 textOverflow: 'ellipsis',
               }}
             >
-              {play?.metadata.name ?? slotLabel}
+              {titleOverride?.trim() || play?.metadata.name || slotLabel}
             </div>
           </div>
-          {cat && (
+          {slotBadgeText && (
             <span
               style={{
                 flexShrink: 0,
@@ -2083,7 +2093,7 @@ function PlayComparisonSlide({
                 letterSpacing: '0.05em',
               }}
             >
-              {cat}
+              {slotBadgeText}
             </span>
           )}
         </div>
@@ -2147,7 +2157,7 @@ function PlayComparisonSlide({
         brandLogoUrl={brandLogoUrl}
         title={slide.title || 'Concept Comparison'}
         subtitle={slide.subtitle || 'Base vs. Adjustment'}
-        badgeText="Comparison"
+        badgeText={slide.badge?.trim() || 'Comparison'}
         slideNumber={slideNumber}
         totalSlides={totalSlides}
       />
@@ -2171,8 +2181,20 @@ function PlayComparisonSlide({
             minHeight: 0,
           }}
         >
-          {renderSlot(slide.leftPlayId, slide.leftCaption, 'Left Diagram')}
-          {renderSlot(slide.rightPlayId, slide.rightCaption, 'Right Diagram')}
+          {renderSlot(
+            slide.leftPlayId,
+            slide.leftCaption,
+            'Left Diagram',
+            slide.leftTitleOverride,
+            slide.leftBadgeOverride,
+          )}
+          {renderSlot(
+            slide.rightPlayId,
+            slide.rightCaption,
+            'Right Diagram',
+            slide.rightTitleOverride,
+            slide.rightBadgeOverride,
+          )}
         </div>
 
         {hasNotes && (
@@ -2198,7 +2220,7 @@ function PlayComparisonSlide({
                 marginBottom: 4,
               }}
             >
-              Key Differences &amp; Coaching Notes
+              {slide.notesHeading?.trim() || 'Key Differences & Coaching Notes'}
             </div>
             <div
               style={{

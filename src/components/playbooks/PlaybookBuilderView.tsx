@@ -1,0 +1,1353 @@
+import {
+  ArrowDown,
+  ArrowLeft,
+  ArrowUp,
+  BookOpen,
+  Calendar,
+  Copy,
+  ExternalLink,
+  FileDown,
+  Layers,
+  LayoutGrid,
+  Loader2,
+  Plus,
+  Presentation,
+  Save,
+  Search,
+  Trash2,
+  X,
+} from 'lucide-react';
+import { useMemo, useState } from 'react';
+import type {
+  BrandProfile,
+  InstallManifest,
+  PlayDocument,
+  PlaybookConfig,
+  PlaybookPlan,
+} from '../../types/playbook';
+import { getPlayCategory } from '../../utils/defaults';
+import { exportPlaybookToPdf } from '../../utils/exportPlaybookPdf';
+import { resolveBrandForInstall } from '../../utils/installDeck';
+import {
+  DEFAULT_PLAYBOOK_PHASE_COUNT,
+  addPhaseToPlaybook,
+  addSectionToPhase,
+  generateInstallManifestFromPhase,
+  generateInstallManifestFromPlaybook,
+  getPlaybookStats,
+  inferCategoryForSectionName,
+  movePlayBetweenSections,
+  removePhaseFromPlaybook,
+  removePlayFromPlaybookSection,
+  removeSectionFromPhase,
+  reorderPhaseSections,
+  reorderPlaybookPhases,
+  reorderPlaysInSection,
+  setPlaysInPlaybookSection,
+} from '../../utils/playbookBuilder';
+import { InstallPlayPicker } from '../installs/InstallPlayPicker';
+
+interface PlaybookBuilderViewProps {
+  playbooks: PlaybookPlan[];
+  plays: PlayDocument[];
+  thumbnails: Record<string, string>;
+  installs: InstallManifest[];
+  config: PlaybookConfig | null;
+  brandLogos: Record<string, string>;
+  onSavePlaybook: (
+    plan: PlaybookPlan,
+    options?: { silent?: boolean },
+  ) => Promise<PlaybookPlan>;
+  onCreatePlaybook: (opts: {
+    title: string;
+    season: string;
+    teamLevel: string;
+    brandId?: string;
+    phaseCount?: number;
+  }) => Promise<PlaybookPlan>;
+  onDuplicatePlaybook: (playbookId: string) => Promise<PlaybookPlan | null>;
+  onDeletePlaybook: (playbookId: string) => Promise<void>;
+  onSaveInstall: (
+    manifest: InstallManifest,
+    options?: { silent?: boolean },
+  ) => Promise<InstallManifest>;
+  onOpenInstall: (installId: string) => void;
+  onOpenPlayInEditor: (playId: string) => void;
+  onNotify: (type: 'success' | 'error' | 'info', message: string) => void;
+}
+
+export function PlaybookBuilderView({
+  playbooks,
+  plays,
+  thumbnails,
+  installs,
+  config,
+  brandLogos,
+  onSavePlaybook,
+  onCreatePlaybook,
+  onDuplicatePlaybook,
+  onDeletePlaybook,
+  onSaveInstall,
+  onOpenInstall,
+  onOpenPlayInEditor,
+  onNotify,
+}: PlaybookBuilderViewProps) {
+  const [selectedPlaybookId, setSelectedPlaybookId] = useState<string | null>(null);
+  const [librarySearch, setLibrarySearch] = useState('');
+  const [newModalOpen, setNewModalOpen] = useState(false);
+  const [newTitle, setNewTitle] = useState('');
+  const [newSeason, setNewSeason] = useState(() => `${new Date().getFullYear()} Season`);
+  const [newLevel, setNewLevel] = useState('Varsity');
+  const [newBrandId, setNewBrandId] = useState(
+    config?.activeBrandId ?? 'default-studio',
+  );
+  const [newPhaseCount, setNewPhaseCount] = useState<number>(DEFAULT_PLAYBOOK_PHASE_COUNT);
+
+  const sourcePlan = useMemo(
+    () =>
+      selectedPlaybookId
+        ? (playbooks.find((p) => p.id === selectedPlaybookId) ?? null)
+        : null,
+    [playbooks, selectedPlaybookId],
+  );
+
+  const sourceKey = sourcePlan ? `${sourcePlan.id}:${sourcePlan.updatedAt}` : 'none';
+  const [lastSyncKey, setLastSyncKey] = useState(sourceKey);
+  const [draft, setDraft] = useState<PlaybookPlan | null>(() =>
+    sourcePlan ? structuredClone(sourcePlan) : null,
+  );
+  const [activePhaseId, setActivePhaseId] = useState<string | null>(
+    () => sourcePlan?.phases[0]?.id ?? null,
+  );
+  const [dirty, setDirty] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [viewMode, setViewMode] = useState<'builder' | 'matrix'>('builder');
+  const [newSectionName, setNewSectionName] = useState('');
+  const [addingSection, setAddingSection] = useState(false);
+  const [pickerTarget, setPickerTarget] = useState<{
+    phaseId: string;
+    sectionId: string;
+    sectionName: string;
+  } | null>(null);
+  const [exportingPdf, setExportingPdf] = useState(false);
+  const [pdfProgress, setPdfProgress] = useState('');
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+
+  if (sourceKey !== lastSyncKey) {
+    setLastSyncKey(sourceKey);
+    if (!sourcePlan) {
+      setDraft(null);
+      setActivePhaseId(null);
+    } else {
+      setDraft(structuredClone(sourcePlan));
+      setActivePhaseId((prev) =>
+        prev && sourcePlan.phases.some((p) => p.id === prev)
+          ? prev
+          : (sourcePlan.phases[0]?.id ?? null),
+      );
+    }
+    setDirty(false);
+  }
+
+  const playsById = useMemo(() => {
+    const map: Record<string, PlayDocument> = {};
+    for (const p of plays) {
+      map[p.id] = p;
+    }
+    return map;
+  }, [plays]);
+
+  const brands: BrandProfile[] = useMemo(() => config?.brands ?? [], [config?.brands]);
+
+  const filteredPlaybooks = useMemo(() => {
+    const q = librarySearch.trim().toLowerCase();
+    if (!q) return playbooks;
+    return playbooks.filter(
+      (pb) =>
+        pb.title.toLowerCase().includes(q) ||
+        pb.season.toLowerCase().includes(q) ||
+        pb.teamLevel.toLowerCase().includes(q),
+    );
+  }, [librarySearch, playbooks]);
+
+  const mutateDraft = (updater: (prev: PlaybookPlan) => PlaybookPlan) => {
+    setDraft((prev) => (prev ? updater(prev) : null));
+    setDirty(true);
+  };
+
+  const handleSave = async () => {
+    if (!draft) return;
+    setSaving(true);
+    try {
+      const saved = await onSavePlaybook(draft);
+      setLastSyncKey(`${saved.id}:${saved.updatedAt}`);
+      setDirty(false);
+    } catch (err) {
+      onNotify('error', err instanceof Error ? err.message : 'Failed to save playbook.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleCreateSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const title = newTitle.trim();
+    if (!title) return;
+    try {
+      const created = await onCreatePlaybook({
+        title,
+        season: newSeason.trim() || `${new Date().getFullYear()} Season`,
+        teamLevel: newLevel.trim() || 'Varsity',
+        brandId: newBrandId || config?.activeBrandId,
+        phaseCount: newPhaseCount,
+      });
+      setNewModalOpen(false);
+      setNewTitle('');
+      setSelectedPlaybookId(created.id);
+      setActivePhaseId(created.phases[0]?.id ?? null);
+    } catch (err) {
+      onNotify('error', err instanceof Error ? err.message : 'Failed to create playbook.');
+    }
+  };
+
+  const handleGeneratePhaseDeck = async (phaseId: string, openAfter: boolean) => {
+    if (!draft) return;
+    const phase = draft.phases.find((p) => p.id === phaseId);
+    if (!phase) return;
+    const existing = phase.linkedInstallId
+      ? installs.find((i) => i.id === phase.linkedInstallId)
+      : undefined;
+
+    const manifest = generateInstallManifestFromPhase({
+      plan: draft,
+      phase,
+      playsById,
+      existingManifest: existing,
+    });
+
+    if (manifest.slides.length <= 1) {
+      onNotify('info', `Add at least one play to "${phase.name}" before generating a deck.`);
+      return;
+    }
+
+    try {
+      const savedInstall = await onSaveInstall(manifest, { silent: true });
+      const nextPlan: PlaybookPlan = {
+        ...draft,
+        phases: draft.phases.map((p) =>
+          p.id === phaseId ? { ...p, linkedInstallId: savedInstall.id } : p,
+        ),
+      };
+      const savedPlan = await onSavePlaybook(nextPlan, { silent: true });
+      setDraft(structuredClone(savedPlan));
+      setLastSyncKey(`${savedPlan.id}:${savedPlan.updatedAt}`);
+      setDirty(false);
+      onNotify(
+        'success',
+        `${existing ? 'Synced' : 'Generated'} install deck "${savedInstall.title}" (${savedInstall.slides.length} slides).`,
+      );
+      if (openAfter) {
+        onOpenInstall(savedInstall.id);
+      }
+    } catch (err) {
+      onNotify('error', err instanceof Error ? err.message : 'Failed to generate deck.');
+    }
+  };
+
+  const handleGenerateFullDeck = async () => {
+    if (!draft) return;
+    const existing = draft.fullPlaybookInstallId
+      ? installs.find((i) => i.id === draft.fullPlaybookInstallId)
+      : undefined;
+    const manifest = generateInstallManifestFromPlaybook({
+      plan: draft,
+      playsById,
+      existingManifest: existing,
+    });
+    if (manifest.slides.length <= 1) {
+      onNotify('info', 'Schedule at least one play before generating the full playbook deck.');
+      return;
+    }
+    try {
+      const savedInstall = await onSaveInstall(manifest, { silent: true });
+      const nextPlan: PlaybookPlan = {
+        ...draft,
+        fullPlaybookInstallId: savedInstall.id,
+      };
+      const savedPlan = await onSavePlaybook(nextPlan, { silent: true });
+      setDraft(structuredClone(savedPlan));
+      setLastSyncKey(`${savedPlan.id}:${savedPlan.updatedAt}`);
+      setDirty(false);
+      onNotify(
+        'success',
+        `${existing ? 'Synced' : 'Generated'} full playbook deck (${savedInstall.slides.length} slides).`,
+      );
+      onOpenInstall(savedInstall.id);
+    } catch (err) {
+      onNotify('error', err instanceof Error ? err.message : 'Failed to generate full deck.');
+    }
+  };
+
+  const handleExportPdf = async (includePlayCards: boolean) => {
+    if (!draft) return;
+    const brand = resolveBrandForInstall(config, draft.brandId);
+    setExportingPdf(true);
+    setPdfProgress('Preparing PDF...');
+    try {
+      const result = await exportPlaybookToPdf({
+        plan: draft,
+        brand,
+        brandLogoUrl: brandLogos[brand.id],
+        playsById,
+        thumbnails,
+        includePlayCards,
+        onProgress: (_cur, _total, label) => setPdfProgress(label),
+      });
+      onNotify(
+        'success',
+        `Exported "${result.fileName}" (${result.pageCount} page${result.pageCount === 1 ? '' : 's'}).`,
+      );
+    } catch (err) {
+      onNotify('error', err instanceof Error ? err.message : 'Failed to export playbook PDF.');
+    } finally {
+      setExportingPdf(false);
+      setPdfProgress('');
+    }
+  };
+
+  // Playbooks Library View
+  if (!draft) {
+    return (
+      <div className="flex flex-1 flex-col overflow-y-auto bg-[#0B172A] p-4 sm:p-6">
+        <div className="mx-auto w-full max-w-6xl space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="font-display text-2xl font-bold tracking-wide text-white uppercase">
+                Build Playbook
+              </h2>
+              <p className="text-xs text-slate-400">
+                Plan your season install schedule in phases (Install 1–4+) and sections, then
+                generate slide decks or export a full Playbook PDF binder.
+              </p>
+            </div>
+            <button
+              id="btn-new-playbook"
+              type="button"
+              onClick={() => {
+                setNewBrandId(config?.activeBrandId ?? 'default-studio');
+                setNewModalOpen(true);
+              }}
+              className="flex items-center gap-1.5 rounded-lg bg-[#B91C1C] px-4 py-2 text-xs font-bold text-white shadow transition hover:bg-[#991B1B]"
+            >
+              <Plus className="h-4 w-4" />
+              <span>New Playbook</span>
+            </button>
+          </div>
+
+          <div className="relative max-w-md">
+            <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <input
+              type="text"
+              value={librarySearch}
+              onChange={(e) => setLibrarySearch(e.target.value)}
+              placeholder="Search playbooks by title, season, or level..."
+              className="w-full rounded-xl border border-[#253D63] bg-[#0F223D] py-2 pr-3 pl-9 text-xs text-white placeholder-slate-400 outline-none focus:border-[#B91C1C]"
+            />
+          </div>
+
+          {filteredPlaybooks.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-[#253D63] bg-[#0F223D]/50 px-6 py-16 text-center">
+              <BookOpen className="mx-auto mb-3 h-10 w-10 text-slate-500" />
+              <p className="text-sm font-bold text-white">No playbooks created yet</p>
+              <p className="mx-auto mt-1 max-w-md text-xs text-slate-400">
+                Create a seasonal playbook to organize Master Library plays into Install 1,
+                Install 2, Install 3, Install 4, and sections like Formations, Motion, Run,
+                Pass, and Protection.
+              </p>
+              <button
+                type="button"
+                onClick={() => setNewModalOpen(true)}
+                className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-[#B91C1C] px-4 py-2 text-xs font-bold text-white hover:bg-[#991B1B]"
+              >
+                <Plus className="h-4 w-4" />
+                <span>Create Your First Playbook</span>
+              </button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {filteredPlaybooks.map((pb) => {
+                const stats = getPlaybookStats(pb, playsById);
+                const brand = resolveBrandForInstall(config, pb.brandId);
+                return (
+                  <div
+                    key={pb.id}
+                    className="flex flex-col justify-between rounded-2xl border border-[#253D63] bg-[#0F223D] p-4 shadow-lg transition hover:border-slate-400"
+                  >
+                    <div>
+                      <div className="mb-2 flex items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1.5 rounded-full border border-[#253D63] bg-[#0B172A] px-2.5 py-0.5 text-[10px] font-bold text-slate-300">
+                          <span
+                            className="h-2.5 w-2.5 rounded-full"
+                            style={{ backgroundColor: brand.accentColor }}
+                          />
+                          {pb.teamLevel}
+                        </span>
+                        <span className="font-mono text-[10px] text-slate-400">
+                          {pb.season}
+                        </span>
+                      </div>
+                      <h3 className="text-base font-bold text-white">{pb.title}</h3>
+                      <div className="mt-2 flex flex-wrap gap-1.5 text-[11px] text-slate-300">
+                        <span className="rounded bg-[#162C4E] px-2 py-0.5 font-semibold">
+                          {pb.phases.length} phase{pb.phases.length === 1 ? '' : 's'}
+                        </span>
+                        <span className="rounded bg-[#162C4E] px-2 py-0.5 font-semibold">
+                          {stats.uniquePlayCount} unique play
+                          {stats.uniquePlayCount === 1 ? '' : 's'}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="mt-4 flex items-center justify-between gap-2 border-t border-[#253D63] pt-3">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedPlaybookId(pb.id);
+                          setActivePhaseId(pb.phases[0]?.id ?? null);
+                        }}
+                        className="flex-1 rounded-lg bg-[#B91C1C] py-1.5 text-xs font-bold text-white transition hover:bg-[#991B1B]"
+                      >
+                        Open Builder
+                      </button>
+                      <button
+                        type="button"
+                        title="Duplicate playbook"
+                        aria-label={`Duplicate ${pb.title}`}
+                        onClick={() => void onDuplicatePlaybook(pb.id)}
+                        className="rounded-lg border border-[#253D63] bg-[#0B172A] p-1.5 text-slate-300 hover:border-slate-400 hover:text-white"
+                      >
+                        <Copy className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        title="Delete playbook"
+                        aria-label={`Delete ${pb.title}`}
+                        onClick={() => setConfirmDeleteId(pb.id)}
+                        className="rounded-lg border border-[#253D63] bg-[#0B172A] p-1.5 text-slate-300 hover:border-red-500/60 hover:text-red-300"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        {/* New Playbook Modal */}
+        {newModalOpen && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 px-4 backdrop-blur-xs">
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="new-playbook-title"
+              className="w-full max-w-md rounded-2xl border border-[#253D63] bg-[#0F223D] p-6 shadow-2xl"
+            >
+              <div className="mb-4 flex items-center justify-between">
+                <h2 id="new-playbook-title" className="text-base font-bold text-white">
+                  Create Seasonal Playbook
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => setNewModalOpen(false)}
+                  className="rounded p-1 text-slate-400 hover:bg-white/10 hover:text-white"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+              <form onSubmit={handleCreateSubmit} className="space-y-3.5">
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-300">
+                    Playbook Title
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={newTitle}
+                    onChange={(e) => setNewTitle(e.target.value)}
+                    placeholder="e.g., 2026 Offensive Master Plan"
+                    className="w-full rounded-lg border border-[#253D63] bg-[#0B172A] px-3 py-2 text-sm text-white outline-none focus:border-[#B91C1C]"
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-slate-300">
+                      Season
+                    </label>
+                    <input
+                      type="text"
+                      value={newSeason}
+                      onChange={(e) => setNewSeason(e.target.value)}
+                      placeholder="2026 Fall"
+                      className="w-full rounded-lg border border-[#253D63] bg-[#0B172A] px-3 py-2 text-xs text-white outline-none focus:border-[#B91C1C]"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-slate-300">
+                      Team Level
+                    </label>
+                    <input
+                      type="text"
+                      value={newLevel}
+                      onChange={(e) => setNewLevel(e.target.value)}
+                      placeholder="Varsity"
+                      className="w-full rounded-lg border border-[#253D63] bg-[#0B172A] px-3 py-2 text-xs text-white outline-none focus:border-[#B91C1C]"
+                    />
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-slate-300">
+                      Brand Profile
+                    </label>
+                    <select
+                      value={newBrandId}
+                      onChange={(e) => setNewBrandId(e.target.value)}
+                      className="w-full rounded-lg border border-[#253D63] bg-[#0B172A] px-2.5 py-2 text-xs text-white outline-none focus:border-[#B91C1C]"
+                    >
+                      {brands.map((b) => (
+                        <option key={b.id} value={b.id}>
+                          {b.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-slate-300">
+                      Initial Phases
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={12}
+                      value={newPhaseCount}
+                      onChange={(e) =>
+                        setNewPhaseCount(Math.max(1, Math.min(12, Number(e.target.value) || 4)))
+                      }
+                      className="w-full rounded-lg border border-[#253D63] bg-[#0B172A] px-3 py-2 text-xs text-white outline-none focus:border-[#B91C1C]"
+                    />
+                  </div>
+                </div>
+                <p className="text-[11px] text-slate-400">
+                  Each phase starts with Formations, Motion, Run, Pass, and Protection
+                  sections (fully editable, reorderable, and expandable).
+                </p>
+                <div className="flex justify-end gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setNewModalOpen(false)}
+                    className="rounded-lg border border-[#253D63] px-3.5 py-2 text-xs font-semibold text-slate-300 hover:text-white"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    className="rounded-lg bg-[#B91C1C] px-4 py-2 text-xs font-bold text-white hover:bg-[#991B1B]"
+                  >
+                    Create Playbook
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+
+        {/* Confirm Delete Modal */}
+        {confirmDeleteId && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 px-4">
+            <div className="w-full max-w-xs rounded-2xl border border-[#253D63] bg-[#0F223D] p-5 shadow-2xl">
+              <h3 className="text-sm font-bold text-white">Delete Playbook?</h3>
+              <p className="mt-2 text-xs text-slate-300">
+                This deletes the install schedule plan only. Your Master Library plays and
+                generated Install Decks are kept.
+              </p>
+              <div className="mt-4 flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setConfirmDeleteId(null)}
+                  className="rounded-lg border border-[#253D63] px-3 py-1.5 text-xs font-semibold text-slate-300"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const id = confirmDeleteId;
+                    setConfirmDeleteId(null);
+                    void onDeletePlaybook(id);
+                  }}
+                  className="rounded-lg bg-red-700 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-red-600"
+                >
+                  Delete
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  const stats = getPlaybookStats(draft, playsById);
+  const activePhaseIndex = Math.max(
+    0,
+    draft.phases.findIndex((p) => p.id === activePhaseId),
+  );
+  const activePhase = draft.phases[activePhaseIndex] ?? null;
+  const activePhaseLinkedInstall = activePhase?.linkedInstallId
+    ? installs.find((i) => i.id === activePhase.linkedInstallId)
+    : undefined;
+
+  const pickerPhase = pickerTarget
+    ? draft.phases.find((p) => p.id === pickerTarget.phaseId)
+    : undefined;
+  const pickerSection = pickerPhase?.sections.find(
+    (s) => s.id === pickerTarget?.sectionId,
+  );
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-[#0B172A]">
+      {/* Top Toolbar */}
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[#253D63] bg-[#162C4E] px-3 py-2 text-xs">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setSelectedPlaybookId(null)}
+            className="flex items-center gap-1 rounded-lg border border-[#253D63] bg-[#0B172A] px-2.5 py-1.5 text-[11px] font-semibold text-slate-200 hover:border-slate-400 hover:text-white"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            <span>Playbooks</span>
+          </button>
+
+          <input
+            type="text"
+            aria-label="Playbook title"
+            value={draft.title}
+            onChange={(e) => mutateDraft((prev) => ({ ...prev, title: e.target.value }))}
+            className="w-44 rounded-lg border border-[#253D63] bg-[#0B172A] px-2.5 py-1 text-xs font-bold text-white outline-none focus:border-[#B91C1C] sm:w-56"
+          />
+
+          <div className="flex items-center rounded-lg border border-[#253D63] bg-[#0B172A] p-0.5">
+            <button
+              type="button"
+              onClick={() => setViewMode('builder')}
+              className={`flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-semibold transition ${
+                viewMode === 'builder'
+                  ? 'bg-[#B91C1C] text-white'
+                  : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              <Layers className="h-3 w-3" />
+              <span>Phase Builder</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('matrix')}
+              className={`flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-semibold transition ${
+                viewMode === 'matrix'
+                  ? 'bg-[#B91C1C] text-white'
+                  : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              <LayoutGrid className="h-3 w-3" />
+              <span>Season Matrix</span>
+            </button>
+          </div>
+
+          <select
+            aria-label="Playbook brand profile"
+            value={draft.brandId}
+            onChange={(e) => mutateDraft((prev) => ({ ...prev, brandId: e.target.value }))}
+            className="rounded-lg border border-[#253D63] bg-[#0B172A] px-2 py-1 text-[11px] font-semibold text-slate-200 outline-none focus:border-[#B91C1C]"
+          >
+            {brands.map((b) => (
+              <option key={b.id} value={b.id}>
+                {b.name}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          {exportingPdf && (
+            <span className="flex items-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-950/60 px-2.5 py-1 text-[11px] font-semibold text-sky-200">
+              <Loader2 className="h-3 w-3 animate-spin" />
+              <span>{pdfProgress || 'Exporting...'}</span>
+            </span>
+          )}
+
+          <button
+            type="button"
+            disabled={exportingPdf}
+            onClick={() => void handleExportPdf(false)}
+            className="flex items-center gap-1 rounded-lg border border-[#253D63] bg-[#0B172A] px-2.5 py-1.5 text-[11px] font-semibold text-slate-200 hover:border-slate-400 hover:text-white disabled:opacity-50"
+          >
+            <FileDown className="h-3.5 w-3.5 text-amber-400" />
+            <span className="hidden sm:inline">Schedule PDF</span>
+          </button>
+
+          <button
+            type="button"
+            disabled={exportingPdf}
+            onClick={() => void handleExportPdf(true)}
+            className="flex items-center gap-1 rounded-lg border border-[#253D63] bg-[#0B172A] px-2.5 py-1.5 text-[11px] font-semibold text-slate-200 hover:border-slate-400 hover:text-white disabled:opacity-50"
+          >
+            <FileDown className="h-3.5 w-3.5 text-sky-400" />
+            <span className="hidden sm:inline">Full PDF</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void handleGenerateFullDeck()}
+            className="flex items-center gap-1 rounded-lg border border-sky-500/40 bg-sky-950/50 px-2.5 py-1.5 text-[11px] font-semibold text-sky-200 hover:bg-sky-900/60 hover:text-white"
+          >
+            <Presentation className="h-3.5 w-3.5" />
+            <span className="hidden md:inline">Full Deck</span>
+          </button>
+
+          <button
+            id="btn-save-playbook"
+            type="button"
+            disabled={saving}
+            onClick={() => void handleSave()}
+            className="flex items-center gap-1.5 rounded-lg bg-[#B91C1C] px-3 py-1.5 text-xs font-bold text-white shadow transition hover:bg-[#991B1B] disabled:opacity-60"
+          >
+            <Save className="h-3.5 w-3.5" />
+            <span>{saving ? 'Saving...' : dirty ? 'Save *' : 'Save'}</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Main Content */}
+      {viewMode === 'matrix' ? (
+        <div className="flex-1 overflow-auto p-4 sm:p-5">
+          <div className="mb-3 flex items-center justify-between">
+            <div>
+              <h3 className="text-sm font-bold text-white">Season Install Schedule Matrix</h3>
+              <p className="text-[11px] text-slate-400">
+                {draft.phases.length} phases · {stats.uniquePlayCount} unique plays scheduled
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
+            {draft.phases.map((phase) => (
+              <div
+                key={`mx-${phase.id}`}
+                className="flex flex-col overflow-hidden rounded-xl border border-[#253D63] bg-[#0F223D]"
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActivePhaseId(phase.id);
+                    setViewMode('builder');
+                  }}
+                  className="border-b border-[#253D63] bg-[#162C4E] px-3.5 py-2.5 text-left transition hover:bg-[#1E3A64]"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-display text-lg font-bold text-white uppercase">
+                      {phase.name}
+                    </span>
+                    <span className="rounded bg-[#0B172A] px-1.5 py-0.5 font-mono text-[10px] font-bold text-slate-300">
+                      {stats.phaseCounts[phase.id] ?? 0}
+                    </span>
+                  </div>
+                  {(phase.targetDate || phase.subtitle) && (
+                    <div className="truncate text-[10px] text-slate-300">
+                      {[phase.targetDate, phase.subtitle].filter(Boolean).join(' • ')}
+                    </div>
+                  )}
+                </button>
+                <div className="flex-1 space-y-2.5 p-3">
+                  {phase.sections.map((section) => {
+                    const secPlays = section.playIds
+                      .map((id) => playsById[id])
+                      .filter((p): p is PlayDocument => Boolean(p));
+                    return (
+                      <div key={`mx-sec-${section.id}`}>
+                        <div className="mb-1 flex items-center justify-between text-[10px] font-bold tracking-wider text-sky-300 uppercase">
+                          <span>{section.name}</span>
+                          <span className="text-slate-400">{secPlays.length}</span>
+                        </div>
+                        {secPlays.length === 0 ? (
+                          <div className="text-[10px] text-slate-500 italic">None</div>
+                        ) : (
+                          <div className="space-y-1">
+                            {secPlays.map((p) => (
+                              <button
+                                key={`mx-p-${section.id}-${p.id}`}
+                                type="button"
+                                onClick={() => onOpenPlayInEditor(p.id)}
+                                className="flex w-full items-center justify-between gap-1 rounded border border-[#253D63]/70 bg-[#0B172A] px-2 py-1 text-left text-[11px] text-slate-200 hover:border-slate-400 hover:text-white"
+                              >
+                                <span className="truncate font-medium">
+                                  {p.metadata.name}
+                                </span>
+                                <span className="shrink-0 font-mono text-[9px] text-slate-400">
+                                  {p.metadata.personnel}
+                                </span>
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : (
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden lg:flex-row">
+          {/* Left Rail: Phases */}
+          <aside className="flex shrink-0 flex-col border-b border-[#253D63] bg-[#0F223D] p-2.5 lg:w-64 lg:border-r lg:border-b-0">
+            <div className="mb-2 flex items-center justify-between px-1">
+              <span className="text-[10px] font-bold tracking-widest text-slate-400 uppercase">
+                Install Phases
+              </span>
+              <button
+                id="btn-add-playbook-phase"
+                type="button"
+                onClick={() => {
+                  const next = addPhaseToPlaybook(draft);
+                  setDraft(next);
+                  setDirty(true);
+                  const created = next.phases[next.phases.length - 1];
+                  if (created) setActivePhaseId(created.id);
+                }}
+                className="flex items-center gap-1 rounded bg-[#B91C1C] px-2 py-1 text-[10px] font-bold text-white hover:bg-[#991B1B]"
+              >
+                <Plus className="h-3 w-3" />
+                <span>Add Phase</span>
+              </button>
+            </div>
+
+            <div className="no-scrollbar flex flex-row gap-1.5 overflow-x-auto lg:flex-1 lg:flex-col lg:overflow-y-auto">
+              {draft.phases.map((phase, idx) => {
+                const active = phase.id === activePhase?.id;
+                const count = stats.phaseCounts[phase.id] ?? 0;
+                return (
+                  <div
+                    key={phase.id}
+                    className={`flex min-w-[140px] shrink-0 items-center justify-between gap-1 rounded-xl border p-2 transition lg:min-w-0 ${
+                      active
+                        ? 'border-[#B91C1C] bg-[#162C4E] text-white shadow'
+                        : 'border-[#253D63] bg-[#0B172A]/80 text-slate-300 hover:border-slate-500'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setActivePhaseId(phase.id)}
+                      className="min-w-0 flex-1 text-left"
+                    >
+                      <div className="truncate text-xs font-bold">{phase.name}</div>
+                      <div className="text-[10px] text-slate-400">
+                        {count} play{count === 1 ? '' : 's'}
+                        {phase.targetDate ? ` · ${phase.targetDate}` : ''}
+                      </div>
+                    </button>
+                    <div className="hidden flex-col gap-0.5 lg:flex">
+                      <button
+                        type="button"
+                        disabled={idx === 0}
+                        aria-label={`Move ${phase.name} up`}
+                        onClick={() =>
+                          mutateDraft((prev) => reorderPlaybookPhases(prev, idx, idx - 1))
+                        }
+                        className="rounded p-0.5 text-slate-400 hover:bg-white/10 hover:text-white disabled:opacity-25"
+                      >
+                        <ArrowUp className="h-3 w-3" />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={idx === draft.phases.length - 1}
+                        aria-label={`Move ${phase.name} down`}
+                        onClick={() =>
+                          mutateDraft((prev) => reorderPlaybookPhases(prev, idx, idx + 1))
+                        }
+                        className="rounded p-0.5 text-slate-400 hover:bg-white/10 hover:text-white disabled:opacity-25"
+                      >
+                        <ArrowDown className="h-3 w-3" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </aside>
+
+          {/* Main Area: Active Phase Sections & Plays */}
+          <main className="min-h-0 flex-1 overflow-y-auto p-3 sm:p-5">
+            {!activePhase ? (
+              <div className="rounded-xl border border-dashed border-[#253D63] p-10 text-center text-xs text-slate-400">
+                Add an install phase on the left to start organizing your playbook.
+              </div>
+            ) : (
+              <div className="mx-auto max-w-4xl space-y-4">
+                {/* Phase Header Card */}
+                <div className="space-y-3 rounded-2xl border border-[#253D63] bg-[#0F223D] p-4 shadow-lg">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="grid min-w-0 flex-1 grid-cols-1 gap-2 sm:grid-cols-3">
+                      <input
+                        type="text"
+                        aria-label="Phase name"
+                        value={activePhase.name}
+                        onChange={(e) =>
+                          mutateDraft((prev) => ({
+                            ...prev,
+                            phases: prev.phases.map((p) =>
+                              p.id === activePhase.id
+                                ? { ...p, name: e.target.value }
+                                : p,
+                            ),
+                          }))
+                        }
+                        className="rounded-lg border border-[#253D63] bg-[#0B172A] px-3 py-1.5 text-sm font-bold text-white outline-none focus:border-[#B91C1C]"
+                      />
+                      <input
+                        type="text"
+                        aria-label="Phase subtitle"
+                        value={activePhase.subtitle ?? ''}
+                        onChange={(e) =>
+                          mutateDraft((prev) => ({
+                            ...prev,
+                            phases: prev.phases.map((p) =>
+                              p.id === activePhase.id
+                                ? { ...p, subtitle: e.target.value }
+                                : p,
+                            ),
+                          }))
+                        }
+                        placeholder="Focus / Subtitle (optional)"
+                        className="rounded-lg border border-[#253D63] bg-[#0B172A] px-3 py-1.5 text-xs text-white outline-none focus:border-[#B91C1C]"
+                      />
+                      <div className="relative">
+                        <Calendar className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                        <input
+                          type="text"
+                          aria-label="Target date"
+                          value={activePhase.targetDate ?? ''}
+                          onChange={(e) =>
+                            mutateDraft((prev) => ({
+                              ...prev,
+                              phases: prev.phases.map((p) =>
+                                p.id === activePhase.id
+                                  ? { ...p, targetDate: e.target.value }
+                                  : p,
+                              ),
+                            }))
+                          }
+                          placeholder="Target week / date"
+                          className="w-full rounded-lg border border-[#253D63] bg-[#0B172A] py-1.5 pr-2.5 pl-8 text-xs text-white outline-none focus:border-[#B91C1C]"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => void handleGeneratePhaseDeck(activePhase.id, true)}
+                        className="flex items-center gap-1.5 rounded-lg bg-[#B91C1C] px-3 py-1.5 text-[11px] font-bold text-white hover:bg-[#991B1B]"
+                      >
+                        <Presentation className="h-3.5 w-3.5" />
+                        <span>
+                          {activePhaseLinkedInstall
+                            ? 'Sync Install Deck'
+                            : 'Generate Install Deck'}
+                        </span>
+                      </button>
+
+                      {activePhaseLinkedInstall && (
+                        <button
+                          type="button"
+                          onClick={() => onOpenInstall(activePhaseLinkedInstall.id)}
+                          className="flex items-center gap-1 rounded-lg border border-sky-500/40 bg-sky-950/50 px-2.5 py-1.5 text-[11px] font-semibold text-sky-200 hover:bg-sky-900/60"
+                        >
+                          <ExternalLink className="h-3 w-3" />
+                          <span>Open Deck</span>
+                        </button>
+                      )}
+
+                      {draft.phases.length > 1 && (
+                        <button
+                          type="button"
+                          title="Delete phase"
+                          aria-label={`Delete ${activePhase.name}`}
+                          onClick={() => {
+                            const next = removePhaseFromPlaybook(draft, activePhase.id);
+                            setDraft(next);
+                            setDirty(true);
+                            setActivePhaseId(next.phases[0]?.id ?? null);
+                          }}
+                          className="rounded-lg border border-[#253D63] bg-[#0B172A] p-1.5 text-slate-400 hover:border-red-500/50 hover:text-red-300"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  <textarea
+                    rows={2}
+                    value={activePhase.notes ?? ''}
+                    onChange={(e) =>
+                      mutateDraft((prev) => ({
+                        ...prev,
+                        phases: prev.phases.map((p) =>
+                          p.id === activePhase.id ? { ...p, notes: e.target.value } : p,
+                        ),
+                      }))
+                    }
+                    placeholder="Phase coaching goals, practice schedule notes, or emphasis..."
+                    className="w-full rounded-lg border border-[#253D63] bg-[#0B172A] px-3 py-1.5 text-xs text-white placeholder-slate-500 outline-none focus:border-[#B91C1C]"
+                  />
+                </div>
+
+                {/* Sections */}
+                <div className="space-y-3">
+                  {activePhase.sections.map((section, sIdx) => {
+                    const validPlays = section.playIds
+                      .map((id) => playsById[id])
+                      .filter((p): p is PlayDocument => Boolean(p));
+
+                    return (
+                      <div
+                        key={section.id}
+                        className="overflow-hidden rounded-2xl border border-[#253D63] bg-[#0F223D]"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#253D63] bg-[#162C4E]/80 px-3.5 py-2.5">
+                          <div className="flex min-w-0 items-center gap-2">
+                            <input
+                              type="text"
+                              aria-label="Section name"
+                              value={section.name}
+                              onChange={(e) =>
+                                mutateDraft((prev) => ({
+                                  ...prev,
+                                  phases: prev.phases.map((p) =>
+                                    p.id === activePhase.id
+                                      ? {
+                                          ...p,
+                                          sections: p.sections.map((s) =>
+                                            s.id === section.id
+                                              ? { ...s, name: e.target.value }
+                                              : s,
+                                          ),
+                                        }
+                                      : p,
+                                  ),
+                                }))
+                              }
+                              className="w-40 rounded border border-transparent bg-transparent px-1.5 py-0.5 text-sm font-bold text-white outline-none hover:border-[#253D63] focus:border-[#B91C1C] focus:bg-[#0B172A]"
+                            />
+                            <span className="rounded-full bg-[#0B172A] px-2 py-0.5 font-mono text-[10px] font-bold text-slate-300">
+                              {validPlays.length}
+                            </span>
+                          </div>
+
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setPickerTarget({
+                                  phaseId: activePhase.id,
+                                  sectionId: section.id,
+                                  sectionName: section.name,
+                                })
+                              }
+                              className="flex items-center gap-1 rounded-lg bg-[#B91C1C] px-2.5 py-1 text-[11px] font-bold text-white hover:bg-[#991B1B]"
+                            >
+                              <Plus className="h-3 w-3" />
+                              <span>Add Plays</span>
+                            </button>
+                            <button
+                              type="button"
+                              disabled={sIdx === 0}
+                              aria-label={`Move ${section.name} up`}
+                              onClick={() =>
+                                mutateDraft((prev) =>
+                                  reorderPhaseSections(
+                                    prev,
+                                    activePhase.id,
+                                    sIdx,
+                                    sIdx - 1,
+                                  ),
+                                )
+                              }
+                              className="rounded p-1 text-slate-400 hover:bg-white/10 hover:text-white disabled:opacity-25"
+                            >
+                              <ArrowUp className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={sIdx === activePhase.sections.length - 1}
+                              aria-label={`Move ${section.name} down`}
+                              onClick={() =>
+                                mutateDraft((prev) =>
+                                  reorderPhaseSections(
+                                    prev,
+                                    activePhase.id,
+                                    sIdx,
+                                    sIdx + 1,
+                                  ),
+                                )
+                              }
+                              className="rounded p-1 text-slate-400 hover:bg-white/10 hover:text-white disabled:opacity-25"
+                            >
+                              <ArrowDown className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              aria-label={`Remove section ${section.name}`}
+                              onClick={() =>
+                                mutateDraft((prev) =>
+                                  removeSectionFromPhase(prev, activePhase.id, section.id),
+                                )
+                              }
+                              className="rounded p-1 text-slate-400 hover:bg-red-500/20 hover:text-red-300"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="p-3">
+                          {validPlays.length === 0 ? (
+                            <p className="py-3 text-center text-[11px] text-slate-400">
+                              No plays scheduled in {section.name}. Click{' '}
+                              <strong className="text-slate-200">+ Add Plays</strong> to pick
+                              from the Master Library.
+                            </p>
+                          ) : (
+                            <div className="space-y-2">
+                              {validPlays.map((play, pIdx) => (
+                                <div
+                                  key={`${section.id}-${play.id}`}
+                                  className="flex flex-wrap items-center gap-2.5 rounded-xl border border-[#253D63] bg-[#0B172A] p-2"
+                                >
+                                  <div className="flex h-11 w-18 shrink-0 items-center justify-center overflow-hidden rounded border border-slate-300/60 bg-white">
+                                    {thumbnails[play.id] ? (
+                                      <img
+                                        src={thumbnails[play.id]}
+                                        alt={play.metadata.name}
+                                        className="h-full w-full object-contain"
+                                      />
+                                    ) : (
+                                      <span className="text-[9px] font-semibold text-slate-400">
+                                        No PNG
+                                      </span>
+                                    )}
+                                  </div>
+
+                                  <div className="min-w-0 flex-1">
+                                    <div className="truncate text-xs font-bold text-white">
+                                      {play.metadata.name}
+                                    </div>
+                                    <div className="truncate text-[10px] text-slate-400">
+                                      {getPlayCategory(play.metadata)} ·{' '}
+                                      {play.metadata.formationName} · {play.metadata.personnel}
+                                    </div>
+                                  </div>
+
+                                  <div className="flex items-center gap-1">
+                                    <select
+                                      aria-label={`Move ${play.metadata.name} to phase or section`}
+                                      value={`${activePhase.id}::${section.id}`}
+                                      onChange={(e) => {
+                                        const [toPhaseId, toSectionId] =
+                                          e.target.value.split('::');
+                                        if (!toPhaseId || !toSectionId) return;
+                                        mutateDraft((prev) =>
+                                          movePlayBetweenSections(prev, {
+                                            playId: play.id,
+                                            fromPhaseId: activePhase.id,
+                                            fromSectionId: section.id,
+                                            toPhaseId,
+                                            toSectionId,
+                                          }),
+                                        );
+                                      }}
+                                      className="max-w-[140px] rounded border border-[#253D63] bg-[#0F223D] px-1.5 py-1 text-[10px] text-slate-200 outline-none"
+                                    >
+                                      {draft.phases.map((ph) => (
+                                        <optgroup key={ph.id} label={ph.name}>
+                                          {ph.sections.map((sec) => (
+                                            <option
+                                              key={sec.id}
+                                              value={`${ph.id}::${sec.id}`}
+                                            >
+                                              {ph.name} → {sec.name}
+                                            </option>
+                                          ))}
+                                        </optgroup>
+                                      ))}
+                                    </select>
+
+                                    <button
+                                      type="button"
+                                      disabled={pIdx === 0}
+                                      aria-label={`Move ${play.metadata.name} up`}
+                                      onClick={() =>
+                                        mutateDraft((prev) =>
+                                          reorderPlaysInSection(
+                                            prev,
+                                            activePhase.id,
+                                            section.id,
+                                            pIdx,
+                                            pIdx - 1,
+                                          ),
+                                        )
+                                      }
+                                      className="rounded p-1 text-slate-400 hover:bg-white/10 hover:text-white disabled:opacity-25"
+                                    >
+                                      <ArrowUp className="h-3 w-3" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={pIdx === validPlays.length - 1}
+                                      aria-label={`Move ${play.metadata.name} down`}
+                                      onClick={() =>
+                                        mutateDraft((prev) =>
+                                          reorderPlaysInSection(
+                                            prev,
+                                            activePhase.id,
+                                            section.id,
+                                            pIdx,
+                                            pIdx + 1,
+                                          ),
+                                        )
+                                      }
+                                      className="rounded p-1 text-slate-400 hover:bg-white/10 hover:text-white disabled:opacity-25"
+                                    >
+                                      <ArrowDown className="h-3 w-3" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      title="Open in Play Editor"
+                                      aria-label={`Edit ${play.metadata.name}`}
+                                      onClick={() => onOpenPlayInEditor(play.id)}
+                                      className="rounded p-1 text-sky-300 hover:bg-sky-950/60"
+                                    >
+                                      <ExternalLink className="h-3 w-3" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      aria-label={`Remove ${play.metadata.name} from ${section.name}`}
+                                      onClick={() =>
+                                        mutateDraft((prev) =>
+                                          removePlayFromPlaybookSection(
+                                            prev,
+                                            activePhase.id,
+                                            section.id,
+                                            play.id,
+                                          ),
+                                        )
+                                      }
+                                      className="rounded p-1 text-slate-400 hover:bg-red-500/20 hover:text-red-300"
+                                    >
+                                      <X className="h-3 w-3" />
+                                    </button>
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+
+                  {/* Add Section */}
+                  {addingSection ? (
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        if (!newSectionName.trim()) return;
+                        mutateDraft((prev) =>
+                          addSectionToPhase(prev, activePhase.id, newSectionName),
+                        );
+                        setNewSectionName('');
+                        setAddingSection(false);
+                      }}
+                      className="flex items-center gap-2 rounded-xl border border-[#253D63] bg-[#0F223D] p-3"
+                    >
+                      <input
+                        type="text"
+                        value={newSectionName}
+                        onChange={(e) => setNewSectionName(e.target.value)}
+                        placeholder="New section name (e.g., Screens, Red Zone, Goal Line)..."
+                        className="flex-1 rounded-lg border border-[#253D63] bg-[#0B172A] px-3 py-1.5 text-xs text-white outline-none focus:border-[#B91C1C]"
+                      />
+                      <button
+                        type="submit"
+                        className="rounded-lg bg-[#B91C1C] px-3.5 py-1.5 text-xs font-bold text-white"
+                      >
+                        Add
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAddingSection(false);
+                          setNewSectionName('');
+                        }}
+                        className="rounded-lg border border-[#253D63] px-3 py-1.5 text-xs font-semibold text-slate-300"
+                      >
+                        Cancel
+                      </button>
+                    </form>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setAddingSection(true)}
+                      className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-[#253D63] bg-[#0F223D]/40 py-2.5 text-xs font-semibold text-slate-300 transition hover:border-slate-400 hover:text-white"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      <span>Add Section to {activePhase.name}</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+          </main>
+        </div>
+      )}
+
+      {/* Multi-Select Play Picker Modal */}
+      {pickerTarget && pickerSection && (
+        <InstallPlayPicker
+          mode="multi"
+          variant="modal"
+          modalTitle={`Add Plays — ${pickerTarget.sectionName}`}
+          plays={plays}
+          thumbnails={thumbnails}
+          selectedPlayIds={pickerSection.playIds}
+          initialCategory={inferCategoryForSectionName(pickerTarget.sectionName)}
+          scheduledElsewhereMap={stats.playScheduleMap}
+          onChangeSelectedPlayIds={(nextIds) =>
+            mutateDraft((prev) =>
+              setPlaysInPlaybookSection(
+                prev,
+                pickerTarget.phaseId,
+                pickerTarget.sectionId,
+                nextIds,
+              ),
+            )
+          }
+          onClose={() => setPickerTarget(null)}
+        />
+      )}
+    </div>
+  );
+}

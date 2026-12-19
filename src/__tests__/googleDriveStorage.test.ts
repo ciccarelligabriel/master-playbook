@@ -153,8 +153,9 @@ describe('Google Drive Coach View & Owner Mode', () => {
       }
       if (url.includes('/files/p1-png?alt=media')) {
         pngDownloads += 1;
-        return new Response(new Blob(['png-bytes'], { type: 'image/png' }), {
+        return new Response(new Uint8Array([137, 80, 78, 71]), {
           status: 200,
+          headers: { 'Content-Type': 'image/png' },
         });
       }
       throw new Error(`Unexpected Drive fetch: ${url}`);

@@ -8,8 +8,17 @@ import {
   X,
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import type { PlayPlayer, RouteTemplate } from '../../types/playbook';
-import { ROUTE_TEMPLATE_CATEGORIES } from '../../utils/templates';
+import {
+  TEMPLATE_POSITIONS,
+  type PlayPlayer,
+  type RouteTemplate,
+  type TemplatePosition,
+} from '../../types/playbook';
+import {
+  ROUTE_TEMPLATE_CATEGORIES,
+  getRouteTemplatePositions,
+  inferPlayerTemplatePosition,
+} from '../../utils/templates';
 
 interface PlayerQuickRoutePopoverProps {
   player: PlayPlayer;
@@ -46,6 +55,9 @@ export function PlayerQuickRoutePopover({
 }: PlayerQuickRoutePopoverProps) {
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState<string>('All');
+  const [positionFilter, setPositionFilter] = useState<TemplatePosition | 'All'>(() =>
+    inferPlayerTemplatePosition(player),
+  );
   const [flipHorizontal, setFlipHorizontal] = useState(false);
 
   const isCoarsePointer =
@@ -74,13 +86,20 @@ export function PlayerQuickRoutePopover({
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return routeTemplates.filter((tpl) => {
+      if (positionFilter !== 'All') {
+        const positions = getRouteTemplatePositions(tpl);
+        if (!positions.includes(positionFilter)) return false;
+      }
       if (category !== 'All' && tpl.category !== category) return false;
       if (!q) return true;
+      const posText = getRouteTemplatePositions(tpl).join(' ').toLowerCase();
       return (
-        tpl.name.toLowerCase().includes(q) || tpl.category.toLowerCase().includes(q)
+        tpl.name.toLowerCase().includes(q) ||
+        tpl.category.toLowerCase().includes(q) ||
+        posText.includes(q)
       );
     });
-  }, [routeTemplates, category, search]);
+  }, [routeTemplates, positionFilter, category, search]);
 
   return (
     <div
@@ -187,6 +206,24 @@ export function PlayerQuickRoutePopover({
           </button>
         </div>
 
+        {/* Position Pills (auto-filtered to tapped player's position) */}
+        <div className="flex flex-wrap gap-1">
+          {(['All', ...TEMPLATE_POSITIONS] as const).map((pos) => (
+            <button
+              key={pos}
+              type="button"
+              onClick={() => setPositionFilter(pos)}
+              className={`rounded border px-1.5 py-0.5 text-[9px] font-bold transition ${
+                positionFilter === pos
+                  ? 'border-sky-400 bg-sky-600 text-white'
+                  : 'border-[#253D63] bg-[#0B172A] text-slate-300 hover:text-white'
+              }`}
+            >
+              {pos}
+            </button>
+          ))}
+        </div>
+
         {/* Category Pills */}
         <div className="flex flex-wrap gap-1">
           {categories.map((cat) => (
@@ -227,7 +264,9 @@ export function PlayerQuickRoutePopover({
                   <div className="truncate text-[11px] font-semibold text-white">
                     {tpl.name}
                   </div>
-                  <div className="truncate text-[9px] text-slate-400">{tpl.category}</div>
+                  <div className="truncate text-[9px] text-slate-400">
+                    {tpl.category} · {getRouteTemplatePositions(tpl).join('/')}
+                  </div>
                 </button>
                 <button
                   type="button"

@@ -6,6 +6,7 @@ import type {
   PlayDocument,
   PlayTemplate,
   PlaybookConfig,
+  PlaybookPlan,
 } from '../types/playbook';
 import { createDefaultConfig, resolveFilterOptions } from '../utils/defaults';
 import type { PlaybookStorageAdapter } from './adapter';
@@ -19,6 +20,7 @@ const SUBFOLDERS = [
   'templates',
   'plays',
   'installs',
+  'playbooks',
 ] as const;
 
 export function isFileSystemAccessSupported(): boolean {
@@ -314,6 +316,28 @@ export class LocalFolderStorageAdapter implements PlaybookStorageAdapter {
   async deleteInstall(installId: string): Promise<void> {
     const installsDir = await this.getSubfolder('installs', true);
     await removeEntryIfExists(installsDir, `${installId}.json`);
+  }
+
+  async listPlaybooks(): Promise<PlaybookPlan[]> {
+    const playbooksDir = await this.getSubfolder('playbooks', true);
+    const list = await listJsonFiles<PlaybookPlan>(playbooksDir);
+    return list.sort(
+      (a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime(),
+    );
+  }
+
+  async savePlaybook(playbook: PlaybookPlan): Promise<void> {
+    const playbooksDir = await this.getSubfolder('playbooks', true);
+    await writeFileSafe(
+      playbooksDir,
+      `${playbook.id}.json`,
+      JSON.stringify(playbook, null, 2),
+    );
+  }
+
+  async deletePlaybook(playbookId: string): Promise<void> {
+    const playbooksDir = await this.getSubfolder('playbooks', true);
+    await removeEntryIfExists(playbooksDir, `${playbookId}.json`);
   }
 
   async saveBrandLogo(fileName: string, blob: Blob): Promise<void> {

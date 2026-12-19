@@ -13,6 +13,8 @@ import {
   createStarterTemplates,
   extractBlockingSchemeFromCanvas,
   extractRouteTemplateFromCanvas,
+  getRouteTemplatePositions,
+  inferPlayerTemplatePosition,
   instantiateRouteTemplateForPlayer,
 } from '../utils/templates';
 
@@ -153,5 +155,77 @@ describe('templates & defense templates', () => {
     expect(rehydrated[0].label).toBe('E');
     expect(rehydrated[0].shape).toBe('square');
     expect(rehydrated[0].fill).toBe('#2563EB');
+  });
+
+  it('infers player template positions and supports legacy category fallback', () => {
+    expect(inferPlayerTemplatePosition({ roleKey: 'LT', label: 'LT' })).toBe('OL');
+    expect(inferPlayerTemplatePosition({ roleKey: 'QB', label: 'QB' })).toBe('QB');
+    expect(inferPlayerTemplatePosition({ roleKey: 'RB', label: 'B' })).toBe('RB');
+    expect(inferPlayerTemplatePosition({ roleKey: 'H', label: 'Wing' })).toBe('Wing');
+    expect(inferPlayerTemplatePosition({ roleKey: 'F', label: 'Sing' })).toBe('Slot');
+    expect(inferPlayerTemplatePosition({ roleKey: 'RB', label: 'FB' })).toBe('FB');
+    expect(inferPlayerTemplatePosition({ roleKey: 'Z', label: 'Z' })).toBe('WR');
+
+    const legacyRoute: RouteTemplate = {
+      schemaVersion: 1,
+      kind: 'route',
+      id: 'legacy-1',
+      name: 'Legacy Swing',
+      category: 'RB / Backfield',
+      autoMirrorBySide: true,
+      route: { points: [{ dx: 0, dy: 0 }, { dx: 4, dy: 1 }], lineType: 'curved', ending: 'arrow' },
+      createdAt: '2026-01-01T00:00:00.000Z',
+    };
+    expect(getRouteTemplatePositions(legacyRoute)).toEqual(['RB', 'FB']);
+  });
+
+  it('persists explicit positions on route templates and keeps selected QB/RB/F/H lines in blocking schemes', () => {
+    const play = createNewPlay();
+    const ballX = getBallX(play.canvas.ballPlacement);
+    const qb = play.canvas.offense.find((p) => p.roleKey === 'QB')!;
+    const rb = play.canvas.offense.find((p) => p.roleKey === 'RB')!;
+    const sing = play.canvas.offense.find((p) => p.roleKey === 'F')!;
+    const wing = play.canvas.offense.find((p) => p.roleKey === 'H')!;
+    const c = play.canvas.offense.find((p) => p.roleKey === 'C')!;
+    const wr = play.canvas.offense.find((p) => p.roleKey === 'Z')!;
+
+    const qbRoute = {
+      id: 'qb-drop',
+      playerId: qb.id,
+      lineType: 'straight' as const,
+      ending: 'dot' as const,
+      color: '#0F172A',
+      strokeWidth: 3,
+      points: [{ x: qb.x, y: qb.y }, { x: qb.x, y: qb.y - 3 }],
+    };
+    const tpl = extractRouteTemplateFromCanvas(qbRoute, qb, ballX, {
+      name: '3-Step Drop',
+      category: 'RB / Backfield',
+      positions: ['QB', 'RB'],
+      autoMirrorBySide: false,
+    });
+    expect(tpl.positions).toEqual(['QB', 'RB']);
+
+    play.canvas.routes = [
+      qbRoute,
+      { id: 'c-blk', playerId: c.id, lineType: 'block', ending: 't-cap', color: '#0F172A', strokeWidth: 3, points: [{ x: c.x, y: c.y }, { x: c.x, y: c.y + 2 }] },
+      { id: 'rb-blk', playerId: rb.id, lineType: 'block', ending: 't-cap', color: '#0F172A', strokeWidth: 3, points: [{ x: rb.x, y: rb.y }, { x: rb.x + 2, y: rb.y + 2 }] },
+      { id: 'f-blk', playerId: sing.id, lineType: 'block', ending: 't-cap', color: '#0F172A', strokeWidth: 3, points: [{ x: sing.x, y: sing.y }, { x: sing.x + 1, y: sing.y + 3 }] },
+      { id: 'h-blk', playerId: wing.id, lineType: 'block', ending: 't-cap', color: '#0F172A', strokeWidth: 3, points: [{ x: wing.x, y: wing.y }, { x: wing.x - 1, y: wing.y + 3 }] },
+      { id: 'z-rt', playerId: wr.id, lineType: 'straight', ending: 'arrow', color: '#DC2626', strokeWidth: 3, points: [{ x: wr.x, y: wr.y }, { x: wr.x, y: wr.y + 12 }] },
+    ];
+
+    const scheme = extractBlockingSchemeFromCanvas(play.canvas, {
+      name: 'Full 6-Man Dropback',
+      schemeType: 'Pass Protection',
+      includedRoleKeys: ['QB', 'RB', 'F', 'H'],
+    });
+    const roleKeys = scheme.rules.map((r) => r.roleKey).sort();
+    expect(roleKeys).toEqual(['C', 'F', 'H', 'QB', 'RB']);
+    expect(scheme.rules.find((r) => r.roleKey === 'QB')?.label).toBe('QB');
+
+    const fresh = createNewPlay();
+    const stamped = applyBlockingSchemeToCanvas(fresh.canvas, scheme);
+    expect(stamped.routes).toHaveLength(5);
   });
 });

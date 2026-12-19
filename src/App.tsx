@@ -22,6 +22,12 @@ const InstallsView = lazy(() =>
   })),
 );
 
+const PlaybookBuilderView = lazy(() =>
+  import('./components/playbooks/PlaybookBuilderView').then((m) => ({
+    default: m.PlaybookBuilderView,
+  })),
+);
+
 function ViewLoadingFallback({ label }: { label: string }) {
   return (
     <div className="flex flex-1 items-center justify-center bg-[#0B172A] text-sm text-slate-300">
@@ -137,6 +143,7 @@ export function App() {
         fsSupported={store.fsSupported}
         isRefreshingMaster={store.isRefreshingMaster}
         playCount={store.plays.length}
+        playbookCount={store.playbooks.length}
         installCount={store.installs.length}
         activeBrand={store.activeBrand}
         hasUnsavedEditorChanges={editorDirty}
@@ -209,6 +216,27 @@ export function App() {
             onDeleteTemplate={store.deleteTemplate}
             onSaveFilterOptions={store.saveFilterOptions}
             onDirtyChange={setEditorDirty}
+          />
+        </Suspense>
+      )}
+
+      {activeView === 'playbooks' && (
+        <Suspense fallback={<ViewLoadingFallback label="Loading Playbook Builder..." />}>
+          <PlaybookBuilderView
+            playbooks={store.playbooks}
+            plays={store.plays}
+            thumbnails={store.thumbnails}
+            installs={store.installs}
+            config={store.config}
+            brandLogos={store.brandLogos}
+            onSavePlaybook={store.savePlaybook}
+            onCreatePlaybook={store.createPlaybook}
+            onDuplicatePlaybook={store.duplicatePlaybook}
+            onDeletePlaybook={store.deletePlaybook}
+            onSaveInstall={store.saveInstall}
+            onOpenInstall={handleOpenInstall}
+            onOpenPlayInEditor={handleOpenPlayInEditor}
+            onNotify={store.pushToast}
           />
         </Suspense>
       )}
