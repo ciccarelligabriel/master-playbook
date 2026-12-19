@@ -9,7 +9,6 @@ import {
 import type { PlayDocument } from '../../types/playbook';
 import {
   getPlayCategory,
-  getShortFormationFamily,
   getShortMotionType,
   getShortRunScheme,
   isRunOptionPlay,
@@ -50,8 +49,9 @@ export function PlayCard({
   const m = play.metadata;
   const category = getPlayCategory(m);
   const isRun = category === 'Run';
-  const tierShort = m.tier.startsWith('Tier 1') ? 'Tier 1' : 'Tier 2';
   const isFlip = m.direction === 'Flip (Boundary)';
+  const formTags = (m.formationTags ?? []).slice(0, 3);
+  const conceptTags = (m.conceptTags ?? []).slice(0, 2);
 
   return (
     <article
@@ -140,15 +140,6 @@ export function PlayCard({
                     {m.runOption}
                   </span>
                 )}
-                <span
-                  className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold ${
-                    tierShort === 'Tier 1'
-                      ? 'border-emerald-500/40 bg-emerald-950/60 text-emerald-200'
-                      : 'border-slate-600 bg-slate-800 text-slate-300'
-                  }`}
-                >
-                  {tierShort}
-                </span>
                 <span className="rounded border border-[#253D63] bg-[#0B172A] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-200">
                   {m.personnel}
                 </span>
@@ -158,20 +149,8 @@ export function PlayCard({
                 <span className="rounded border border-sky-300 bg-sky-100 px-1.5 py-0.5 text-[10px] font-bold text-sky-900 uppercase">
                   Formation
                 </span>
-                <span className="rounded border border-sky-500/40 bg-sky-950/70 px-1.5 py-0.5 text-[10px] font-semibold text-sky-200">
-                  {getShortFormationFamily(m.formationFamily)}
-                </span>
                 <span className="rounded border border-[#253D63] bg-[#0B172A] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-200">
                   {m.routeStructure}
-                </span>
-                <span
-                  className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold ${
-                    tierShort === 'Tier 1'
-                      ? 'border-emerald-500/40 bg-emerald-950/60 text-emerald-200'
-                      : 'border-slate-600 bg-slate-800 text-slate-300'
-                  }`}
-                >
-                  {tierShort}
                 </span>
                 <span className="rounded border border-[#253D63] bg-[#0B172A] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-200">
                   {m.personnel}
@@ -185,15 +164,6 @@ export function PlayCard({
                 <span className="rounded border border-violet-500/40 bg-violet-950/70 px-1.5 py-0.5 text-[10px] font-semibold text-violet-200">
                   {getShortMotionType(m.motionType)}
                 </span>
-                <span
-                  className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold ${
-                    tierShort === 'Tier 1'
-                      ? 'border-emerald-500/40 bg-emerald-950/60 text-emerald-200'
-                      : 'border-slate-600 bg-slate-800 text-slate-300'
-                  }`}
-                >
-                  {tierShort}
-                </span>
                 <span className="rounded border border-[#253D63] bg-[#0B172A] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-200">
                   {m.personnel}
                 </span>
@@ -205,15 +175,6 @@ export function PlayCard({
                 </span>
                 <span className="rounded border border-emerald-500/40 bg-emerald-950/70 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-200">
                   {m.protection}
-                </span>
-                <span
-                  className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold ${
-                    tierShort === 'Tier 1'
-                      ? 'border-emerald-500/40 bg-emerald-950/60 text-emerald-200'
-                      : 'border-slate-600 bg-slate-800 text-slate-300'
-                  }`}
-                >
-                  {tierShort}
                 </span>
                 <span className="rounded border border-[#253D63] bg-[#0B172A] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-200">
                   {m.personnel}
@@ -228,15 +189,6 @@ export function PlayCard({
                 >
                   {m.tempoBucket}
                 </span>
-                <span
-                  className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold ${
-                    tierShort === 'Tier 1'
-                      ? 'border-emerald-500/40 bg-emerald-950/60 text-emerald-200'
-                      : 'border-slate-600 bg-slate-800 text-slate-300'
-                  }`}
-                >
-                  {tierShort}
-                </span>
                 <span className="rounded border border-[#253D63] bg-[#0B172A] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-200">
                   {m.routeStructure}
                 </span>
@@ -245,6 +197,22 @@ export function PlayCard({
                 </span>
               </>
             )}
+            {formTags.map((tag) => (
+              <span
+                key={`ft-${tag}`}
+                className="rounded border border-sky-500/40 bg-sky-950/70 px-1.5 py-0.5 text-[10px] font-semibold text-sky-200"
+              >
+                {tag}
+              </span>
+            ))}
+            {conceptTags.map((tag) => (
+              <span
+                key={`ct-${tag}`}
+                className="rounded border border-indigo-500/40 bg-indigo-950/70 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-200"
+              >
+                {tag}
+              </span>
+            ))}
           </div>
         </div>
 

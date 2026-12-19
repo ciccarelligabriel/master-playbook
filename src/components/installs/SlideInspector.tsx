@@ -1,10 +1,10 @@
 import { ExternalLink, Grid2x2, Search } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import {
-  PASS_TEMPO_BUCKETS,
+  DEFAULT_PASS_TEMPO_BUCKETS,
+  DEFAULT_PROTECTIONS,
+  DEFAULT_RUN_SCHEMES,
   PLAY_CATEGORIES,
-  PROTECTIONS,
-  RUN_SCHEMES,
   type InstallSlide,
   type PlayCategory,
   type PlayDocument,
@@ -245,7 +245,7 @@ export function SlideInspector({
               >
                 Pass Protections
               </button>
-              {RUN_SCHEMES.map((scheme) => (
+              {DEFAULT_RUN_SCHEMES.map((scheme) => (
                 <button
                   key={scheme}
                   id={`btn-divider-quick-run-${scheme.replace(/[^a-zA-Z0-9]/g, '-')}`}
@@ -264,7 +264,7 @@ export function SlideInspector({
               >
                 Option Run Game
               </button>
-              {PASS_TEMPO_BUCKETS.map((bucket) => (
+              {DEFAULT_PASS_TEMPO_BUCKETS.map((bucket) => (
                 <button
                   key={bucket}
                   id={`btn-divider-quick-title-${bucket}`}
@@ -294,7 +294,7 @@ export function SlideInspector({
               className="w-full rounded-lg border border-[#253D63] bg-[#0B172A] px-3 py-2 text-sm text-white outline-none focus:border-[#B91C1C]"
             />
             <div className="mt-2 flex flex-wrap gap-1.5">
-              {PROTECTIONS.map((prot) => (
+              {DEFAULT_PROTECTIONS.map((prot) => (
                 <button
                   key={prot}
                   id={`btn-divider-quick-prot-${prot.replace(/[^a-zA-Z0-9]/g, '-')}`}
@@ -1063,7 +1063,7 @@ export function SlideInspector({
                         <div className="truncate font-semibold">{play.metadata.name}</div>
                         <div className="truncate text-[10px] text-slate-400">
                           {getPlayCategory(play.metadata)} · {play.metadata.formationName} ·{' '}
-                          {play.metadata.tier}
+                          {play.metadata.personnel}
                         </div>
                       </div>
                     </label>

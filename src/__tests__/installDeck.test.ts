@@ -157,43 +157,19 @@ describe('installDeck utilities', () => {
       return p;
     });
 
-    expect(
-      resolveAssignmentRoleLabel('OL', play.canvas.offense, 'OL (5)', {
-        preferCustomOnly: true,
-      }),
-    ).toBe('OL (5)');
-    expect(
-      resolveAssignmentRoleLabel('W', play.canvas.offense, 'W (Weak WR)', {
-        preferCustomOnly: true,
-      }),
-    ).toBe('X');
-    expect(
-      resolveAssignmentRoleLabel('F', play.canvas.offense, 'F (FB / Weak Slot)', {
-        preferCustomOnly: true,
-      }),
-    ).toBe('W');
-    expect(
-      resolveAssignmentRoleLabel('RB', play.canvas.offense, 'RB', {
-        preferCustomOnly: true,
-      }),
-    ).toBe('B');
-    // Unchanged roleKey keeps default descriptive label in MetadataDrawer
-    expect(
-      resolveAssignmentRoleLabel('Z', play.canvas.offense, 'Z (Strong WR)', {
-        preferCustomOnly: true,
-      }),
-    ).toBe('Z (Strong WR)');
+    expect(resolveAssignmentRoleLabel('OL', play.canvas.offense, 'OL')).toBe('OL');
+    expect(resolveAssignmentRoleLabel('W', play.canvas.offense, 'W')).toBe('X');
+    expect(resolveAssignmentRoleLabel('F', play.canvas.offense, 'F')).toBe('W');
+    expect(resolveAssignmentRoleLabel('RB', play.canvas.offense, 'RB')).toBe('B');
+    // Unchanged roleKey returns clean player label without parenthetical suffixes
+    expect(resolveAssignmentRoleLabel('Z', play.canvas.offense, 'Z')).toBe('Z');
     // Uppercase formatting for 1-Play Install Cards
     expect(
       resolveAssignmentRoleLabel('Slot', play.canvas.offense, 'SLOT', {
         uppercase: true,
       }),
     ).toBe('Y');
-    // Missing offense falls back to default label
-    expect(
-      resolveAssignmentRoleLabel('W', undefined, 'W (Weak WR)', {
-        preferCustomOnly: true,
-      }),
-    ).toBe('W (Weak WR)');
+    // Missing offense falls back to clean default label
+    expect(resolveAssignmentRoleLabel('W', undefined, 'W')).toBe('W');
   });
 });

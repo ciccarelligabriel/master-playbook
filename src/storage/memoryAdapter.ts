@@ -1,7 +1,9 @@
 import type {
+  DefenseTemplate,
   FormationTemplate,
   InstallManifest,
   PlayDocument,
+  PlayTemplate,
   PlaybookConfig,
 } from '../types/playbook';
 import { createDefaultConfig } from '../utils/defaults';
@@ -15,6 +17,8 @@ export class MemoryStorageAdapter implements PlaybookStorageAdapter {
   private plays = new Map<string, PlayDocument>();
   private pngs = new Map<string, Blob>();
   private formations = new Map<string, FormationTemplate>();
+  private defenses = new Map<string, DefenseTemplate>();
+  private templates = new Map<string, PlayTemplate>();
   private installs = new Map<string, InstallManifest>();
   private brandLogos = new Map<string, Blob>();
 
@@ -61,6 +65,34 @@ export class MemoryStorageAdapter implements PlaybookStorageAdapter {
 
   async deleteFormation(formationId: string): Promise<void> {
     this.formations.delete(formationId);
+  }
+
+  async listDefenses(): Promise<DefenseTemplate[]> {
+    return Array.from(this.defenses.values())
+      .map((d) => structuredClone(d))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  async saveDefense(defense: DefenseTemplate): Promise<void> {
+    this.defenses.set(defense.id, structuredClone(defense));
+  }
+
+  async deleteDefense(defenseId: string): Promise<void> {
+    this.defenses.delete(defenseId);
+  }
+
+  async listTemplates(): Promise<PlayTemplate[]> {
+    return Array.from(this.templates.values())
+      .map((t) => structuredClone(t))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  async saveTemplate(template: PlayTemplate): Promise<void> {
+    this.templates.set(template.id, structuredClone(template));
+  }
+
+  async deleteTemplate(templateId: string): Promise<void> {
+    this.templates.delete(templateId);
   }
 
   async listInstalls(): Promise<InstallManifest[]> {

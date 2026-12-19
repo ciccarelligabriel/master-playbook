@@ -1,48 +1,109 @@
-import type {
-  BallPlacement,
-  DefenseFront,
-  DefensePlayer,
-  DefenseShellPreset,
-  FormationFamily,
-  FormationPlayerSlot,
-  MotionType,
-  PlayAssignments,
-  PlayCategory,
-  PlayDocument,
-  PlayFormationDetails,
-  PlayMetadata,
-  PlayMotionDetails,
-  PlayPlayer,
-  PlayProtectionDetails,
-  PlayRunDetails,
-  PlaybookConfig,
-  RunOptionConcept,
-  RunScheme,
+import {
+  DEFAULT_DIRECTIONS,
+  DEFAULT_MOTION_TYPES,
+  DEFAULT_PASS_TEMPO_BUCKETS,
+  DEFAULT_PERSONNEL_OPTIONS,
+  DEFAULT_PROTECTIONS,
+  DEFAULT_READ_FILTERS,
+  DEFAULT_ROUTE_STRUCTURES,
+  DEFAULT_RUN_OPTION_CONCEPTS,
+  DEFAULT_RUN_SCHEMES,
+  type BallPlacement,
+  type DefenseFront,
+  type DefensePlayer,
+  type DefenseShellPreset,
+  type DefenseTemplate,
+  type FilterOptionsConfig,
+  type FormationPlayerSlot,
+  type MotionType,
+  type PlayAssignments,
+  type PlayCategory,
+  type PlayDocument,
+  type PlayFormationDetails,
+  type PlayMetadata,
+  type PlayMotionDetails,
+  type PlayPlayer,
+  type PlayProtectionDetails,
+  type PlayRunDetails,
+  type PlaybookConfig,
+  type RunOptionConcept,
+  type RunScheme,
 } from '../types/playbook';
 import { getBallX, roundYard } from './fieldGeometry';
 
 export const ROUTE_COLOR_SWATCHES = [
-  { label: 'Primary (Crimson)', color: '#B91C1C' },
-  { label: 'Base (Navy)', color: '#0F223D' },
-  { label: 'Motion (Slate)', color: '#64748B' },
-  { label: 'Alert (Green)', color: '#15803D' },
+  { label: 'Red', fullLabel: 'Red (Primary)', color: '#DC2626' },
+  { label: 'Black', fullLabel: 'Black / Navy', color: '#0F172A' },
+  { label: 'Blue', fullLabel: 'Royal Blue', color: '#2563EB' },
+  { label: 'Green', fullLabel: 'Emerald Green', color: '#16A34A' },
+  { label: 'Orange', fullLabel: 'Vivid Orange', color: '#EA580C' },
+  { label: 'Purple', fullLabel: 'Purple', color: '#9333EA' },
 ] as const;
 
 export const PLAYER_COLOR_SWATCHES = [
-  '#0F223D',
-  '#B91C1C',
-  '#15803D',
-  '#1D4ED8',
-  '#475569',
-  '#D97706',
+  '#0F172A',
+  '#DC2626',
+  '#2563EB',
+  '#16A34A',
+  '#EA580C',
+  '#9333EA',
 ] as const;
 
 export const ZONE_COLOR_SWATCHES = [
   { label: 'Navy Tint', fill: '#0F223D', stroke: '#0F223D' },
-  { label: 'Crimson Tint', fill: '#B91C1C', stroke: '#B91C1C' },
-  { label: 'Amber Tint', fill: '#D97706', stroke: '#B45309' },
-  { label: 'Green Tint', fill: '#15803D', stroke: '#15803D' },
+  { label: 'Crimson Tint', fill: '#DC2626', stroke: '#DC2626' },
+  { label: 'Orange Tint', fill: '#EA580C', stroke: '#C2410C' },
+  { label: 'Green Tint', fill: '#16A34A', stroke: '#15803D' },
 ] as const;
+
+export function createDefaultFilterOptions(): FilterOptionsConfig {
+  return {
+    runSchemes: [...DEFAULT_RUN_SCHEMES],
+    runOptions: [...DEFAULT_RUN_OPTION_CONCEPTS],
+    motionTypes: [...DEFAULT_MOTION_TYPES],
+    passTempos: [...DEFAULT_PASS_TEMPO_BUCKETS],
+    readFilters: [...DEFAULT_READ_FILTERS],
+    routeStructures: [...DEFAULT_ROUTE_STRUCTURES],
+    protections: [...DEFAULT_PROTECTIONS],
+    personnel: [...DEFAULT_PERSONNEL_OPTIONS],
+    directions: [...DEFAULT_DIRECTIONS],
+    formationTags: [],
+    conceptTags: [],
+  };
+}
+
+export function resolveFilterOptions(
+  config?: PlaybookConfig | null,
+): FilterOptionsConfig {
+  const defaults = createDefaultFilterOptions();
+  const saved = config?.filterOptions;
+  if (!saved) return defaults;
+  return {
+    runSchemes: Array.isArray(saved.runSchemes) ? saved.runSchemes : defaults.runSchemes,
+    runOptions: Array.isArray(saved.runOptions) ? saved.runOptions : defaults.runOptions,
+    motionTypes: Array.isArray(saved.motionTypes)
+      ? saved.motionTypes
+      : defaults.motionTypes,
+    passTempos: Array.isArray(saved.passTempos) ? saved.passTempos : defaults.passTempos,
+    readFilters: Array.isArray(saved.readFilters)
+      ? saved.readFilters
+      : defaults.readFilters,
+    routeStructures: Array.isArray(saved.routeStructures)
+      ? saved.routeStructures
+      : defaults.routeStructures,
+    protections: Array.isArray(saved.protections)
+      ? saved.protections
+      : defaults.protections,
+    personnel: Array.isArray(saved.personnel) ? saved.personnel : defaults.personnel,
+    directions: Array.isArray(saved.directions) ? saved.directions : defaults.directions,
+    formationTags: Array.isArray(saved.formationTags)
+      ? saved.formationTags
+      : defaults.formationTags,
+    conceptTags: Array.isArray(saved.conceptTags)
+      ? saved.conceptTags
+      : defaults.conceptTags,
+  };
+}
 
 export function createDefaultConfig(): PlaybookConfig {
   const now = new Date().toISOString();
@@ -58,6 +119,7 @@ export function createDefaultConfig(): PlaybookConfig {
         slideBgColor: '#F3F4F6',
       },
     ],
+    filterOptions: createDefaultFilterOptions(),
     editorDefaults: {
       gridSnap: true,
       snapStepYards: 0.5,
@@ -364,6 +426,133 @@ export function createDefensePreset(
   return [...frontPlayers, ...secondary];
 }
 
+export function instantiateDefenseTemplate(
+  template: DefenseTemplate,
+  ballPlacement: BallPlacement,
+): DefensePlayer[] {
+  const ballX = getBallX(ballPlacement);
+  return template.players.map((slot) => ({
+    id: slot.id,
+    label: slot.label,
+    x: roundYard(Math.min(64, Math.max(1, ballX + slot.dxFromBall))),
+    y: slot.y,
+    group: slot.group,
+    shape: slot.shape,
+    fill: slot.fill,
+    stroke: slot.stroke,
+    textColor: slot.textColor,
+  }));
+}
+
+export function extractDefenseTemplateFromCanvas(
+  defense: DefensePlayer[],
+  ballPlacement: BallPlacement,
+  meta: {
+    id?: string;
+    name: string;
+    frontLabel?: string;
+    shellLabel?: string;
+    createdAt?: string;
+  },
+): DefenseTemplate {
+  const ballX = getBallX(ballPlacement);
+  const now = new Date().toISOString();
+  return {
+    schemaVersion: 1,
+    id: meta.id ?? crypto.randomUUID(),
+    name: meta.name.trim(),
+    frontLabel: meta.frontLabel?.trim() || undefined,
+    shellLabel: meta.shellLabel?.trim() || undefined,
+    players: defense.map((d) => ({
+      id: d.id,
+      label: d.label,
+      dxFromBall: roundYard(d.x - ballX),
+      y: d.y,
+      group: d.group,
+      shape: d.shape,
+      fill: d.fill,
+      stroke: d.stroke,
+      textColor: d.textColor,
+    })),
+    createdAt: meta.createdAt ?? now,
+    updatedAt: now,
+  };
+}
+
+export function createStarterDefenseTemplates(): DefenseTemplate[] {
+  const defs: Array<{
+    id: string;
+    name: string;
+    front: DefenseFront;
+    shell: DefenseShellPreset;
+    frontLabel: string;
+    shellLabel: string;
+  }> = [
+    {
+      id: 'starter-def-43-cover3',
+      name: '4-3 Cover 3 / 1-High',
+      front: '4-3',
+      shell: 'cover3',
+      frontLabel: '4-3',
+      shellLabel: 'Cover 3',
+    },
+    {
+      id: 'starter-def-43-cover2',
+      name: '4-3 Cover 2 / 2-High',
+      front: '4-3',
+      shell: 'cover2',
+      frontLabel: '4-3',
+      shellLabel: 'Cover 2',
+    },
+    {
+      id: 'starter-def-43-manfree',
+      name: '4-3 Man-Free',
+      front: '4-3',
+      shell: 'manfree',
+      frontLabel: '4-3',
+      shellLabel: 'Man-Free',
+    },
+    {
+      id: 'starter-def-34-cover3',
+      name: '3-4 Cover 3 / 1-High',
+      front: '3-4',
+      shell: 'cover3',
+      frontLabel: '3-4',
+      shellLabel: 'Cover 3',
+    },
+    {
+      id: 'starter-def-34-cover2',
+      name: '3-4 Cover 2 / 2-High',
+      front: '3-4',
+      shell: 'cover2',
+      frontLabel: '3-4',
+      shellLabel: 'Cover 2',
+    },
+    {
+      id: 'starter-def-34-manfree',
+      name: '3-4 Man-Free',
+      front: '3-4',
+      shell: 'manfree',
+      frontLabel: '3-4',
+      shellLabel: 'Man-Free',
+    },
+  ];
+  const createdAt = '2026-01-01T00:00:00.000Z';
+  return defs.map((spec) =>
+    extractDefenseTemplateFromCanvas(
+      createDefensePreset(spec.front, spec.shell, 'middle'),
+      'middle',
+      {
+        id: spec.id,
+        name: spec.name,
+        frontLabel: spec.frontLabel,
+        shellLabel: spec.shellLabel,
+        createdAt,
+      },
+    ),
+  );
+}
+
 export function createDefaultRunDetails(): PlayRunDetails {
   return {
     aimingPoint: '',
@@ -419,25 +608,6 @@ export function getShortRunScheme(scheme?: RunScheme): string {
   }
 }
 
-export function getShortFormationFamily(family?: FormationFamily): string {
-  switch (family) {
-    case 'Balanced (2x2 / 3x2)':
-      return 'Balanced';
-    case 'Trips (3x1 / 3x3)':
-      return 'Trips';
-    case 'Quads (4x1 / 4x2)':
-      return 'Quads';
-    case 'Empty':
-      return 'Empty';
-    case 'Heavy / 2-Back':
-      return 'Heavy';
-    case 'Bunch / Stack':
-      return 'Bunch';
-    default:
-      return 'Formation';
-  }
-}
-
 export function getShortMotionType(motion?: MotionType): string {
   switch (motion) {
     case 'Waggle (Forward)':
@@ -453,7 +623,7 @@ export function getShortMotionType(motion?: MotionType): string {
     case 'Return / Yo-Yo':
       return 'Return';
     default:
-      return 'Motion';
+      return motion?.trim() || 'Motion';
   }
 }
 
@@ -462,24 +632,20 @@ export function isRunOptionPlay(option?: RunOptionConcept): boolean {
 }
 
 /**
- * Resolves the display label for a positional assignment row using the current
- * canvas player's custom label (matched by stable `roleKey`) when renamed.
+ * Resolves the clean display label for a positional assignment row using the current
+ * canvas player's label (matched by stable `roleKey`).
  */
 export function resolveAssignmentRoleLabel(
   roleKey: keyof PlayAssignments,
   offense: readonly PlayPlayer[] | undefined,
   defaultLabel: string,
-  options?: { uppercase?: boolean; preferCustomOnly?: boolean },
+  options?: { uppercase?: boolean },
 ): string {
   if (roleKey === 'OL') return defaultLabel;
   const matched = offense?.find((p) => p.roleKey === roleKey);
-  const custom = matched?.label.trim();
-  if (!custom) return defaultLabel;
-  if (options?.uppercase) return custom.toUpperCase();
-  if (options?.preferCustomOnly) {
-    return custom !== roleKey ? custom : defaultLabel;
-  }
-  return custom;
+  const label = matched?.label.trim();
+  if (!label) return defaultLabel;
+  return options?.uppercase ? label.toUpperCase() : label;
 }
 
 export function createNewPlay(
@@ -505,7 +671,8 @@ export function createNewPlay(
       runScheme: 'Inside Zone (IZ)',
       runOption: 'None (Base Run)',
       runDetails: createDefaultRunDetails(),
-      tier: 'Tier 1 (Foundation)',
+      formationTags: [],
+      conceptTags: [],
       personnel: '10P',
       routeStructure: '3x2',
       protection: 'Half-Slide (Boundary Default)',

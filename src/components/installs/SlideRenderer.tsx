@@ -15,7 +15,6 @@ import type {
 } from '../../types/playbook';
 import {
   getPlayCategory,
-  getShortFormationFamily,
   getShortMotionType,
   getShortRunScheme,
   isRunOptionPlay,
@@ -728,7 +727,7 @@ function PlayCardSlide({
       : category === 'Formation'
         ? [
             'Formation',
-            play.metadata.formationFamily || 'Balanced',
+            play.metadata.formationTags?.join(', ') || play.metadata.formationName || 'Formation',
             play.metadata.routeStructure,
             play.metadata.personnel,
             play.metadata.direction,
@@ -781,7 +780,7 @@ function PlayCardSlide({
           .join(' · ')
       : category === 'Formation'
         ? [
-            getShortFormationFamily(play.metadata.formationFamily),
+            play.metadata.formationTags?.[0] || play.metadata.formationName || 'Formation',
             play.metadata.routeStructure,
           ]
             .filter(Boolean)
@@ -796,7 +795,7 @@ function PlayCardSlide({
     category === 'Run'
       ? `Scheme: ${play.metadata.runScheme ?? 'Run'}`
       : category === 'Formation'
-        ? `Type: ${play.metadata.formationFamily ?? 'Balanced'}`
+        ? `Tags: ${play.metadata.formationTags?.join(', ') || '—'}`
         : category === 'Motion'
           ? `Motion: ${play.metadata.motionType ?? 'Motion'}`
           : category === 'Pass Protection'
@@ -878,7 +877,7 @@ function PlayCardSlide({
         brandLogoUrl={brandLogoUrl}
         title={displayTitle}
         subtitle={metaLine}
-        badgeText={play.metadata.tier}
+        badgeText={`${category} · ${play.metadata.personnel}`}
         slideNumber={slideNumber}
         totalSlides={totalSlides}
       />
@@ -1263,8 +1262,6 @@ function PlayGridSlide({
             );
           }
 
-          const isTier1 = play.metadata.tier.startsWith('Tier 1');
-
           return (
             <div
               key={`${play.id}-${index}`}
@@ -1318,7 +1315,10 @@ function PlayGridSlide({
                         return `${play.metadata.formationName} · ${getShortRunScheme(play.metadata.runScheme)}${isRunOptionPlay(play.metadata.runOption) ? ` · ${play.metadata.runOption}` : ''}`;
                       }
                       if (cat === 'Formation') {
-                        return `Formation · ${getShortFormationFamily(play.metadata.formationFamily)} · ${play.metadata.routeStructure}`;
+                        const tagSummary =
+                          play.metadata.formationTags?.slice(0, 2).join(', ') ||
+                          play.metadata.formationName;
+                        return `Formation · ${tagSummary} · ${play.metadata.routeStructure}`;
                       }
                       if (cat === 'Motion') {
                         return `Motion · ${getShortMotionType(play.metadata.motionType)}`;
@@ -1333,8 +1333,8 @@ function PlayGridSlide({
                 <span
                   style={{
                     flexShrink: 0,
-                    backgroundColor: isTier1 ? brand.accentColor : '#334155',
-                    color: isTier1 ? accentText : '#FFFFFF',
+                    backgroundColor: brand.accentColor,
+                    color: accentText,
                     borderRadius: 8,
                     padding: '4px 12px',
                     fontSize: 14,
@@ -1343,7 +1343,7 @@ function PlayGridSlide({
                     letterSpacing: '0.05em',
                   }}
                 >
-                  {isTier1 ? 'Tier 1' : 'Tier 2'}
+                  {play.metadata.personnel}
                 </span>
               </div>
 

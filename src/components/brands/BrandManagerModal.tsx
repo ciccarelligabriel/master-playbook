@@ -557,7 +557,7 @@ export function BrandManagerModal({
                     className="rounded px-2 py-0.5 text-[10px] font-bold text-white uppercase"
                     style={{ backgroundColor: safeAccent }}
                   >
-                    Tier 1
+                    10P
                   </span>
                 </div>
                 <div className="grid grid-cols-3 gap-2.5 p-3">

@@ -15,7 +15,6 @@ import type {
 } from '../types/playbook';
 import {
   getPlayCategory,
-  getShortFormationFamily,
   getShortMotionType,
   getShortRunScheme,
   isRunOptionPlay,
@@ -604,7 +603,7 @@ function drawPlayCardSlide(
       : category === 'Formation'
         ? [
             'Formation',
-            play.metadata.formationFamily || 'Balanced',
+            play.metadata.formationTags?.join(', ') || play.metadata.formationName || 'Formation',
             play.metadata.routeStructure,
             play.metadata.personnel,
             play.metadata.direction,
@@ -642,7 +641,7 @@ function drawPlayCardSlide(
     logoImg,
     displayTitle,
     metaLine,
-    play.metadata.tier,
+    `${category} · ${play.metadata.personnel}`,
     slideNumber,
     totalSlides,
   );
@@ -728,7 +727,10 @@ function drawPlayCardSlide(
           .filter(Boolean)
           .join(' · ')
       : category === 'Formation'
-        ? [getShortFormationFamily(play.metadata.formationFamily), play.metadata.routeStructure]
+        ? [
+            play.metadata.formationTags?.[0] || play.metadata.formationName || 'Formation',
+            play.metadata.routeStructure,
+          ]
             .filter(Boolean)
             .join(' · ')
         : category === 'Motion'
@@ -755,7 +757,7 @@ function drawPlayCardSlide(
     category === 'Run'
       ? `Scheme: ${play.metadata.runScheme ?? 'Run'}`
       : category === 'Formation'
-        ? `Type: ${play.metadata.formationFamily ?? 'Balanced'}`
+        ? `Tags: ${play.metadata.formationTags?.join(', ') || '—'}`
         : category === 'Motion'
           ? `Motion: ${play.metadata.motionType ?? 'Motion'}`
           : category === 'Pass Protection'
@@ -1009,7 +1011,6 @@ function drawPlayGridSlide(
     ctx.lineTo(x + cellW, y + 66);
     ctx.stroke();
 
-    const isTier1 = play.metadata.tier.startsWith('Tier 1');
     fillRoundedRect(
       ctx,
       x + cellW - 96,
@@ -1017,14 +1018,14 @@ function drawPlayGridSlide(
       78,
       30,
       8,
-      isTier1 ? brand.accentColor : '#334155',
+      brand.accentColor,
     );
     ctx.save();
-    ctx.fillStyle = isTier1 ? accentText : '#FFFFFF';
+    ctx.fillStyle = accentText;
     ctx.font = `800 14px ${FONT_SANS}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(isTier1 ? 'TIER 1' : 'TIER 2', x + cellW - 57, y + 33);
+    ctx.fillText(play.metadata.personnel.toUpperCase(), x + cellW - 57, y + 33);
 
     ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
@@ -1037,7 +1038,7 @@ function drawPlayGridSlide(
       cat === 'Run'
         ? `${play.metadata.formationName} · ${getShortRunScheme(play.metadata.runScheme)}${isRunOptionPlay(play.metadata.runOption) ? ` · ${play.metadata.runOption}` : ''}`
         : cat === 'Formation'
-          ? `Formation · ${getShortFormationFamily(play.metadata.formationFamily)} · ${play.metadata.routeStructure}`
+          ? `Formation · ${play.metadata.formationTags?.slice(0, 2).join(', ') || play.metadata.formationName} · ${play.metadata.routeStructure}`
           : cat === 'Motion'
             ? `Motion · ${getShortMotionType(play.metadata.motionType)}`
             : cat === 'Pass Protection'

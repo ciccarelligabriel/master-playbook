@@ -3,6 +3,8 @@ import {
   ChevronDown,
   FlipHorizontal2,
   Grid,
+  LayoutTemplate,
+  Plus,
   Redo2,
   Save,
   Search,
@@ -14,11 +16,13 @@ import {
 import { useMemo, useState } from 'react';
 import type {
   BallPlacement,
-  DefenseFront,
-  DefenseShellPreset,
+  BlockingSchemeTemplate,
+  DefenseTemplate,
   FieldView,
   FormationTemplate,
   Personnel,
+  PlayTemplate,
+  RouteTemplate,
 } from '../../types/playbook';
 
 interface CanvasToolbarProps {
@@ -28,13 +32,14 @@ interface CanvasToolbarProps {
   snapStepYards: 0.5 | 1;
   showDefense: boolean;
   includeDefenseInExport: boolean;
-  defenseFront: DefenseFront;
-  defensePreset: DefenseShellPreset;
+  activeDefenseTemplateId?: string;
   canUndo: boolean;
   canRedo: boolean;
   isDirty: boolean;
   isSaving: boolean;
   savedFormations: FormationTemplate[];
+  savedDefenses: DefenseTemplate[];
+  templates: PlayTemplate[];
   onChangeFieldView: (view: FieldView) => void;
   onChangeBallPlacement: (placement: BallPlacement) => void;
   onToggleGridSnap: () => void;
@@ -44,10 +49,15 @@ interface CanvasToolbarProps {
   onApplySavedFormation: (formation: FormationTemplate) => void;
   onDeleteSavedFormation: (formationId: string) => void;
   onOpenSaveFormation: () => void;
+  onApplyBlockingScheme: (scheme: BlockingSchemeTemplate, flipHorizontal: boolean) => void;
+  onDeleteTemplate: (templateId: string) => void;
+  onOpenSaveBlockingScheme: () => void;
   onToggleDefense: () => void;
   onToggleIncludeDefenseExport: () => void;
-  onChangeDefenseFront: (front: DefenseFront) => void;
-  onChangeDefensePreset: (preset: DefenseShellPreset) => void;
+  onApplyDefenseTemplate: (template: DefenseTemplate) => void;
+  onDeleteDefenseTemplate: (defenseId: string) => void;
+  onAddDefender: () => void;
+  onOpenSaveDefense: () => void;
   onMirrorPlay: () => void;
   onSavePlay: () => void;
 }
@@ -59,13 +69,14 @@ export function CanvasToolbar({
   snapStepYards,
   showDefense,
   includeDefenseInExport,
-  defenseFront,
-  defensePreset,
+  activeDefenseTemplateId,
   canUndo,
   canRedo,
   isDirty,
   isSaving,
   savedFormations,
+  savedDefenses,
+  templates,
   onChangeFieldView,
   onChangeBallPlacement,
   onToggleGridSnap,
@@ -75,10 +86,15 @@ export function CanvasToolbar({
   onApplySavedFormation,
   onDeleteSavedFormation,
   onOpenSaveFormation,
+  onApplyBlockingScheme,
+  onDeleteTemplate,
+  onOpenSaveBlockingScheme,
   onToggleDefense,
   onToggleIncludeDefenseExport,
-  onChangeDefenseFront,
-  onChangeDefensePreset,
+  onApplyDefenseTemplate,
+  onDeleteDefenseTemplate,
+  onAddDefender,
+  onOpenSaveDefense,
   onMirrorPlay,
   onSavePlay,
 }: CanvasToolbarProps) {
@@ -88,10 +104,27 @@ export function CanvasToolbar({
     Personnel | 'All'
   >('All');
 
+  const [templatesMenuOpen, setTemplatesMenuOpen] = useState(false);
+  const [templatesTab, setTemplatesTab] = useState<'blocking' | 'routes'>('blocking');
+  const [templateSearch, setTemplateSearch] = useState('');
+
+  const [defenseMenuOpen, setDefenseMenuOpen] = useState(false);
+  const [defenseSearch, setDefenseSearch] = useState('');
+
   const closeFormationMenu = () => {
     setFormationMenuOpen(false);
     setFormationSearch('');
     setFormationPersonnelFilter('All');
+  };
+
+  const closeTemplatesMenu = () => {
+    setTemplatesMenuOpen(false);
+    setTemplateSearch('');
+  };
+
+  const closeDefenseMenu = () => {
+    setDefenseMenuOpen(false);
+    setDefenseSearch('');
   };
 
   const sortedFormations = useMemo(
@@ -130,9 +163,58 @@ export function CanvasToolbar({
     });
   }, [sortedFormations, formationSearch, formationPersonnelFilter]);
 
+  const blockingSchemes = useMemo(
+    () =>
+      templates
+        .filter((t): t is BlockingSchemeTemplate => t.kind === 'blocking')
+        .filter((t) => {
+          const q = templateSearch.trim().toLowerCase();
+          if (!q) return true;
+          return (
+            t.name.toLowerCase().includes(q) ||
+            t.schemeType.toLowerCase().includes(q)
+          );
+        }),
+    [templates, templateSearch],
+  );
+
+  const routeTemplates = useMemo(
+    () =>
+      templates
+        .filter((t): t is RouteTemplate => t.kind === 'route')
+        .filter((t) => {
+          const q = templateSearch.trim().toLowerCase();
+          if (!q) return true;
+          return (
+            t.name.toLowerCase().includes(q) ||
+            t.category.toLowerCase().includes(q)
+          );
+        }),
+    [templates, templateSearch],
+  );
+
+  const filteredDefenses = useMemo(() => {
+    const q = defenseSearch.trim().toLowerCase();
+    return [...savedDefenses]
+      .sort((a, b) =>
+        a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }),
+      )
+      .filter((d) => {
+        if (!q) return true;
+        return [d.name, d.frontLabel ?? '', d.shellLabel ?? '']
+          .join(' ')
+          .toLowerCase()
+          .includes(q);
+      });
+  }, [savedDefenses, defenseSearch]);
+
+  const activeDefenseName = savedDefenses.find(
+    (d) => d.id === activeDefenseTemplateId,
+  )?.name;
+
   return (
     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#253D63] bg-[#162C4E] px-3 py-2 text-xs">
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center gap-1.5">
         {/* Field View */}
         <label className="flex items-center gap-1.5 rounded-lg border border-[#253D63] bg-[#0B172A] px-2 py-1 text-[11px] font-medium text-slate-300">
           <span className="text-slate-400">Field</span>
@@ -243,6 +325,8 @@ export function CanvasToolbar({
             id="btn-formations-menu"
             type="button"
             onClick={() => {
+              closeTemplatesMenu();
+              closeDefenseMenu();
               if (formationMenuOpen) {
                 closeFormationMenu();
               } else {
@@ -251,7 +335,7 @@ export function CanvasToolbar({
             }}
             className="flex items-center gap-1 rounded-lg border border-[#253D63] bg-[#0B172A] px-2.5 py-1.5 text-[11px] font-semibold text-slate-200 hover:border-slate-400"
           >
-            <span>Load Formation</span>
+            <span>Formations</span>
             <ChevronDown className="h-3 w-3 text-slate-400" />
           </button>
           <button
@@ -262,17 +346,13 @@ export function CanvasToolbar({
             className="flex items-center gap-1 rounded-lg border border-[#253D63] bg-[#0B172A] px-2 py-1.5 text-[11px] font-semibold text-slate-200 hover:border-slate-400 hover:text-white"
           >
             <BookmarkPlus className="h-3.5 w-3.5 text-amber-400" />
-            <span className="hidden xl:inline">Save Formation</span>
+            <span className="hidden 2xl:inline">Save Form</span>
           </button>
 
           {formationMenuOpen && (
             <>
-              <div
-                className="fixed inset-0 z-30"
-                onClick={closeFormationMenu}
-              />
+              <div className="fixed inset-0 z-30" onClick={closeFormationMenu} />
               <div className="absolute top-full left-0 z-40 mt-1.5 flex w-80 flex-col overflow-hidden rounded-xl border border-[#253D63] bg-[#0F223D] shadow-2xl">
-                {/* Pinned Header & Search Bar */}
                 <div className="space-y-2 border-b border-[#253D63] bg-[#0B172A]/60 p-2.5">
                   <div className="flex items-center justify-between px-0.5">
                     <p className="text-[10px] font-bold tracking-wider text-amber-400 uppercase">
@@ -351,7 +431,6 @@ export function CanvasToolbar({
                   )}
                 </div>
 
-                {/* Scrollable Formations List */}
                 <div className="max-h-80 overflow-y-auto p-1.5">
                   {savedFormations.length === 0 ? (
                     <div className="px-3 py-6 text-center text-xs text-slate-400">
@@ -359,26 +438,12 @@ export function CanvasToolbar({
                         No saved formations yet
                       </p>
                       <p className="mt-1 text-[11px]">
-                        Arrange players and click{' '}
-                        <span className="font-semibold text-amber-300">
-                          Save Formation
-                        </span>{' '}
-                        to build your library.
+                        Arrange players and click Save Form to build your library.
                       </p>
                     </div>
                   ) : filteredFormations.length === 0 ? (
                     <div className="px-3 py-6 text-center text-xs text-slate-400">
                       <p>No formations match your filter.</p>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setFormationSearch('');
-                          setFormationPersonnelFilter('All');
-                        }}
-                        className="mt-2 rounded-md border border-[#253D63] bg-[#162C4E] px-2.5 py-1 text-[11px] font-semibold text-white hover:border-slate-400"
-                      >
-                        Clear filter
-                      </button>
                     </div>
                   ) : (
                     <div className="space-y-0.5">
@@ -424,8 +489,187 @@ export function CanvasToolbar({
           )}
         </div>
 
-        {/* Defense Overlay Toggle & Presets */}
-        <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-[#253D63] bg-[#0B172A] px-2 py-1">
+        {/* OL / Schemes Templates Dropdown + Save OL */}
+        <div className="relative flex items-center gap-1">
+          <button
+            id="btn-templates-menu"
+            type="button"
+            onClick={() => {
+              closeFormationMenu();
+              closeDefenseMenu();
+              if (templatesMenuOpen) {
+                closeTemplatesMenu();
+              } else {
+                setTemplatesMenuOpen(true);
+              }
+            }}
+            className="flex items-center gap-1 rounded-lg border border-[#253D63] bg-[#0B172A] px-2.5 py-1.5 text-[11px] font-semibold text-sky-200 hover:border-sky-400/70 hover:text-white"
+          >
+            <LayoutTemplate className="h-3.5 w-3.5 text-sky-400" />
+            <span>OL / Schemes</span>
+            <ChevronDown className="h-3 w-3 text-slate-400" />
+          </button>
+          <button
+            id="btn-save-ol-scheme"
+            type="button"
+            onClick={onOpenSaveBlockingScheme}
+            title="Save Current OL Blocking Lines as a Reusable Template (/templates/)"
+            className="flex items-center gap-1 rounded-lg border border-[#253D63] bg-[#0B172A] px-2 py-1.5 text-[11px] font-semibold text-slate-200 hover:border-sky-400/70 hover:text-white"
+          >
+            <BookmarkPlus className="h-3.5 w-3.5 text-sky-400" />
+            <span className="hidden 2xl:inline">Save OL</span>
+          </button>
+
+          {templatesMenuOpen && (
+            <>
+              <div className="fixed inset-0 z-30" onClick={closeTemplatesMenu} />
+              <div className="absolute top-full left-0 z-40 mt-1.5 flex w-84 flex-col overflow-hidden rounded-xl border border-[#253D63] bg-[#0F223D] shadow-2xl">
+                <div className="space-y-2 border-b border-[#253D63] bg-[#0B172A]/60 p-2.5">
+                  <div className="flex items-center gap-1 rounded-lg bg-[#0F223D] p-0.5">
+                    <button
+                      type="button"
+                      onClick={() => setTemplatesTab('blocking')}
+                      className={`flex-1 rounded-md py-1 text-[11px] font-semibold transition ${
+                        templatesTab === 'blocking'
+                          ? 'bg-sky-600 text-white'
+                          : 'text-slate-300 hover:text-white'
+                      }`}
+                    >
+                      OL Schemes
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setTemplatesTab('routes')}
+                      className={`flex-1 rounded-md py-1 text-[11px] font-semibold transition ${
+                        templatesTab === 'routes'
+                          ? 'bg-sky-600 text-white'
+                          : 'text-slate-300 hover:text-white'
+                      }`}
+                    >
+                      Saved Routes
+                    </button>
+                  </div>
+
+                  <div className="relative">
+                    <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                    <input
+                      id="input-template-search"
+                      type="text"
+                      autoFocus
+                      value={templateSearch}
+                      onChange={(e) => setTemplateSearch(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Escape') {
+                          e.preventDefault();
+                          closeTemplatesMenu();
+                        }
+                      }}
+                      placeholder={
+                        templatesTab === 'blocking'
+                          ? 'Search blocking schemes...'
+                          : 'Search saved routes...'
+                      }
+                      className="w-full rounded-lg border border-[#253D63] bg-[#0B172A] py-1.5 pr-7 pl-8 text-xs text-white placeholder-slate-400 outline-none focus:border-sky-400"
+                    />
+                  </div>
+                </div>
+
+                <div className="max-h-80 overflow-y-auto p-1.5">
+                  {templatesTab === 'blocking' ? (
+                    blockingSchemes.length === 0 ? (
+                      <p className="px-3 py-6 text-center text-xs text-slate-400">
+                        No blocking schemes found. Draw OL lines and click Save OL.
+                      </p>
+                    ) : (
+                      <div className="space-y-0.5">
+                        {blockingSchemes.map((scheme) => (
+                          <div
+                            key={scheme.id}
+                            className="flex items-center justify-between gap-1 rounded-lg px-2 py-1.5 hover:bg-[#162C4E]"
+                          >
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onApplyBlockingScheme(scheme, false);
+                                closeTemplatesMenu();
+                              }}
+                              className="min-w-0 flex-1 text-left"
+                            >
+                              <div className="truncate text-xs font-medium text-white">
+                                {scheme.name}
+                              </div>
+                              <div className="truncate text-[10px] text-slate-400">
+                                {scheme.schemeType} · {scheme.rules.length} players
+                              </div>
+                            </button>
+                            <button
+                              type="button"
+                              title="Flip & Insert (mirror Left ↔ Right)"
+                              aria-label={`Flip and insert ${scheme.name}`}
+                              onClick={() => {
+                                onApplyBlockingScheme(scheme, true);
+                                closeTemplatesMenu();
+                              }}
+                              className="shrink-0 rounded p-1 text-amber-300 hover:bg-amber-950/60 hover:text-amber-200"
+                            >
+                              <FlipHorizontal2 className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              aria-label={`Delete blocking scheme ${scheme.name}`}
+                              onClick={() => onDeleteTemplate(scheme.id)}
+                              className="shrink-0 rounded p-1 text-slate-400 hover:text-red-400"
+                            >
+                              <Trash2 className="h-3 w-3" />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )
+                  ) : routeTemplates.length === 0 ? (
+                    <p className="px-3 py-6 text-center text-xs text-slate-400">
+                      No saved routes found. Click a player on the canvas to quick-fill or
+                      select a route to save it.
+                    </p>
+                  ) : (
+                    <div className="space-y-1">
+                      <p className="px-2 pt-1 text-[10px] text-slate-400">
+                        Click any offensive player on the canvas to stamp a route.
+                      </p>
+                      {routeTemplates.map((tpl) => (
+                        <div
+                          key={tpl.id}
+                          className="flex items-center justify-between gap-1 rounded-lg px-2 py-1.5 hover:bg-[#162C4E]"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <div className="truncate text-xs font-medium text-white">
+                              {tpl.name}
+                            </div>
+                            <div className="truncate text-[10px] text-slate-400">
+                              {tpl.category}
+                              {tpl.autoMirrorBySide ? ' · Auto-mirror' : ''}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            aria-label={`Delete route template ${tpl.name}`}
+                            onClick={() => onDeleteTemplate(tpl.id)}
+                            className="shrink-0 rounded p-1 text-slate-400 hover:text-red-400"
+                          >
+                            <Trash2 className="h-3 w-3" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </>
+          )}
+        </div>
+
+        {/* Editable Defense Templates Overlay */}
+        <div className="relative flex flex-wrap items-center gap-1 rounded-lg border border-[#253D63] bg-[#0B172A] px-1.5 py-1">
           <button
             id="btn-toggle-defense"
             type="button"
@@ -442,43 +686,50 @@ export function CanvasToolbar({
 
           {showDefense && (
             <>
-              <select
-                id="select-defense-front"
-                aria-label="Defensive front"
-                value={defenseFront}
-                onChange={(e) => onChangeDefenseFront(e.target.value as DefenseFront)}
-                className="bg-transparent text-[11px] font-semibold text-slate-200 outline-none"
+              <button
+                id="btn-defense-menu"
+                type="button"
+                onClick={() => {
+                  closeFormationMenu();
+                  closeTemplatesMenu();
+                  if (defenseMenuOpen) {
+                    closeDefenseMenu();
+                  } else {
+                    setDefenseMenuOpen(true);
+                  }
+                }}
+                className="flex max-w-[155px] items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-semibold text-slate-200 hover:bg-[#162C4E] hover:text-white"
               >
-                <option value="4-3" className="bg-[#0F223D]">
-                  4-3
-                </option>
-                <option value="3-4" className="bg-[#0F223D]">
-                  3-4
-                </option>
-              </select>
+                <span className="truncate">
+                  {activeDefenseName ?? 'Load Defense'}
+                </span>
+                <ChevronDown className="h-3 w-3 shrink-0 text-slate-400" />
+              </button>
 
-              <select
-                id="select-defense-shell"
-                aria-label="Defensive shell preset"
-                value={defensePreset}
-                onChange={(e) =>
-                  onChangeDefensePreset(e.target.value as DefenseShellPreset)
-                }
-                className="bg-transparent text-[11px] font-semibold text-slate-200 outline-none"
+              <button
+                id="btn-add-defender"
+                type="button"
+                onClick={onAddDefender}
+                title="Add a defender to the canvas"
+                className="flex items-center gap-0.5 rounded border border-[#253D63] bg-[#162C4E] px-1.5 py-0.5 text-[10px] font-semibold text-slate-200 hover:border-slate-400 hover:text-white"
               >
-                <option value="cover3" className="bg-[#0F223D]">
-                  Cover 3 / 1-High
-                </option>
-                <option value="cover2" className="bg-[#0F223D]">
-                  Cover 2 / 2-High
-                </option>
-                <option value="manfree" className="bg-[#0F223D]">
-                  Man-Free
-                </option>
-              </select>
+                <Plus className="h-3 w-3" />
+                <span>Def</span>
+              </button>
+
+              <button
+                id="btn-save-defense"
+                type="button"
+                onClick={onOpenSaveDefense}
+                title="Save or overwrite this defense template (/defenses/)"
+                className="flex items-center gap-1 rounded border border-[#253D63] bg-[#162C4E] px-1.5 py-0.5 text-[10px] font-semibold text-emerald-300 hover:border-emerald-400 hover:text-emerald-200"
+              >
+                <BookmarkPlus className="h-3 w-3" />
+                <span className="hidden xl:inline">Save</span>
+              </button>
 
               <label
-                className="flex cursor-pointer items-center gap-1 border-l border-[#253D63] pl-1.5 text-[11px] text-slate-300"
+                className="flex cursor-pointer items-center gap-1 border-l border-[#253D63] pl-1.5 text-[10px] text-slate-300"
                 title="Include defensive players when exporting PNG"
               >
                 <input
@@ -488,8 +739,96 @@ export function CanvasToolbar({
                   onChange={onToggleIncludeDefenseExport}
                   className="accent-[#B91C1C]"
                 />
-                <span>Export Def</span>
+                <span>Export</span>
               </label>
+
+              {defenseMenuOpen && (
+                <>
+                  <div className="fixed inset-0 z-30" onClick={closeDefenseMenu} />
+                  <div className="absolute top-full left-0 z-40 mt-1.5 flex w-72 flex-col overflow-hidden rounded-xl border border-[#253D63] bg-[#0F223D] shadow-2xl">
+                    <div className="space-y-2 border-b border-[#253D63] bg-[#0B172A]/60 p-2.5">
+                      <div className="flex items-center justify-between">
+                        <p className="text-[10px] font-bold tracking-wider text-red-400 uppercase">
+                          Saved Defenses
+                        </p>
+                        <span className="font-mono text-[10px] text-slate-400">
+                          {filteredDefenses.length} / {savedDefenses.length}
+                        </span>
+                      </div>
+                      <div className="relative">
+                        <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                        <input
+                          id="input-defense-search"
+                          type="text"
+                          autoFocus
+                          value={defenseSearch}
+                          onChange={(e) => setDefenseSearch(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Escape') {
+                              e.preventDefault();
+                              closeDefenseMenu();
+                            }
+                          }}
+                          placeholder="Search defenses..."
+                          className="w-full rounded-lg border border-[#253D63] bg-[#0B172A] py-1.5 pr-7 pl-8 text-xs text-white placeholder-slate-400 outline-none focus:border-red-400"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="max-h-72 overflow-y-auto p-1.5">
+                      {filteredDefenses.length === 0 ? (
+                        <p className="px-3 py-5 text-center text-xs text-slate-400">
+                          No saved defenses yet. Arrange defenders and click Save.
+                        </p>
+                      ) : (
+                        <div className="space-y-0.5">
+                          {filteredDefenses.map((def) => {
+                            const isCurrent = def.id === activeDefenseTemplateId;
+                            return (
+                              <div
+                                key={def.id}
+                                className={`flex items-center justify-between gap-1 rounded-lg px-2 py-1.5 ${
+                                  isCurrent ? 'bg-[#1E3A64]' : 'hover:bg-[#162C4E]'
+                                }`}
+                              >
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    onApplyDefenseTemplate(def);
+                                    closeDefenseMenu();
+                                  }}
+                                  className="min-w-0 flex-1 text-left"
+                                >
+                                  <div className="truncate text-xs font-medium text-white">
+                                    {def.name}
+                                  </div>
+                                  <div className="truncate text-[10px] text-slate-400">
+                                    {[
+                                      def.frontLabel,
+                                      def.shellLabel,
+                                      `${def.players.length} players`,
+                                    ]
+                                      .filter(Boolean)
+                                      .join(' · ')}
+                                  </div>
+                                </button>
+                                <button
+                                  type="button"
+                                  aria-label={`Delete defense ${def.name}`}
+                                  onClick={() => onDeleteDefenseTemplate(def.id)}
+                                  className="shrink-0 rounded p-1 text-slate-400 hover:text-red-400"
+                                >
+                                  <Trash2 className="h-3 w-3" />
+                                </button>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </>
+              )}
             </>
           )}
         </div>
@@ -502,7 +841,7 @@ export function CanvasToolbar({
           type="button"
           onClick={onMirrorPlay}
           title="1-Click Horizontal Mirror / Flip (Base ↔ Flip)"
-          className="flex items-center gap-1.5 rounded-lg border border-[#253D63] bg-[#0B172A] px-3 py-1.5 text-[11px] font-semibold text-amber-300 transition hover:border-amber-400/70 hover:bg-[#0B172A]/80"
+          className="flex items-center gap-1.5 rounded-lg border border-[#253D63] bg-[#0B172A] px-2.5 py-1.5 text-[11px] font-semibold text-amber-300 transition hover:border-amber-400/70 hover:bg-[#0B172A]/80"
         >
           <FlipHorizontal2 className="h-3.5 w-3.5" />
           <span>Mirror / Flip</span>
@@ -513,7 +852,7 @@ export function CanvasToolbar({
           type="button"
           disabled={isSaving}
           onClick={onSavePlay}
-          className="flex items-center gap-1.5 rounded-lg bg-[#B91C1C] px-4 py-1.5 text-xs font-bold text-white shadow transition hover:bg-[#991B1B] disabled:opacity-60"
+          className="flex items-center gap-1.5 rounded-lg bg-[#B91C1C] px-3.5 py-1.5 text-xs font-bold text-white shadow transition hover:bg-[#991B1B] disabled:opacity-60"
         >
           <Save className="h-3.5 w-3.5" />
           <span>{isSaving ? 'Saving...' : isDirty ? 'Save Play *' : 'Save Play'}</span>

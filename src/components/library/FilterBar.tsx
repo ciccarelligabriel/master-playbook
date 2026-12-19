@@ -1,30 +1,47 @@
-import { ChevronDown, ChevronUp, Filter, RotateCcw, Search, X } from 'lucide-react';
+import {
+  ChevronDown,
+  ChevronUp,
+  Filter,
+  Plus,
+  RotateCcw,
+  Search,
+  SlidersHorizontal,
+  X,
+} from 'lucide-react';
 import { useState } from 'react';
 import {
-  ACTIVE_RUN_OPTION_FILTERS,
-  DIRECTIONS,
-  FORMATION_FAMILIES,
-  MOTION_TYPES,
-  PASS_TEMPO_BUCKETS,
-  PERSONNEL_OPTIONS,
   PLAY_CATEGORIES,
-  PROTECTIONS,
-  READ_FILTERS,
-  ROUTE_STRUCTURES,
-  RUN_SCHEMES,
-  TIERS,
+  type FilterOptionsConfig,
   type FilterState,
   type PlayCategory,
 } from '../../types/playbook';
-import { countActiveFilters, toggleFilterValue } from '../../utils/filterPlays';
+import {
+  countActiveFilters,
+  mergeUniqueOptions,
+  toggleFilterValue,
+} from '../../utils/filterPlays';
 
 interface FilterBarProps {
   filters: FilterState;
+  filterOptions: FilterOptionsConfig;
+  usedTags: { formationTags: string[]; conceptTags: string[] };
+  usedCategoryValues: {
+    runSchemes: string[];
+    runOptions: string[];
+    motionTypes: string[];
+    passTempos: string[];
+    readFilters: string[];
+    routeStructures: string[];
+    protections: string[];
+    personnel: string[];
+    directions: string[];
+  };
   totalCount: number;
   filteredCount: number;
   categoryCounts?: Partial<Record<PlayCategory, number>>;
   onChange: (next: FilterState) => void;
   onClearAll: () => void;
+  onOpenFilterManager: () => void;
 }
 
 const CATEGORY_ACTIVE_STYLES: Record<PlayCategory, string> = {
@@ -35,29 +52,32 @@ const CATEGORY_ACTIVE_STYLES: Record<PlayCategory, string> = {
   'Pass Protection': 'border-emerald-500 bg-emerald-600 text-white shadow-sm',
 };
 
-interface ChipGroupProps<T extends string> {
+interface ChipGroupProps {
   groupKey: string;
   label: string;
-  options: readonly T[];
-  selected: T[];
+  options: readonly string[];
+  selected: string[];
   activeClassName?: string;
-  onToggle: (value: T) => void;
+  emptyAction?: { label: string; onClick: () => void };
+  onToggle: (value: string) => void;
 }
 
-function ChipGroup<T extends string>({
+function ChipGroup({
   groupKey,
   label,
   options,
   selected,
   activeClassName = 'border-[#B91C1C] bg-[#B91C1C] text-white shadow-sm',
+  emptyAction,
   onToggle,
-}: ChipGroupProps<T>) {
+}: ChipGroupProps) {
+  if (options.length === 0 && !emptyAction) return null;
   return (
     <div className="flex flex-wrap items-center gap-1.5">
       <span className="w-28 shrink-0 text-[11px] font-semibold tracking-wider text-slate-400 uppercase">
         {label}
       </span>
-      <div className="flex flex-wrap gap-1.5">
+      <div className="flex flex-wrap items-center gap-1.5">
         {options.map((opt) => {
           const active = selected.includes(opt);
           const slug = opt.replace(/[^a-zA-Z0-9]/g, '-').toLowerCase();
@@ -78,6 +98,16 @@ function ChipGroup<T extends string>({
             </button>
           );
         })}
+        {options.length === 0 && emptyAction && (
+          <button
+            type="button"
+            onClick={emptyAction.onClick}
+            className="inline-flex items-center gap-1 rounded-md border border-dashed border-[#253D63] bg-[#0B172A]/50 px-2.5 py-1 text-[11px] font-medium text-slate-400 transition hover:border-slate-400 hover:text-white"
+          >
+            <Plus className="h-3 w-3" />
+            <span>{emptyAction.label}</span>
+          </button>
+        )}
       </div>
     </div>
   );
@@ -85,11 +115,15 @@ function ChipGroup<T extends string>({
 
 export function FilterBar({
   filters,
+  filterOptions,
+  usedTags,
+  usedCategoryValues,
   totalCount,
   filteredCount,
   categoryCounts,
   onChange,
   onClearAll,
+  onOpenFilterManager,
 }: FilterBarProps) {
   const [expanded, setExpanded] = useState(true);
   const activeCount = countActiveFilters(filters);
@@ -97,19 +131,61 @@ export function FilterBar({
   const cats = filters.playCategory;
   const showPass = cats.length === 0 || cats.includes('Pass');
   const showRun = cats.length === 0 || cats.includes('Run');
-  const showFormation = cats.length === 0 || cats.includes('Formation');
   const showMotion = cats.length === 0 || cats.includes('Motion');
   const showStructure =
     cats.length === 0 || cats.includes('Pass') || cats.includes('Formation');
   const showProtection =
     cats.length === 0 || cats.includes('Pass') || cats.includes('Pass Protection');
 
+  const runSchemes = mergeUniqueOptions(
+    filterOptions.runSchemes,
+    usedCategoryValues.runSchemes,
+  );
+  const runOptions = mergeUniqueOptions(
+    filterOptions.runOptions,
+    usedCategoryValues.runOptions,
+  );
+  const formationTags = mergeUniqueOptions(
+    filterOptions.formationTags,
+    usedTags.formationTags,
+  );
+  const conceptTags = mergeUniqueOptions(
+    filterOptions.conceptTags,
+    usedTags.conceptTags,
+  );
+  const motionTypes = mergeUniqueOptions(
+    filterOptions.motionTypes,
+    usedCategoryValues.motionTypes,
+  );
+  const passTempos = mergeUniqueOptions(
+    filterOptions.passTempos,
+    usedCategoryValues.passTempos,
+  );
+  const readFilters = mergeUniqueOptions(
+    filterOptions.readFilters,
+    usedCategoryValues.readFilters,
+  );
+  const routeStructures = mergeUniqueOptions(
+    filterOptions.routeStructures,
+    usedCategoryValues.routeStructures,
+  );
+  const protections = mergeUniqueOptions(
+    filterOptions.protections,
+    usedCategoryValues.protections,
+  );
+  const personnel = mergeUniqueOptions(
+    filterOptions.personnel,
+    usedCategoryValues.personnel,
+  );
+  const directions = mergeUniqueOptions(
+    filterOptions.directions,
+    usedCategoryValues.directions,
+  );
+
   const handleToggleCategory = (cat: PlayCategory) => {
     const nextCategories = toggleFilterValue(filters.playCategory, cat);
     const nextShowPass = nextCategories.length === 0 || nextCategories.includes('Pass');
     const nextShowRun = nextCategories.length === 0 || nextCategories.includes('Run');
-    const nextShowFormation =
-      nextCategories.length === 0 || nextCategories.includes('Formation');
     const nextShowMotion =
       nextCategories.length === 0 || nextCategories.includes('Motion');
     const nextShowStructure =
@@ -126,7 +202,6 @@ export function FilterBar({
       playCategory: nextCategories,
       runScheme: nextShowRun ? filters.runScheme : [],
       runOption: nextShowRun ? filters.runOption : [],
-      formationFamily: nextShowFormation ? filters.formationFamily : [],
       motionType: nextShowMotion ? filters.motionType : [],
       tempoBucket: nextShowPass
         ? filters.tempoBucket
@@ -147,14 +222,14 @@ export function FilterBar({
       <div className="mx-auto max-w-[1600px] space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           {/* Search Input */}
-          <div className="relative min-w-[260px] flex-1 max-w-xl">
+          <div className="relative min-w-[260px] max-w-xl flex-1">
             <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
             <input
               id="input-library-search"
               type="text"
               value={filters.search}
               onChange={(e) => onChange({ ...filters, search: e.target.value })}
-              placeholder="Search name, formation, motion, protection, run scheme, or coaching notes..."
+              placeholder="Search name, formation, tags, motion, protection, run scheme, or notes..."
               className="w-full rounded-lg border border-[#253D63] bg-[#0B172A] py-2 pr-9 pl-9 text-sm text-white placeholder-slate-400 outline-none transition focus:border-red-500/70 focus:ring-2 focus:ring-red-500/20"
             />
             {filters.search && (
@@ -171,12 +246,22 @@ export function FilterBar({
           </div>
 
           {/* Controls & Active Count */}
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2">
             <span className="text-xs font-medium text-slate-300">
               Showing{' '}
               <strong className="font-mono text-white">{filteredCount}</strong> of{' '}
               <strong className="font-mono text-white">{totalCount}</strong> plays
             </span>
+
+            <button
+              id="btn-manage-filters"
+              type="button"
+              onClick={onOpenFilterManager}
+              className="flex items-center gap-1.5 rounded-lg border border-[#253D63] bg-[#0B172A] px-3 py-1.5 text-xs font-semibold text-slate-200 transition hover:border-slate-500 hover:text-white"
+            >
+              <SlidersHorizontal className="h-3.5 w-3.5 text-sky-400" />
+              <span>Manage Filters</span>
+            </button>
 
             <button
               id="btn-toggle-filters"
@@ -258,12 +343,48 @@ export function FilterBar({
               </div>
             </div>
 
+            <ChipGroup
+              groupKey="formation-tags"
+              label="Form. Tags"
+              options={formationTags}
+              selected={filters.formationTags}
+              activeClassName="border-sky-500 bg-sky-600 text-white shadow-sm"
+              emptyAction={{
+                label: 'Add formation tags (Bunch, Stack, Empty...)',
+                onClick: onOpenFilterManager,
+              }}
+              onToggle={(val) =>
+                onChange({
+                  ...filters,
+                  formationTags: toggleFilterValue(filters.formationTags, val),
+                })
+              }
+            />
+
+            <ChipGroup
+              groupKey="concept-tags"
+              label="Concept Tags"
+              options={conceptTags}
+              selected={filters.conceptTags}
+              activeClassName="border-indigo-500 bg-indigo-600 text-white shadow-sm"
+              emptyAction={{
+                label: 'Add concept tags (Stick, Mesh, Duo...)',
+                onClick: onOpenFilterManager,
+              }}
+              onToggle={(val) =>
+                onChange({
+                  ...filters,
+                  conceptTags: toggleFilterValue(filters.conceptTags, val),
+                })
+              }
+            />
+
             {showRun && (
               <>
                 <ChipGroup
                   groupKey="run-scheme"
                   label="Run Scheme"
-                  options={RUN_SCHEMES}
+                  options={runSchemes}
                   selected={filters.runScheme}
                   activeClassName="border-amber-500 bg-amber-600 text-white shadow-sm"
                   onToggle={(val) =>
@@ -276,7 +397,7 @@ export function FilterBar({
                 <ChipGroup
                   groupKey="run-option"
                   label="Run Option"
-                  options={ACTIVE_RUN_OPTION_FILTERS}
+                  options={runOptions}
                   selected={filters.runOption}
                   activeClassName="border-teal-500 bg-teal-600 text-white shadow-sm"
                   onToggle={(val) =>
@@ -289,27 +410,11 @@ export function FilterBar({
               </>
             )}
 
-            {showFormation && (
-              <ChipGroup
-                groupKey="formation-family"
-                label="Formation Type"
-                options={FORMATION_FAMILIES}
-                selected={filters.formationFamily}
-                activeClassName="border-sky-500 bg-sky-600 text-white shadow-sm"
-                onToggle={(val) =>
-                  onChange({
-                    ...filters,
-                    formationFamily: toggleFilterValue(filters.formationFamily, val),
-                  })
-                }
-              />
-            )}
-
             {showMotion && (
               <ChipGroup
                 groupKey="motion-type"
                 label="Motion Type"
-                options={MOTION_TYPES}
+                options={motionTypes}
                 selected={filters.motionType}
                 activeClassName="border-violet-500 bg-violet-600 text-white shadow-sm"
                 onToggle={(val) =>
@@ -326,12 +431,8 @@ export function FilterBar({
                 <ChipGroup
                   groupKey="tempo"
                   label="Pass Tempo"
-                  options={PASS_TEMPO_BUCKETS}
-                  selected={
-                    filters.tempoBucket.filter(
-                      (b) => b !== 'Run',
-                    ) as (typeof PASS_TEMPO_BUCKETS)[number][]
-                  }
+                  options={passTempos}
+                  selected={filters.tempoBucket.filter((b) => b !== 'Run')}
                   onToggle={(val) =>
                     onChange({
                       ...filters,
@@ -342,7 +443,7 @@ export function FilterBar({
                 <ChipGroup
                   groupKey="read-filter"
                   label="Read Filter"
-                  options={READ_FILTERS}
+                  options={readFilters}
                   selected={filters.readFilter}
                   onToggle={(val) =>
                     onChange({
@@ -358,7 +459,7 @@ export function FilterBar({
               <ChipGroup
                 groupKey="structure"
                 label="Structure"
-                options={ROUTE_STRUCTURES}
+                options={routeStructures}
                 selected={filters.routeStructure}
                 onToggle={(val) =>
                   onChange({
@@ -373,7 +474,7 @@ export function FilterBar({
               <ChipGroup
                 groupKey="protection"
                 label="Protection"
-                options={PROTECTIONS}
+                options={protections}
                 selected={filters.protection}
                 activeClassName={
                   cats.includes('Pass Protection')
@@ -390,18 +491,9 @@ export function FilterBar({
             )}
 
             <ChipGroup
-              groupKey="tier"
-              label="Tier"
-              options={TIERS}
-              selected={filters.tier}
-              onToggle={(val) =>
-                onChange({ ...filters, tier: toggleFilterValue(filters.tier, val) })
-              }
-            />
-            <ChipGroup
               groupKey="personnel"
               label="Personnel"
-              options={PERSONNEL_OPTIONS}
+              options={personnel}
               selected={filters.personnel}
               onToggle={(val) =>
                 onChange({
@@ -413,7 +505,7 @@ export function FilterBar({
             <ChipGroup
               groupKey="direction"
               label="Direction"
-              options={DIRECTIONS}
+              options={directions}
               selected={filters.direction}
               onToggle={(val) =>
                 onChange({

@@ -1,22 +1,25 @@
-import { BookmarkPlus, X } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { BookmarkPlus, ShieldAlert, X } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useHistory } from '../../hooks/useHistory';
 import type {
   BallPlacement,
   CanvasTool,
-  DefenseFront,
-  DefenseShellPreset,
+  DefenseTemplate,
   FieldView,
+  FilterOptionsConfig,
   FormationTemplate,
   LineEnding,
   PlayCanvasState,
   PlayDocument,
   PlayMetadata,
+  PlayTemplate,
   RouteSegmentStyle,
+  RouteTemplate,
 } from '../../types/playbook';
 import {
   ROUTE_COLOR_SWATCHES,
-  createDefensePreset,
+  extractDefenseTemplateFromCanvas,
+  instantiateDefenseTemplate,
   instantiateFormationPlayers,
 } from '../../utils/defaults';
 import {
@@ -26,6 +29,13 @@ import {
   roundYard,
   shiftCanvasForBallPlacement,
 } from '../../utils/fieldGeometry';
+import {
+  BLOCKING_SCHEME_TYPES,
+  ROUTE_TEMPLATE_CATEGORIES,
+  applyBlockingSchemeToCanvas,
+  extractBlockingSchemeFromCanvas,
+  extractRouteTemplateFromCanvas,
+} from '../../utils/templates';
 import { CanvasToolbar } from './CanvasToolbar';
 import { MetadataDrawer } from './MetadataDrawer';
 import { PlayCanvas, type SelectedElement } from './PlayCanvas';
@@ -34,18 +44,34 @@ import { ToolPalette } from './ToolPalette';
 interface PlayEditorViewProps {
   play: PlayDocument;
   formations: FormationTemplate[];
+  defenses: DefenseTemplate[];
+  templates: PlayTemplate[];
+  filterOptions: FilterOptionsConfig;
   onSavePlay: (play: PlayDocument) => Promise<PlayDocument>;
   onSaveFormation: (formation: FormationTemplate) => Promise<void>;
   onDeleteFormation: (formationId: string) => Promise<void>;
+  onSaveDefense: (defense: DefenseTemplate) => Promise<void>;
+  onDeleteDefense: (defenseId: string) => Promise<void>;
+  onSaveTemplate: (template: PlayTemplate) => Promise<void>;
+  onDeleteTemplate: (templateId: string) => Promise<void>;
+  onSaveFilterOptions: (next: FilterOptionsConfig) => Promise<void>;
   onDirtyChange: (dirty: boolean) => void;
 }
 
 export function PlayEditorView({
   play,
   formations,
+  defenses,
+  templates,
+  filterOptions,
   onSavePlay,
   onSaveFormation,
   onDeleteFormation,
+  onSaveDefense,
+  onDeleteDefense,
+  onSaveTemplate,
+  onDeleteTemplate,
+  onSaveFilterOptions,
   onDirtyChange,
 }: PlayEditorViewProps) {
   const history = useHistory<PlayDocument>(play);
@@ -66,6 +92,34 @@ export function PlayEditorView({
 
   const [saveFormationOpen, setSaveFormationOpen] = useState(false);
   const [formationNameInput, setFormationNameInput] = useState('');
+
+  const [saveDefenseOpen, setSaveDefenseOpen] = useState(false);
+  const [defenseNameInput, setDefenseNameInput] = useState('');
+  const [defenseFrontInput, setDefenseFrontInput] = useState('');
+  const [defenseShellInput, setDefenseShellInput] = useState('');
+  const [defenseOverwriteMode, setDefenseOverwriteMode] = useState(false);
+
+  const [saveBlockingOpen, setSaveBlockingOpen] = useState(false);
+  const [blockingNameInput, setBlockingNameInput] = useState('');
+  const [blockingTypeInput, setBlockingTypeInput] = useState<string>(
+    BLOCKING_SCHEME_TYPES[0],
+  );
+  const [blockingIncludeExtras, setBlockingIncludeExtras] = useState(true);
+
+  const [saveRouteTarget, setSaveRouteTarget] = useState<{
+    routeId: string;
+    playerId?: string;
+  } | null>(null);
+  const [routeTplNameInput, setRouteTplNameInput] = useState('');
+  const [routeTplCategoryInput, setRouteTplCategoryInput] = useState<string>(
+    ROUTE_TEMPLATE_CATEGORIES[0],
+  );
+  const [routeTplAutoMirror, setRouteTplAutoMirror] = useState(true);
+
+  const routeTemplates = useMemo(
+    () => templates.filter((t): t is RouteTemplate => t.kind === 'route'),
+    [templates],
+  );
 
   const isDirty = JSON.stringify(currentPlay) !== savedStamp;
 
@@ -218,7 +272,7 @@ export function PlayEditorView({
     [activeTool, selectedElement, updateCanvas],
   );
 
-  // Studio keyboard shortcuts (Ctrl+Z, Ctrl+Y, tool hotkeys, 1-4 segment styles, Delete)
+  // Studio keyboard shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -297,7 +351,6 @@ export function PlayEditorView({
         prevOffense,
       );
 
-      // Translate attached routes + branches cleanly when snapping formations
       const deltaByRouteId = new Map<string, { dx: number; dy: number }>();
       for (const nextP of nextOffense) {
         const oldP = prevOffense.find((p) => p.id === nextP.id);
@@ -367,6 +420,102 @@ export function PlayEditorView({
     setSaveFormationOpen(false);
   };
 
+  const handleOpenSaveDefense = () => {
+    const active = defenses.find(
+      (d) => d.id === currentPlay.canvas.activeDefenseTemplateId,
+    );
+    setDefenseNameInput(active?.name ?? '');
+    setDefenseFrontInput(active?.frontLabel ?? '');
+    setDefenseShellInput(active?.shellLabel ?? '');
+    setDefenseOverwriteMode(Boolean(active));
+    setSaveDefenseOpen(true);
+  };
+
+  const handleConfirmSaveDefense = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const name = defenseNameInput.trim();
+    if (!name) return;
+    const active = defenses.find(
+      (d) => d.id === currentPlay.canvas.activeDefenseTemplateId,
+    );
+    const template = extractDefenseTemplateFromCanvas(
+      currentPlay.canvas.defense,
+      currentPlay.canvas.ballPlacement,
+      {
+        id: defenseOverwriteMode && active ? active.id : undefined,
+        name,
+        frontLabel: defenseFrontInput,
+        shellLabel: defenseShellInput,
+        createdAt: defenseOverwriteMode && active ? active.createdAt : undefined,
+      },
+    );
+    await onSaveDefense(template);
+    updateCanvas((prev) => ({ ...prev, activeDefenseTemplateId: template.id }), false);
+    setSaveDefenseOpen(false);
+  };
+
+  const handleConfirmSaveBlockingScheme = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const name = blockingNameInput.trim();
+    if (!name) return;
+    const tpl = extractBlockingSchemeFromCanvas(currentPlay.canvas, {
+      name,
+      schemeType: blockingTypeInput,
+      includeBackfieldAndWing: blockingIncludeExtras,
+    });
+    await onSaveTemplate(tpl);
+    setBlockingNameInput('');
+    setSaveBlockingOpen(false);
+  };
+
+  const openSaveRouteTemplateModal = (routeId: string, playerId?: string) => {
+    setSaveRouteTarget({ routeId, playerId });
+    setRouteTplNameInput('');
+    setRouteTplCategoryInput(ROUTE_TEMPLATE_CATEGORIES[0]);
+    setRouteTplAutoMirror(true);
+  };
+
+  const handleConfirmSaveRouteTemplate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!saveRouteTarget) return;
+    const name = routeTplNameInput.trim();
+    if (!name) return;
+
+    const route = currentPlay.canvas.routes.find((r) => r.id === saveRouteTarget.routeId);
+    if (!route) {
+      setSaveRouteTarget(null);
+      return;
+    }
+
+    const player =
+      currentPlay.canvas.offense.find(
+        (p) => p.id === (saveRouteTarget.playerId ?? route.playerId),
+      ) ?? {
+        id: 'temp',
+        roleKey: 'WR',
+        label: 'WR',
+        x: route.points[0]?.x ?? getBallX(currentPlay.canvas.ballPlacement),
+        y: route.points[0]?.y ?? -1,
+        shape: 'circle' as const,
+        fill: '#FFFFFF',
+        stroke: '#0F223D',
+        textColor: '#0F223D',
+      };
+
+    const tpl = extractRouteTemplateFromCanvas(
+      route,
+      player,
+      getBallX(currentPlay.canvas.ballPlacement),
+      {
+        name,
+        category: routeTplCategoryInput,
+        autoMirrorBySide: routeTplAutoMirror,
+      },
+    );
+    await onSaveTemplate(tpl);
+    setSaveRouteTarget(null);
+  };
+
   const handleChangeColor = (color: string) => {
     setActiveColor(color);
     if (selectedElement?.kind === 'route') {
@@ -418,6 +567,10 @@ export function PlayEditorView({
   };
 
   const c = currentPlay.canvas;
+  const activeDefenseTemplate = defenses.find(
+    (d) => d.id === c.activeDefenseTemplateId,
+  );
+  const canSaveSelectedRoute = selectedElement?.kind === 'route';
 
   return (
     <div className="flex flex-1 flex-col overflow-hidden bg-[#0B172A]">
@@ -428,13 +581,14 @@ export function PlayEditorView({
         snapStepYards={c.snapStepYards}
         showDefense={c.showDefense}
         includeDefenseInExport={c.includeDefenseInExport}
-        defenseFront={c.defenseFront}
-        defensePreset={c.defensePreset}
+        activeDefenseTemplateId={c.activeDefenseTemplateId}
         canUndo={history.canUndo}
         canRedo={history.canRedo}
         isDirty={isDirty}
         isSaving={isSaving}
         savedFormations={formations}
+        savedDefenses={defenses}
+        templates={templates}
         onChangeFieldView={(fieldView: FieldView) =>
           updateCanvas((prev) => ({ ...prev, fieldView }), true)
         }
@@ -455,6 +609,27 @@ export function PlayEditorView({
           setFormationNameInput(currentPlay.metadata.formationName || '');
           setSaveFormationOpen(true);
         }}
+        onApplyBlockingScheme={(scheme, flipHorizontal) => {
+          updateCanvas(
+            (prev) =>
+              applyBlockingSchemeToCanvas(prev, scheme, {
+                flipHorizontal,
+                replaceExisting: true,
+              }),
+            true,
+          );
+        }}
+        onDeleteTemplate={(id) => void onDeleteTemplate(id)}
+        onOpenSaveBlockingScheme={() => {
+          setBlockingNameInput(currentPlay.metadata.protectionCall || '');
+          setBlockingTypeInput(
+            currentPlay.metadata.playCategory === 'Run'
+              ? 'Run Blocking'
+              : 'Pass Protection',
+          );
+          setBlockingIncludeExtras(true);
+          setSaveBlockingOpen(true);
+        }}
         onToggleDefense={() =>
           updateCanvas(
             (prev) => ({ ...prev, showDefense: !prev.showDefense }),
@@ -470,34 +645,40 @@ export function PlayEditorView({
             false,
           )
         }
-        onChangeDefenseFront={(defenseFront: DefenseFront) =>
+        onApplyDefenseTemplate={(defTpl) =>
           updateCanvas(
             (prev) => ({
               ...prev,
-              defenseFront,
-              defense: createDefensePreset(
-                defenseFront,
-                prev.defensePreset,
-                prev.ballPlacement,
-              ),
+              activeDefenseTemplateId: defTpl.id,
+              defense: instantiateDefenseTemplate(defTpl, prev.ballPlacement),
             }),
             true,
           )
         }
-        onChangeDefensePreset={(defensePreset: DefenseShellPreset) =>
+        onDeleteDefenseTemplate={(id) => void onDeleteDefense(id)}
+        onAddDefender={() =>
           updateCanvas(
             (prev) => ({
               ...prev,
-              defensePreset,
-              defense: createDefensePreset(
-                prev.defenseFront,
-                defensePreset,
-                prev.ballPlacement,
-              ),
+              defense: [
+                ...prev.defense,
+                {
+                  id: `def-${crypto.randomUUID().slice(0, 8)}`,
+                  label: 'LB',
+                  x: getBallX(prev.ballPlacement),
+                  y: 3.5,
+                  group: 'lb',
+                  shape: 'circle',
+                  fill: '#FEF2F2',
+                  stroke: '#B91C1C',
+                  textColor: '#991B1B',
+                },
+              ],
             }),
             true,
           )
         }
+        onOpenSaveDefense={handleOpenSaveDefense}
         onMirrorPlay={() => {
           history.set((prev) => mirrorPlayDocument(prev, { asCopy: false }), true);
         }}
@@ -512,11 +693,17 @@ export function PlayEditorView({
           activeEnding={activeEnding}
           activeZoneShape={activeZoneShape}
           hasSelection={selectedElement !== null}
+          canSaveSelectedRoute={canSaveSelectedRoute}
           onSelectTool={handleSelectTool}
           onChangeSegmentStyle={handleChangeSegmentStyle}
           onChangeColor={handleChangeColor}
           onChangeEnding={handleChangeEnding}
           onChangeZoneShape={setActiveZoneShape}
+          onSaveSelectedRouteAsTemplate={
+            selectedElement?.kind === 'route'
+              ? () => openSaveRouteTemplateModal(selectedElement.id)
+              : undefined
+          }
           onDeleteSelected={handleDeleteSelected}
         />
 
@@ -528,16 +715,21 @@ export function PlayEditorView({
           activeEnding={activeEnding}
           activeZoneShape={activeZoneShape}
           selectedElement={selectedElement}
+          routeTemplates={routeTemplates}
           onSelectElement={setSelectedElement}
           onChangeCanvas={updateCanvas}
           onCommitCanvasTransition={commitCanvasTransition}
           onSelectTool={handleSelectTool}
           onChangeSegmentStyle={handleChangeSegmentStyle}
+          onDeleteRouteTemplate={(id) => void onDeleteTemplate(id)}
+          onRequestSaveRouteTemplate={openSaveRouteTemplateModal}
         />
 
         <MetadataDrawer
           metadata={currentPlay.metadata}
           offense={c.offense}
+          filterOptions={filterOptions}
+          onSaveFilterOptions={onSaveFilterOptions}
           onChange={updateMetadata}
         />
       </div>
@@ -604,6 +796,335 @@ export function PlayEditorView({
                   className="rounded-lg bg-[#B91C1C] px-4 py-2 text-xs font-semibold text-white hover:bg-[#991B1B]"
                 >
                   Save Formation
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Save Defense Template Modal */}
+      {saveDefenseOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 px-4 backdrop-blur-xs">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="save-defense-title"
+            className="w-full max-w-sm rounded-2xl border border-[#253D63] bg-[#0F223D] p-6 shadow-2xl"
+          >
+            <div className="mb-3 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <ShieldAlert className="h-5 w-5 text-red-400" />
+                <h2 id="save-defense-title" className="text-base font-bold text-white">
+                  Save Defense Template
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSaveDefenseOpen(false)}
+                className="rounded p-1 text-slate-400 hover:bg-white/10 hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <p className="mb-4 text-xs text-slate-300">
+              Saves all {c.defense.length} defensive players relative to the ball into{' '}
+              <code className="font-mono text-slate-200">/defenses/</code>.
+            </p>
+            <form onSubmit={handleConfirmSaveDefense} className="space-y-3">
+              {activeDefenseTemplate && (
+                <div className="grid grid-cols-2 gap-1.5 rounded-lg bg-[#0B172A] p-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDefenseOverwriteMode(true);
+                      setDefenseNameInput(activeDefenseTemplate.name);
+                    }}
+                    className={`rounded-md py-1.5 text-[11px] font-semibold transition ${
+                      defenseOverwriteMode
+                        ? 'bg-[#B91C1C] text-white'
+                        : 'text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    Overwrite Current
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDefenseOverwriteMode(false)}
+                    className={`rounded-md py-1.5 text-[11px] font-semibold transition ${
+                      !defenseOverwriteMode
+                        ? 'bg-[#B91C1C] text-white'
+                        : 'text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    Save as New
+                  </button>
+                </div>
+              )}
+              <div>
+                <label
+                  htmlFor="input-defense-name"
+                  className="mb-1 block text-xs font-semibold text-slate-300"
+                >
+                  Defense Name
+                </label>
+                <input
+                  id="input-defense-name"
+                  type="text"
+                  required
+                  autoFocus
+                  value={defenseNameInput}
+                  onChange={(e) => setDefenseNameInput(e.target.value)}
+                  placeholder="e.g., 4-2-5 Cover 4 Quarters"
+                  className="w-full rounded-lg border border-[#253D63] bg-[#0B172A] px-3 py-2 text-sm text-white outline-none focus:border-red-500"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label
+                    htmlFor="input-defense-front"
+                    className="mb-1 block text-[11px] font-semibold text-slate-300"
+                  >
+                    Front Tag (optional)
+                  </label>
+                  <input
+                    id="input-defense-front"
+                    type="text"
+                    value={defenseFrontInput}
+                    onChange={(e) => setDefenseFrontInput(e.target.value)}
+                    placeholder="e.g., 4-3 / Odd"
+                    className="w-full rounded-lg border border-[#253D63] bg-[#0B172A] px-2.5 py-1.5 text-xs text-white outline-none focus:border-red-500"
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="input-defense-shell"
+                    className="mb-1 block text-[11px] font-semibold text-slate-300"
+                  >
+                    Shell Tag (optional)
+                  </label>
+                  <input
+                    id="input-defense-shell"
+                    type="text"
+                    value={defenseShellInput}
+                    onChange={(e) => setDefenseShellInput(e.target.value)}
+                    placeholder="e.g., Cover 3"
+                    className="w-full rounded-lg border border-[#253D63] bg-[#0B172A] px-2.5 py-1.5 text-xs text-white outline-none focus:border-red-500"
+                  />
+                </div>
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setSaveDefenseOpen(false)}
+                  className="rounded-lg border border-[#253D63] px-3.5 py-2 text-xs font-semibold text-slate-300 hover:text-white"
+                >
+                  Cancel
+                </button>
+                <button
+                  id="btn-confirm-save-defense"
+                  type="submit"
+                  className="rounded-lg bg-[#B91C1C] px-4 py-2 text-xs font-semibold text-white hover:bg-[#991B1B]"
+                >
+                  {defenseOverwriteMode && activeDefenseTemplate
+                    ? 'Overwrite Defense'
+                    : 'Save Defense'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Save OL / Blocking Scheme Template Modal */}
+      {saveBlockingOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 px-4 backdrop-blur-xs">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="save-blocking-title"
+            className="w-full max-w-sm rounded-2xl border border-[#253D63] bg-[#0F223D] p-6 shadow-2xl"
+          >
+            <div className="mb-3 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <BookmarkPlus className="h-5 w-5 text-sky-400" />
+                <h2 id="save-blocking-title" className="text-base font-bold text-white">
+                  Save Blocking Scheme
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSaveBlockingOpen(false)}
+                className="rounded p-1 text-slate-400 hover:bg-white/10 hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <p className="mb-4 text-xs text-slate-300">
+              Saves current OL blocking lines (relative to each player) into{' '}
+              <code className="font-mono text-slate-200">/templates/</code> for 1-click
+              reuse.
+            </p>
+            <form onSubmit={handleConfirmSaveBlockingScheme} className="space-y-3">
+              <div>
+                <label
+                  htmlFor="input-blocking-name"
+                  className="mb-1 block text-xs font-semibold text-slate-300"
+                >
+                  Scheme Name
+                </label>
+                <input
+                  id="input-blocking-name"
+                  type="text"
+                  required
+                  autoFocus
+                  value={blockingNameInput}
+                  onChange={(e) => setBlockingNameInput(e.target.value)}
+                  placeholder="e.g., Half-Slide Left / Duo Right"
+                  className="w-full rounded-lg border border-[#253D63] bg-[#0B172A] px-3 py-2 text-sm text-white outline-none focus:border-sky-400"
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor="select-blocking-type"
+                  className="mb-1 block text-xs font-semibold text-slate-300"
+                >
+                  Scheme Type
+                </label>
+                <select
+                  id="select-blocking-type"
+                  value={blockingTypeInput}
+                  onChange={(e) => setBlockingTypeInput(e.target.value)}
+                  className="w-full rounded-lg border border-[#253D63] bg-[#0B172A] px-3 py-2 text-xs text-white outline-none focus:border-sky-400"
+                >
+                  {BLOCKING_SCHEME_TYPES.map((t) => (
+                    <option key={t} value={t}>
+                      {t}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-300">
+                <input
+                  type="checkbox"
+                  checked={blockingIncludeExtras}
+                  onChange={(e) => setBlockingIncludeExtras(e.target.checked)}
+                  className="accent-sky-500"
+                />
+                <span>Include RB / H / F lines if drawn</span>
+              </label>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setSaveBlockingOpen(false)}
+                  className="rounded-lg border border-[#253D63] px-3.5 py-2 text-xs font-semibold text-slate-300 hover:text-white"
+                >
+                  Cancel
+                </button>
+                <button
+                  id="btn-confirm-save-blocking"
+                  type="submit"
+                  className="rounded-lg bg-sky-600 px-4 py-2 text-xs font-semibold text-white hover:bg-sky-500"
+                >
+                  Save Scheme
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Save Route Template Modal */}
+      {saveRouteTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 px-4 backdrop-blur-xs">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="save-route-tpl-title"
+            className="w-full max-w-sm rounded-2xl border border-[#253D63] bg-[#0F223D] p-6 shadow-2xl"
+          >
+            <div className="mb-3 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <BookmarkPlus className="h-5 w-5 text-sky-400" />
+                <h2 id="save-route-tpl-title" className="text-base font-bold text-white">
+                  Save Route Template
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSaveRouteTarget(null)}
+                className="rounded p-1 text-slate-400 hover:bg-white/10 hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <p className="mb-4 text-xs text-slate-300">
+              Saves this route relative to the player into{' '}
+              <code className="font-mono text-slate-200">/templates/</code> so you can
+              stamp it on any player with 1 click.
+            </p>
+            <form onSubmit={handleConfirmSaveRouteTemplate} className="space-y-3">
+              <div>
+                <label
+                  htmlFor="input-route-tpl-name"
+                  className="mb-1 block text-xs font-semibold text-slate-300"
+                >
+                  Route Name
+                </label>
+                <input
+                  id="input-route-tpl-name"
+                  type="text"
+                  required
+                  autoFocus
+                  value={routeTplNameInput}
+                  onChange={(e) => setRouteTplNameInput(e.target.value)}
+                  placeholder="e.g., Comeback (15 yd), Choice"
+                  className="w-full rounded-lg border border-[#253D63] bg-[#0B172A] px-3 py-2 text-sm text-white outline-none focus:border-sky-400"
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor="select-route-tpl-category"
+                  className="mb-1 block text-xs font-semibold text-slate-300"
+                >
+                  Category
+                </label>
+                <select
+                  id="select-route-tpl-category"
+                  value={routeTplCategoryInput}
+                  onChange={(e) => setRouteTplCategoryInput(e.target.value)}
+                  className="w-full rounded-lg border border-[#253D63] bg-[#0B172A] px-3 py-2 text-xs text-white outline-none focus:border-sky-400"
+                >
+                  {ROUTE_TEMPLATE_CATEGORIES.map((cat) => (
+                    <option key={cat} value={cat}>
+                      {cat}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-300">
+                <input
+                  type="checkbox"
+                  checked={routeTplAutoMirror}
+                  onChange={(e) => setRouteTplAutoMirror(e.target.checked)}
+                  className="accent-sky-500"
+                />
+                <span>Auto-mirror inside/outside based on side of ball</span>
+              </label>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setSaveRouteTarget(null)}
+                  className="rounded-lg border border-[#253D63] px-3.5 py-2 text-xs font-semibold text-slate-300 hover:text-white"
+                >
+                  Cancel
+                </button>
+                <button
+                  id="btn-confirm-save-route-tpl"
+                  type="submit"
+                  className="rounded-lg bg-sky-600 px-4 py-2 text-xs font-semibold text-white hover:bg-sky-500"
+                >
+                  Save Route
                 </button>
               </div>
             </form>

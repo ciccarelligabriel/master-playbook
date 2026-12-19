@@ -12,12 +12,19 @@ import {
 import { MemoryStorageAdapter } from '../storage/memoryAdapter';
 import type {
   BrandProfile,
+  DefenseTemplate,
+  FilterOptionsConfig,
   FormationTemplate,
   InstallManifest,
   InstallSlidePlayCard,
   PlayDocument,
+  PlayTemplate,
   PlaybookConfig,
 } from '../types/playbook';
+import {
+  createStarterDefenseTemplates,
+  resolveFilterOptions,
+} from '../utils/defaults';
 import { mirrorPlayDocument } from '../utils/fieldGeometry';
 import {
   createNewInstallManifest,
@@ -25,6 +32,7 @@ import {
   resolveBrandForInstall,
   sanitizeBrandLogoFileName,
 } from '../utils/installDeck';
+import { createStarterTemplates } from '../utils/templates';
 
 export type ConnectionStatus =
   | 'checking'
@@ -54,6 +62,8 @@ export function usePlaybookStore() {
   const [thumbnails, setThumbnails] = useState<Record<string, string>>({});
   const [brandLogos, setBrandLogos] = useState<Record<string, string>>({});
   const [formations, setFormations] = useState<FormationTemplate[]>([]);
+  const [defenses, setDefenses] = useState<DefenseTemplate[]>([]);
+  const [templates, setTemplates] = useState<PlayTemplate[]>([]);
   const [installs, setInstalls] = useState<InstallManifest[]>([]);
   const [isLoadingWorkspace, setIsLoadingWorkspace] = useState(false);
   const [connectionError, setConnectionError] = useState<string | null>(null);
@@ -112,12 +122,56 @@ export function usePlaybookStore() {
       setIsLoadingWorkspace(true);
       setConnectionError(null);
       try {
-        const loadedConfig = await nextAdapter.initStructure();
-        const [loadedPlays, loadedFormations, loadedInstalls] = await Promise.all([
+        let loadedConfig = await nextAdapter.initStructure();
+        const [
+          loadedPlays,
+          loadedFormations,
+          initialDefenses,
+          initialTemplates,
+          loadedInstalls,
+        ] = await Promise.all([
           nextAdapter.listPlays(),
           nextAdapter.listFormations(),
+          nextAdapter.listDefenses(),
+          nextAdapter.listTemplates(),
           nextAdapter.listInstalls(),
         ]);
+
+        let loadedDefenses = initialDefenses;
+        let loadedTemplates = initialTemplates;
+        let configNeedsSave = false;
+        const nextSeeded = { ...(loadedConfig.seededDefaults ?? {}) };
+
+        if (!nextSeeded.defenses && loadedDefenses.length === 0) {
+          const starterDefenses = createStarterDefenseTemplates();
+          await Promise.all(starterDefenses.map((d) => nextAdapter.saveDefense(d)));
+          loadedDefenses = starterDefenses.sort((a, b) => a.name.localeCompare(b.name));
+          nextSeeded.defenses = true;
+          configNeedsSave = true;
+        }
+
+        if (!nextSeeded.templates && loadedTemplates.length === 0) {
+          const starterTemplates = createStarterTemplates();
+          await Promise.all(starterTemplates.map((t) => nextAdapter.saveTemplate(t)));
+          loadedTemplates = starterTemplates.sort((a, b) => a.name.localeCompare(b.name));
+          nextSeeded.templates = true;
+          configNeedsSave = true;
+        }
+
+        const resolvedFilterOptions = resolveFilterOptions(loadedConfig);
+        if (!loadedConfig.filterOptions) {
+          configNeedsSave = true;
+        }
+
+        if (configNeedsSave) {
+          loadedConfig = {
+            ...loadedConfig,
+            filterOptions: resolvedFilterOptions,
+            seededDefaults: nextSeeded,
+            updatedAt: new Date().toISOString(),
+          };
+          await nextAdapter.saveConfig(loadedConfig);
+        }
 
         const nextThumbs: Record<string, string> = {};
         const nextLogos: Record<string, string> = {};
@@ -154,6 +208,8 @@ export function usePlaybookStore() {
         setThumbnails(nextThumbs);
         setBrandLogos(nextLogos);
         setFormations(loadedFormations);
+        setDefenses(loadedDefenses);
+        setTemplates(loadedTemplates);
         setInstalls(loadedInstalls);
         setConnectionStatus('connected');
       } catch (err) {
@@ -268,6 +324,8 @@ export function usePlaybookStore() {
     setAdapter(null);
     setPlays([]);
     setFormations([]);
+    setDefenses([]);
+    setTemplates([]);
     setInstalls([]);
     configRef.current = null;
     setConfig(null);
@@ -387,6 +445,71 @@ export function usePlaybookStore() {
       await adapter.deleteFormation(formationId);
       setFormations((prev) => prev.filter((f) => f.id !== formationId));
       pushToast('info', 'Removed saved formation');
+    },
+    [adapter, pushToast],
+  );
+
+  const saveDefense = useCallback(
+    async (defense: DefenseTemplate) => {
+      if (!adapter) return;
+      const stamped: DefenseTemplate = {
+        ...structuredClone(defense),
+        updatedAt: new Date().toISOString(),
+      };
+      await adapter.saveDefense(stamped);
+      setDefenses((prev) => {
+        const exists = prev.some((d) => d.id === stamped.id);
+        const next = exists
+          ? prev.map((d) => (d.id === stamped.id ? stamped : d))
+          : [...prev, stamped];
+        return next.sort((a, b) => a.name.localeCompare(b.name));
+      });
+      pushToast('success', `Saved defense "${stamped.name}"`);
+    },
+    [adapter, pushToast],
+  );
+
+  const deleteDefense = useCallback(
+    async (defenseId: string) => {
+      if (!adapter) return;
+      await adapter.deleteDefense(defenseId);
+      setDefenses((prev) => prev.filter((d) => d.id !== defenseId));
+      pushToast('info', 'Removed saved defense');
+    },
+    [adapter, pushToast],
+  );
+
+  const saveTemplate = useCallback(
+    async (template: PlayTemplate) => {
+      if (!adapter) return;
+      const stamped: PlayTemplate = {
+        ...structuredClone(template),
+        updatedAt: new Date().toISOString(),
+      };
+      await adapter.saveTemplate(stamped);
+      setTemplates((prev) => {
+        const exists = prev.some((t) => t.id === stamped.id);
+        const next = exists
+          ? prev.map((t) => (t.id === stamped.id ? stamped : t))
+          : [...prev, stamped];
+        return next.sort((a, b) => a.name.localeCompare(b.name));
+      });
+      pushToast(
+        'success',
+        stamped.kind === 'blocking'
+          ? `Saved blocking scheme "${stamped.name}"`
+          : `Saved route template "${stamped.name}"`,
+      );
+    },
+    [adapter, pushToast],
+  );
+
+  const deleteTemplate = useCallback(
+    async (templateId: string) => {
+      if (!adapter) return;
+      await adapter.deleteTemplate(templateId);
+      setTemplates((prev) => prev.filter((t) => t.id !== templateId));
+      pushToast('info', 'Removed template');
     },
     [adapter, pushToast],
   );
@@ -564,6 +687,20 @@ export function usePlaybookStore() {
     [persistConfig, pushToast],
   );
 
+  const saveFilterOptions = useCallback(
+    async (nextOptions: FilterOptionsConfig) => {
+      const currentConfig = configRef.current;
+      if (!currentConfig) {
+        throw new Error('No workspace connected.');
+      }
+      await persistConfig({
+        ...currentConfig,
+        filterOptions: nextOptions,
+      });
+    },
+    [persistConfig],
+  );
+
   const saveInstall = useCallback(
     async (
       manifest: InstallManifest,
@@ -680,6 +817,8 @@ export function usePlaybookStore() {
     thumbnails,
     brandLogos,
     formations,
+    defenses,
+    templates,
     installs,
     isLoadingWorkspace,
     connectionError,
@@ -696,10 +835,15 @@ export function usePlaybookStore() {
     deletePlay,
     saveFormation,
     deleteFormation,
+    saveDefense,
+    deleteDefense,
+    saveTemplate,
+    deleteTemplate,
     saveBrandProfile,
     deleteBrandProfile,
     setActiveBrand,
     saveGoogleOAuthClientId,
+    saveFilterOptions,
     saveInstall,
     createInstall,
     deleteInstall,

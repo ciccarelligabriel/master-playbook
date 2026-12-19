@@ -7,17 +7,7 @@ export const PLAY_CATEGORIES = [
 ] as const;
 export type PlayCategory = (typeof PLAY_CATEGORIES)[number];
 
-export const FORMATION_FAMILIES = [
-  'Balanced (2x2 / 3x2)',
-  'Trips (3x1 / 3x3)',
-  'Quads (4x1 / 4x2)',
-  'Empty',
-  'Heavy / 2-Back',
-  'Bunch / Stack',
-] as const;
-export type FormationFamily = (typeof FORMATION_FAMILIES)[number];
-
-export const MOTION_TYPES = [
+export const DEFAULT_MOTION_TYPES = [
   'Waggle (Forward)',
   'Jet / Fly',
   'Orbit / Swing',
@@ -25,16 +15,16 @@ export const MOTION_TYPES = [
   'Trade / Shift',
   'Return / Yo-Yo',
 ] as const;
-export type MotionType = (typeof MOTION_TYPES)[number];
+export type MotionType = string;
 
-export const PASS_TEMPO_BUCKETS = [
+export const DEFAULT_PASS_TEMPO_BUCKETS = [
   'Quick',
   'Intermediate',
   'Deep',
   'Screen',
   'RPO',
 ] as const;
-export type PassTempoBucket = (typeof PASS_TEMPO_BUCKETS)[number];
+export type PassTempoBucket = string;
 
 export const TEMPO_BUCKETS = [
   'Run',
@@ -44,33 +34,24 @@ export const TEMPO_BUCKETS = [
   'Screen',
   'RPO',
 ] as const;
-export type TempoBucket = (typeof TEMPO_BUCKETS)[number];
+export type TempoBucket = string;
 
-export const RUN_SCHEMES = [
+export const DEFAULT_RUN_SCHEMES = [
   'Inside Zone (IZ)',
   'Outside Zone (OZ)',
   'Gap Scheme (Gap)',
 ] as const;
-export type RunScheme = (typeof RUN_SCHEMES)[number];
+export type RunScheme = string;
 
-export const RUN_OPTION_CONCEPTS = [
-  'None (Base Run)',
+export const DEFAULT_RUN_OPTION_CONCEPTS = [
   'Zone Read',
   'Triple Option',
   'Speed / Pitch Option',
   'RPO / Gift Tag',
   'Bash / Counter Read',
 ] as const;
-export type RunOptionConcept = (typeof RUN_OPTION_CONCEPTS)[number];
-
-export const ACTIVE_RUN_OPTION_FILTERS = [
-  'Zone Read',
-  'Triple Option',
-  'Speed / Pitch Option',
-  'RPO / Gift Tag',
-  'Bash / Counter Read',
-] as const;
-export type ActiveRunOptionFilter = (typeof ACTIVE_RUN_OPTION_FILTERS)[number];
+export type RunOptionConcept = string;
+export type ActiveRunOptionFilter = string;
 
 export interface PlayRunDetails {
   aimingPoint: string;
@@ -100,13 +81,7 @@ export interface PlayProtectionDetails {
   blitzAdjustments: string;
 }
 
-export const TIERS = [
-  'Tier 1 (Foundation)',
-  'Tier 2 (Expansion)',
-] as const;
-export type Tier = (typeof TIERS)[number];
-
-export const PERSONNEL_OPTIONS = [
+export const DEFAULT_PERSONNEL_OPTIONS = [
   '11P',
   '10P',
   '21P',
@@ -115,9 +90,9 @@ export const PERSONNEL_OPTIONS = [
   '31P',
   '22P',
 ] as const;
-export type Personnel = (typeof PERSONNEL_OPTIONS)[number];
+export type Personnel = string;
 
-export const ROUTE_STRUCTURES = [
+export const DEFAULT_ROUTE_STRUCTURES = [
   '3x3',
   '3x2',
   '2x3',
@@ -125,9 +100,9 @@ export const ROUTE_STRUCTURES = [
   '4x1',
   '1x4',
 ] as const;
-export type RouteStructure = (typeof ROUTE_STRUCTURES)[number];
+export type RouteStructure = string;
 
-export const PROTECTIONS = [
+export const DEFAULT_PROTECTIONS = [
   '5-Man',
   '6-Man',
   '7-Man',
@@ -136,22 +111,49 @@ export const PROTECTIONS = [
   'Full-Slide',
   'Play-Action / Boot',
 ] as const;
-export type Protection = (typeof PROTECTIONS)[number];
+export type Protection = string;
 
-export const READ_FILTERS = [
+export const DEFAULT_READ_FILTERS = [
   'Split-Field (Numbers/H.B.R.)',
   'Split-Field (Man/Zone)',
   'Split-Field (Shell)',
   'Pure Progression',
   'Isolation',
 ] as const;
-export type ReadFilter = (typeof READ_FILTERS)[number];
+export type ReadFilter = string;
 
-export const DIRECTIONS = [
+export const DEFAULT_DIRECTIONS = [
   'Base (Field)',
   'Flip (Boundary)',
 ] as const;
-export type Direction = (typeof DIRECTIONS)[number];
+export type Direction = string;
+
+export type EditableFilterGroupKey =
+  | 'runSchemes'
+  | 'runOptions'
+  | 'motionTypes'
+  | 'passTempos'
+  | 'readFilters'
+  | 'routeStructures'
+  | 'protections'
+  | 'personnel'
+  | 'directions'
+  | 'formationTags'
+  | 'conceptTags';
+
+export interface FilterOptionsConfig {
+  runSchemes: string[];
+  runOptions: string[];
+  motionTypes: string[];
+  passTempos: string[];
+  readFilters: string[];
+  routeStructures: string[];
+  protections: string[];
+  personnel: string[];
+  directions: string[];
+  formationTags: string[];
+  conceptTags: string[];
+}
 
 export type FieldView = 'open' | 'midfield55' | 'redzone' | 'goalline';
 export type BallPlacement = 'left' | 'middle' | 'right';
@@ -190,6 +192,33 @@ export interface DefensePlayer {
   x: number;
   y: number;
   group: 'dl' | 'lb' | 'db';
+  shape?: 'circle' | 'square';
+  fill?: string;
+  stroke?: string;
+  textColor?: string;
+}
+
+export interface DefensePlayerSlot {
+  id: string;
+  label: string;
+  dxFromBall: number;
+  y: number;
+  group: 'dl' | 'lb' | 'db';
+  shape?: 'circle' | 'square';
+  fill?: string;
+  stroke?: string;
+  textColor?: string;
+}
+
+export interface DefenseTemplate {
+  schemaVersion: 1;
+  id: string;
+  name: string;
+  frontLabel?: string;
+  shellLabel?: string;
+  players: DefensePlayerSlot[];
+  createdAt: string;
+  updatedAt?: string;
 }
 
 export interface RoutePoint {
@@ -265,12 +294,16 @@ export interface PlayMetadata {
   runScheme?: RunScheme;
   runOption?: RunOptionConcept;
   runDetails?: PlayRunDetails;
-  formationFamily?: FormationFamily;
+  /** @deprecated Legacy field kept only so older JSON files load cleanly */
+  formationFamily?: string;
+  formationTags?: string[];
+  conceptTags?: string[];
   motionType?: MotionType;
   formationDetails?: PlayFormationDetails;
   motionDetails?: PlayMotionDetails;
   protectionDetails?: PlayProtectionDetails;
-  tier: Tier;
+  /** @deprecated Legacy field kept only so older JSON files load cleanly */
+  tier?: string;
   personnel: Personnel;
   routeStructure: RouteStructure;
   protection: Protection;
@@ -291,6 +324,7 @@ export interface PlayCanvasState {
   includeDefenseInExport: boolean;
   defenseFront: DefenseFront;
   defensePreset: DefenseShellPreset;
+  activeDefenseTemplateId?: string;
   offense: PlayPlayer[];
   defense: DefensePlayer[];
   routes: PlayRoute[];
@@ -327,6 +361,51 @@ export interface FormationTemplate {
   players: FormationPlayerSlot[];
   createdAt: string;
 }
+
+export interface RelativeRoutePoint {
+  dx: number;
+  dy: number;
+}
+
+export interface RelativeRouteSpec {
+  points: RelativeRoutePoint[];
+  lineType: RouteLineType;
+  waggleStyle?: WaggleStyle;
+  segmentStyles?: RouteSegmentStyle[];
+  ending: LineEnding;
+  color?: string;
+  strokeWidth?: number;
+}
+
+export interface RouteTemplate {
+  schemaVersion: 1;
+  kind: 'route';
+  id: string;
+  name: string;
+  category: string;
+  autoMirrorBySide: boolean;
+  route: RelativeRouteSpec;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+export interface BlockingPlayerRule {
+  roleKey: string;
+  routes: RelativeRouteSpec[];
+}
+
+export interface BlockingSchemeTemplate {
+  schemaVersion: 1;
+  kind: 'blocking';
+  id: string;
+  name: string;
+  schemeType: string;
+  rules: BlockingPlayerRule[];
+  createdAt: string;
+  updatedAt?: string;
+}
+
+export type PlayTemplate = RouteTemplate | BlockingSchemeTemplate;
 
 export interface BrandProfile {
   id: string;
@@ -445,6 +524,11 @@ export interface PlaybookConfig {
   activeBrandId: string;
   brands: BrandProfile[];
   googleOAuthClientId?: string;
+  filterOptions?: FilterOptionsConfig;
+  seededDefaults?: {
+    defenses?: boolean;
+    templates?: boolean;
+  };
   editorDefaults: {
     gridSnap: boolean;
     snapStepYards: 0.5 | 1;
@@ -459,10 +543,10 @@ export interface FilterState {
   playCategory: PlayCategory[];
   runScheme: RunScheme[];
   runOption: ActiveRunOptionFilter[];
-  formationFamily: FormationFamily[];
+  formationTags: string[];
+  conceptTags: string[];
   motionType: MotionType[];
   tempoBucket: TempoBucket[];
-  tier: Tier[];
   personnel: Personnel[];
   routeStructure: RouteStructure[];
   protection: Protection[];

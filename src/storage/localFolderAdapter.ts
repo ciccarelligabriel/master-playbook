@@ -1,16 +1,25 @@
 import { del, get, set } from 'idb-keyval';
 import type {
+  DefenseTemplate,
   FormationTemplate,
   InstallManifest,
   PlayDocument,
+  PlayTemplate,
   PlaybookConfig,
 } from '../types/playbook';
-import { createDefaultConfig } from '../utils/defaults';
+import { createDefaultConfig, resolveFilterOptions } from '../utils/defaults';
 import type { PlaybookStorageAdapter } from './adapter';
 
 export const DIRECTORY_HANDLE_IDB_KEY = 'master-playbook-dir-handle';
 
-const SUBFOLDERS = ['brands', 'formations', 'plays', 'installs'] as const;
+const SUBFOLDERS = [
+  'brands',
+  'formations',
+  'defenses',
+  'templates',
+  'plays',
+  'installs',
+] as const;
 
 export function isFileSystemAccessSupported(): boolean {
   return typeof window !== 'undefined' && typeof window.showDirectoryPicker === 'function';
@@ -164,7 +173,10 @@ export class LocalFolderStorageAdapter implements PlaybookStorageAdapter {
       try {
         const parsed = JSON.parse(existingConfig) as PlaybookConfig;
         if (parsed && Array.isArray(parsed.brands) && parsed.brands.length > 0) {
-          return parsed;
+          return {
+            ...parsed,
+            filterOptions: resolveFilterOptions(parsed),
+          };
         }
       } catch (err) {
         console.warn('Malformed config.json found; recreating defaults.', err);
@@ -240,6 +252,46 @@ export class LocalFolderStorageAdapter implements PlaybookStorageAdapter {
   async deleteFormation(formationId: string): Promise<void> {
     const formationsDir = await this.getSubfolder('formations', true);
     await removeEntryIfExists(formationsDir, `${formationId}.json`);
+  }
+
+  async listDefenses(): Promise<DefenseTemplate[]> {
+    const defensesDir = await this.getSubfolder('defenses', true);
+    const list = await listJsonFiles<DefenseTemplate>(defensesDir);
+    return list.sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  async saveDefense(defense: DefenseTemplate): Promise<void> {
+    const defensesDir = await this.getSubfolder('defenses', true);
+    await writeFileSafe(
+      defensesDir,
+      `${defense.id}.json`,
+      JSON.stringify(defense, null, 2),
+    );
+  }
+
+  async deleteDefense(defenseId: string): Promise<void> {
+    const defensesDir = await this.getSubfolder('defenses', true);
+    await removeEntryIfExists(defensesDir, `${defenseId}.json`);
+  }
+
+  async listTemplates(): Promise<PlayTemplate[]> {
+    const templatesDir = await this.getSubfolder('templates', true);
+    const list = await listJsonFiles<PlayTemplate>(templatesDir);
+    return list.sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  async saveTemplate(template: PlayTemplate): Promise<void> {
+    const templatesDir = await this.getSubfolder('templates', true);
+    await writeFileSafe(
+      templatesDir,
+      `${template.id}.json`,
+      JSON.stringify(template, null, 2),
+    );
+  }
+
+  async deleteTemplate(templateId: string): Promise<void> {
+    const templatesDir = await this.getSubfolder('templates', true);
+    await removeEntryIfExists(templatesDir, `${templateId}.json`);
   }
 
   async listInstalls(): Promise<InstallManifest[]> {

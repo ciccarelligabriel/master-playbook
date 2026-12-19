@@ -1,7 +1,9 @@
 import type {
+  DefenseTemplate,
   FormationTemplate,
   InstallManifest,
   PlayDocument,
+  PlayTemplate,
   PlaybookConfig,
 } from '../types/playbook';
 
@@ -17,6 +19,12 @@ export interface PlaybookStorageAdapter {
   listFormations(): Promise<FormationTemplate[]>;
   saveFormation(formation: FormationTemplate): Promise<void>;
   deleteFormation(formationId: string): Promise<void>;
+  listDefenses(): Promise<DefenseTemplate[]>;
+  saveDefense(defense: DefenseTemplate): Promise<void>;
+  deleteDefense(defenseId: string): Promise<void>;
+  listTemplates(): Promise<PlayTemplate[]>;
+  saveTemplate(template: PlayTemplate): Promise<void>;
+  deleteTemplate(templateId: string): Promise<void>;
   listInstalls(): Promise<InstallManifest[]>;
   saveInstall(install: InstallManifest): Promise<void>;
   deleteInstall(installId: string): Promise<void>;

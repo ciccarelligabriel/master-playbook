@@ -446,21 +446,40 @@ function populateDiagramLayer(layer: Konva.Layer, play: PlayDocument): void {
     layer.add(group);
   }
 
-  // 4. Defensive 12-Man Overlay (only if toggled on & includeDefenseInExport is true)
+  // 4. Defensive Overlay (only if toggled on & includeDefenseInExport is true)
   if (showDefense && includeDefenseInExport) {
     for (const def of defense) {
       const { cx, cy } = yardToCanvas(def.x, def.y);
+      const defShape = def.shape ?? 'circle';
+      const defFill = def.fill ?? '#FEF2F2';
+      const defStroke = def.stroke ?? '#B91C1C';
+      const defTextColor = def.textColor ?? '#991B1B';
       const group = new Konva.Group({ x: cx, y: cy });
-      group.add(
-        new Konva.Circle({
-          x: 0,
-          y: 0,
-          radius: 13,
-          fill: '#FEF2F2',
-          stroke: '#B91C1C',
-          strokeWidth: 2,
-        }),
-      );
+      if (defShape === 'square') {
+        group.add(
+          new Konva.Rect({
+            x: -12.5,
+            y: -12.5,
+            width: 25,
+            height: 25,
+            cornerRadius: 4,
+            fill: defFill,
+            stroke: defStroke,
+            strokeWidth: 2,
+          }),
+        );
+      } else {
+        group.add(
+          new Konva.Circle({
+            x: 0,
+            y: 0,
+            radius: 13,
+            fill: defFill,
+            stroke: defStroke,
+            strokeWidth: 2,
+          }),
+        );
+      }
       const fontSize = def.label.length >= 3 ? 9.5 : 11;
       group.add(
         new Konva.Text({
@@ -472,7 +491,7 @@ function populateDiagramLayer(layer: Konva.Layer, play: PlayDocument): void {
           fontSize,
           fontFamily: 'Inter, sans-serif',
           fontStyle: 'bold',
-          fill: '#991B1B',
+          fill: defTextColor,
         }),
       );
       layer.add(group);

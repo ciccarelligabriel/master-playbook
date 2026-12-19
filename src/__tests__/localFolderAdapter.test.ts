@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { LocalFolderStorageAdapter } from '../storage/localFolderAdapter';
 import { MemoryStorageAdapter } from '../storage/memoryAdapter';
-import type { FormationTemplate, InstallManifest } from '../types/playbook';
+import type {
+  DefenseTemplate,
+  FormationTemplate,
+  InstallManifest,
+  PlayTemplate,
+} from '../types/playbook';
 import { createNewPlay } from '../utils/defaults';
 
 class FakeFileHandle {
@@ -101,9 +106,12 @@ describe('LocalFolderStorageAdapter', () => {
     const config = await adapter.initStructure();
     expect(root.hasDir('brands')).toBe(true);
     expect(root.hasDir('formations')).toBe(true);
+    expect(root.hasDir('defenses')).toBe(true);
+    expect(root.hasDir('templates')).toBe(true);
     expect(root.hasDir('plays')).toBe(true);
     expect(root.hasDir('installs')).toBe(true);
     expect(root.hasFile('config.json')).toBe(true);
+    expect(config.filterOptions?.formationTags).toEqual([]);
     expect(config.brands[0].primaryColor).toBe('#0F223D');
     expect(config.brands[0].accentColor).toBe('#B91C1C');
   });
@@ -242,5 +250,72 @@ describe('LocalFolderStorageAdapter', () => {
 
     const reloaded = await adapter.initStructure();
     expect(reloaded.googleOAuthClientId).toBe('12345-test.apps.googleusercontent.com');
+  });
+
+  it('saves, lists, and deletes defenses and templates across both adapters', async () => {
+    const root = new FakeDirectoryHandle('MasterPlaybook');
+    const localAdapter = new LocalFolderStorageAdapter(
+      root as unknown as FileSystemDirectoryHandle,
+    );
+    await localAdapter.initStructure();
+    const memoryAdapter = new MemoryStorageAdapter();
+    await memoryAdapter.initStructure();
+
+    const defense: DefenseTemplate = {
+      schemaVersion: 1,
+      id: 'def-1',
+      name: '4-2-5 Quarters',
+      frontLabel: '4-2-5',
+      shellLabel: 'Cover 4',
+      players: [
+        { id: 'd1', label: 'DE', dxFromBall: -5, y: 1.8, group: 'dl', shape: 'square' },
+      ],
+      createdAt: new Date().toISOString(),
+    };
+    const routeTpl: PlayTemplate = {
+      schemaVersion: 1,
+      kind: 'route',
+      id: 'tpl-route-1',
+      name: 'Comeback 15',
+      category: 'WR / Slot',
+      autoMirrorBySide: true,
+      route: {
+        points: [
+          { dx: 0, dy: 0 },
+          { dx: 0, dy: 15 },
+          { dx: 2, dy: 12 },
+        ],
+        lineType: 'straight',
+        ending: 'arrow',
+      },
+      createdAt: new Date().toISOString(),
+    };
+    const blockTpl: PlayTemplate = {
+      schemaVersion: 1,
+      kind: 'blocking',
+      id: 'tpl-block-1',
+      name: 'Duo Right',
+      schemeType: 'Run Blocking',
+      rules: [],
+      createdAt: new Date().toISOString(),
+    };
+
+    for (const adapter of [localAdapter, memoryAdapter]) {
+      await adapter.saveDefense(defense);
+      expect((await adapter.listDefenses()).map((d) => d.name)).toEqual([
+        '4-2-5 Quarters',
+      ]);
+      await adapter.deleteDefense('def-1');
+      expect(await adapter.listDefenses()).toHaveLength(0);
+
+      await adapter.saveTemplate(routeTpl);
+      await adapter.saveTemplate(blockTpl);
+      expect((await adapter.listTemplates()).map((t) => t.id).sort()).toEqual([
+        'tpl-block-1',
+        'tpl-route-1',
+      ]);
+      await adapter.deleteTemplate('tpl-route-1');
+      expect((await adapter.listTemplates()).map((t) => t.id)).toEqual(['tpl-block-1']);
+    }
   });
 });

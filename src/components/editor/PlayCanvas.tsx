@@ -14,6 +14,7 @@ import type {
   RouteParentAnchor,
   RoutePoint,
   RouteSegmentStyle,
+  RouteTemplate,
 } from '../../types/playbook';
 import { ROUTE_COLOR_SWATCHES } from '../../utils/defaults';
 import {
@@ -23,6 +24,7 @@ import {
   buildZigzagPoints,
   canvasToYard,
   clampFieldYard,
+  collectAttachedRouteIds,
   distanceYards,
   findNearestRouteAnchor,
   groupRouteSegmentRuns,
@@ -33,8 +35,10 @@ import {
   translateRouteWithDescendants,
   yardToCanvas,
 } from '../../utils/fieldGeometry';
+import { applyRouteTemplateToCanvas } from '../../utils/templates';
 import { FieldLayer } from './FieldLayer';
 import { PlayerEditPopover, type EditingPlayerTarget } from './PlayerEditPopover';
+import { PlayerQuickRoutePopover } from './PlayerQuickRoutePopover';
 import { RouteShape } from './RouteShape';
 
 export type SelectedElement =
@@ -82,6 +86,7 @@ interface PlayCanvasProps {
   activeEnding: LineEnding;
   activeZoneShape: 'oval' | 'rect';
   selectedElement: SelectedElement;
+  routeTemplates: RouteTemplate[];
   onSelectElement: (sel: SelectedElement) => void;
   onChangeCanvas: (
     updater: (prev: PlayCanvasState) => PlayCanvasState,
@@ -90,6 +95,8 @@ interface PlayCanvasProps {
   onCommitCanvasTransition: (before: PlayCanvasState, after: PlayCanvasState) => void;
   onSelectTool: (tool: CanvasTool) => void;
   onChangeSegmentStyle: (style: RouteSegmentStyle) => void;
+  onDeleteRouteTemplate: (templateId: string) => void;
+  onRequestSaveRouteTemplate: (routeId: string, playerId?: string) => void;
 }
 
 const PILL_STYLES: Array<{ id: RouteSegmentStyle; label: string }> = [
@@ -107,11 +114,14 @@ export function PlayCanvas({
   activeEnding,
   activeZoneShape,
   selectedElement,
+  routeTemplates,
   onSelectElement,
   onChangeCanvas,
   onCommitCanvasTransition,
   onSelectTool,
   onChangeSegmentStyle,
+  onDeleteRouteTemplate,
+  onRequestSaveRouteTemplate,
 }: PlayCanvasProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const stageRef = useRef<Konva.Stage | null>(null);
@@ -122,12 +132,20 @@ export function PlayCanvas({
   const [snapPreview, setSnapPreview] = useState<SnapPreview | null>(null);
   const [draftZone, setDraftZone] = useState<DraftZone | null>(null);
   const [editingPlayer, setEditingPlayer] = useState<EditingPlayerTarget | null>(null);
+  const [quickRoutePlayer, setQuickRoutePlayer] = useState<{
+    playerId: string;
+    anchorX: number;
+    anchorY: number;
+    containerWidth: number;
+    containerHeight: number;
+  } | null>(null);
   const [annotationModal, setAnnotationModal] = useState<AnnotationDraftModal | null>(
     null,
   );
 
   // Refs for clean drag-to-undo snapshots
   const dragBeforeRef = useRef<PlayCanvasState | null>(null);
+  const playerDraggedRef = useRef(false);
   const latestCanvasRef = useRef<PlayCanvasState>(canvas);
 
   useEffect(() => {
@@ -267,7 +285,10 @@ export function PlayCanvas({
           popLastDraftPoint();
         }
       } else if (e.key === 'Escape') {
-        if (activeDraftRoute) {
+        if (quickRoutePlayer) {
+          e.preventDefault();
+          setQuickRoutePlayer(null);
+        } else if (activeDraftRoute) {
           e.preventDefault();
           setDraftRoute(null);
           setHoverPoint(null);
@@ -283,6 +304,7 @@ export function PlayCanvas({
     finishDraftRoute,
     onSelectElement,
     popLastDraftPoint,
+    quickRoutePlayer,
     selectedElement,
   ]);
 
@@ -341,6 +363,7 @@ export function PlayCanvas({
 
     if (activeTool === 'select' && e.target === e.target.getStage()) {
       onSelectElement(null);
+      setQuickRoutePlayer(null);
     }
   };
 
@@ -1081,11 +1104,36 @@ export function PlayCanvas({
                       if (e.evt.detail >= 2) return;
                       e.cancelBubble = true;
                       handlePlayerClickInRouteMode(player);
+                      return;
+                    }
+                    if (activeTool === 'select') {
+                      if (e.evt.detail >= 2) return;
+                      if (playerDraggedRef.current) {
+                        playerDraggedRef.current = false;
+                        return;
+                      }
+                      e.cancelBubble = true;
+                      const stageBox = stageRef.current
+                        ?.container()
+                        .getBoundingClientRect();
+                      const containerBox = containerRef.current?.getBoundingClientRect();
+                      const offsetLeft =
+                        stageBox && containerBox ? stageBox.left - containerBox.left : 0;
+                      const offsetTop =
+                        stageBox && containerBox ? stageBox.top - containerBox.top : 0;
+                      setQuickRoutePlayer({
+                        playerId: player.id,
+                        anchorX: offsetLeft + cx * stageScale,
+                        anchorY: offsetTop + cy * stageScale,
+                        containerWidth: containerBox?.width ?? 800,
+                        containerHeight: containerBox?.height ?? 600,
+                      });
                     }
                   }}
                   onDblClick={(e) => {
                     if (isRouteTool) return;
                     e.cancelBubble = true;
+                    setQuickRoutePlayer(null);
                     setEditingPlayer({
                       kind: 'offense',
                       id: player.id,
@@ -1097,9 +1145,14 @@ export function PlayCanvas({
                     });
                   }}
                   onDragStart={() => {
+                    playerDraggedRef.current = false;
+                    setQuickRoutePlayer(null);
                     dragBeforeRef.current = latestCanvasRef.current;
                   }}
-                  onDragMove={(e) => handleOffenseDragMove(player, e)}
+                  onDragMove={(e) => {
+                    playerDraggedRef.current = true;
+                    handleOffenseDragMove(player, e);
+                  }}
                   onDragEnd={() => {
                     if (dragBeforeRef.current) {
                       onCommitCanvasTransition(
@@ -1148,11 +1201,15 @@ export function PlayCanvas({
               );
             })}
 
-            {/* 4. Defensive 12-Man Overlay */}
+            {/* 4. Defensive Overlay (Customizable) */}
             {canvas.showDefense &&
               canvas.defense.map((def) => {
                 const { cx, cy } = yardToCanvas(def.x, def.y);
                 const fontSize = def.label.length >= 3 ? 9.5 : 11;
+                const defShape = def.shape ?? 'circle';
+                const defFill = def.fill ?? '#FEF2F2';
+                const defStroke = def.stroke ?? '#B91C1C';
+                const defTextColor = def.textColor ?? '#991B1B';
                 return (
                   <Group
                     key={def.id}
@@ -1162,13 +1219,16 @@ export function PlayCanvas({
                     onDblClick={(e) => {
                       if (isRouteTool) return;
                       e.cancelBubble = true;
+                      setQuickRoutePlayer(null);
                       setEditingPlayer({
                         kind: 'defense',
                         id: def.id,
                         label: def.label,
-                        fill: '#FEF2F2',
-                        stroke: '#B91C1C',
-                        textColor: '#991B1B',
+                        shape: defShape,
+                        group: def.group,
+                        fill: defFill,
+                        stroke: defStroke,
+                        textColor: defTextColor,
                       });
                     }}
                     onDragStart={() => {
@@ -1185,14 +1245,27 @@ export function PlayCanvas({
                       }
                     }}
                   >
-                    <Circle
-                      x={0}
-                      y={0}
-                      radius={13}
-                      fill="#FEF2F2"
-                      stroke="#B91C1C"
-                      strokeWidth={2}
-                    />
+                    {defShape === 'square' ? (
+                      <Rect
+                        x={-12.5}
+                        y={-12.5}
+                        width={25}
+                        height={25}
+                        cornerRadius={4}
+                        fill={defFill}
+                        stroke={defStroke}
+                        strokeWidth={2}
+                      />
+                    ) : (
+                      <Circle
+                        x={0}
+                        y={0}
+                        radius={13}
+                        fill={defFill}
+                        stroke={defStroke}
+                        strokeWidth={2}
+                      />
+                    )}
                     <Text
                       x={-15}
                       y={-fontSize / 2 - 1}
@@ -1202,7 +1275,7 @@ export function PlayCanvas({
                       fontSize={fontSize}
                       fontFamily="Inter, sans-serif"
                       fontStyle="bold"
-                      fill="#991B1B"
+                      fill={defTextColor}
                       listening={false}
                     />
                   </Group>
@@ -1296,11 +1369,97 @@ export function PlayCanvas({
         </Stage>
       </div>
 
+      {/* Click-a-player Quick Route Picker */}
+      {quickRoutePlayer &&
+        activeTool === 'select' &&
+        (() => {
+          const targetPlayer = canvas.offense.find(
+            (p) => p.id === quickRoutePlayer.playerId,
+          );
+          if (!targetPlayer) return null;
+          const playerRoutes = canvas.routes.filter(
+            (r) => r.playerId === targetPlayer.id,
+          );
+          return (
+            <PlayerQuickRoutePopover
+              player={targetPlayer}
+              anchorX={quickRoutePlayer.anchorX}
+              anchorY={quickRoutePlayer.anchorY}
+              containerWidth={quickRoutePlayer.containerWidth}
+              containerHeight={quickRoutePlayer.containerHeight}
+              routeTemplates={routeTemplates}
+              hasExistingRoute={playerRoutes.length > 0}
+              onApplyRoute={(template, flipHorizontal) => {
+                let createdId: string | null = null;
+                onChangeCanvas((prev) => {
+                  const res = applyRouteTemplateToCanvas(prev, template, targetPlayer.id, {
+                    flipHorizontal,
+                    colorOverride: template.route.color ?? activeColor,
+                    replaceExisting: true,
+                  });
+                  createdId = res.createdRouteId;
+                  return res.canvas;
+                }, true);
+                if (createdId) {
+                  onSelectElement({ kind: 'route', id: createdId });
+                }
+                setQuickRoutePlayer(null);
+              }}
+              onDeleteRouteTemplate={onDeleteRouteTemplate}
+              onClearPlayerRoutes={() => {
+                onChangeCanvas((prev) => {
+                  const toRemove = collectAttachedRouteIds(prev.routes, targetPlayer.id);
+                  return {
+                    ...prev,
+                    routes: prev.routes.filter((r) => !toRemove.has(r.id)),
+                  };
+                }, true);
+                onSelectElement(null);
+                setQuickRoutePlayer(null);
+              }}
+              onSavePlayerRouteAsTemplate={() => {
+                const firstRoute = playerRoutes[0];
+                if (firstRoute) {
+                  onRequestSaveRouteTemplate(firstRoute.id, targetPlayer.id);
+                }
+                setQuickRoutePlayer(null);
+              }}
+              onEditPlayer={() => {
+                setQuickRoutePlayer(null);
+                setEditingPlayer({
+                  kind: 'offense',
+                  id: targetPlayer.id,
+                  label: targetPlayer.label,
+                  shape: targetPlayer.shape,
+                  fill: targetPlayer.fill,
+                  stroke: targetPlayer.stroke,
+                  textColor: targetPlayer.textColor,
+                });
+              }}
+              onClose={() => setQuickRoutePlayer(null)}
+            />
+          );
+        })()}
+
       {/* Double-click Player Edit Popover */}
       {editingPlayer && (
         <PlayerEditPopover
           target={editingPlayer}
           onClose={() => setEditingPlayer(null)}
+          onDelete={
+            editingPlayer.kind === 'defense'
+              ? () => {
+                  onChangeCanvas(
+                    (prev) => ({
+                      ...prev,
+                      defense: prev.defense.filter((d) => d.id !== editingPlayer.id),
+                    }),
+                    true,
+                  );
+                  setEditingPlayer(null);
+                }
+              : undefined
+          }
           onSave={(updates) => {
             if (editingPlayer.kind === 'offense') {
               onChangeCanvas(
@@ -1311,7 +1470,7 @@ export function PlayCanvas({
                       ? {
                           ...p,
                           label: updates.label,
-                          shape: updates.shape ?? p.shape,
+                          shape: updates.shape,
                           fill: updates.fill,
                           stroke: updates.stroke,
                           textColor: updates.textColor,
@@ -1326,7 +1485,17 @@ export function PlayCanvas({
                 (prev) => ({
                   ...prev,
                   defense: prev.defense.map((d) =>
-                    d.id === editingPlayer.id ? { ...d, label: updates.label } : d,
+                    d.id === editingPlayer.id
+                      ? {
+                          ...d,
+                          label: updates.label,
+                          group: updates.group ?? d.group,
+                          shape: updates.shape,
+                          fill: updates.fill,
+                          stroke: updates.stroke,
+                          textColor: updates.textColor,
+                        }
+                      : d,
                   ),
                 }),
                 true,

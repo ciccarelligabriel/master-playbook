@@ -11,21 +11,30 @@ import {
 import { useMemo, useState } from 'react';
 import type { AddToInstallTarget } from '../../hooks/usePlaybookStore';
 import type {
+  FilterOptionsConfig,
   FilterState,
   InstallManifest,
   PlayCategory,
   PlayDocument,
 } from '../../types/playbook';
 import { getPlayCategory } from '../../utils/defaults';
-import { createEmptyFilterState, filterPlays } from '../../utils/filterPlays';
+import {
+  collectUsedCategoryValues,
+  collectUsedTags,
+  createEmptyFilterState,
+  filterPlays,
+} from '../../utils/filterPlays';
 import { AddToInstallModal } from './AddToInstallModal';
 import { FilterBar } from './FilterBar';
+import { FilterManagerModal } from './FilterManagerModal';
 import { PlayCard } from './PlayCard';
 
 interface MasterLibraryViewProps {
   plays: PlayDocument[];
   thumbnails: Record<string, string>;
   installs: InstallManifest[];
+  filterOptions: FilterOptionsConfig;
+  onSaveFilterOptions: (next: FilterOptionsConfig) => Promise<void>;
   onNewPlay: () => void;
   onOpenEditor: (playId: string) => void;
   onDuplicatePlay: (playId: string) => Promise<void>;
@@ -42,6 +51,8 @@ export function MasterLibraryView({
   plays,
   thumbnails,
   installs,
+  filterOptions,
+  onSaveFilterOptions,
   onNewPlay,
   onOpenEditor,
   onDuplicatePlay,
@@ -55,8 +66,11 @@ export function MasterLibraryView({
   const [installModalPlayIds, setInstallModalPlayIds] = useState<string[] | null>(null);
   const [pendingDeletePlay, setPendingDeletePlay] = useState<PlayDocument | null>(null);
   const [quickOpenInstallId, setQuickOpenInstallId] = useState<string>('');
+  const [filterManagerOpen, setFilterManagerOpen] = useState(false);
 
   const filteredPlays = useMemo(() => filterPlays(plays, filters), [plays, filters]);
+  const usedTags = useMemo(() => collectUsedTags(plays), [plays]);
+  const usedCategoryValues = useMemo(() => collectUsedCategoryValues(plays), [plays]);
   const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
   const categoryCounts = useMemo(() => {
     const counts: Record<PlayCategory, number> = {
@@ -98,11 +112,15 @@ export function MasterLibraryView({
     <div className="flex flex-1 flex-col overflow-hidden bg-[#0B172A]">
       <FilterBar
         filters={filters}
+        filterOptions={filterOptions}
+        usedTags={usedTags}
+        usedCategoryValues={usedCategoryValues}
         totalCount={plays.length}
         filteredCount={filteredPlays.length}
         categoryCounts={categoryCounts}
         onChange={setFilters}
         onClearAll={() => setFilters(createEmptyFilterState())}
+        onOpenFilterManager={() => setFilterManagerOpen(true)}
       />
 
       <div className="flex-1 overflow-y-auto px-4 py-5">
@@ -308,6 +326,13 @@ export function MasterLibraryView({
             </div>
           </div>
         </div>
+      )}
+      {filterManagerOpen && (
+        <FilterManagerModal
+          filterOptions={filterOptions}
+          onSave={onSaveFilterOptions}
+          onClose={() => setFilterManagerOpen(false)}
+        />
       )}
     </div>
   );

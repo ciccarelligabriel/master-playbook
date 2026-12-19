@@ -8,7 +8,7 @@ import { MasterLibraryView } from './components/library/MasterLibraryView';
 import { GoogleSettingsModal } from './components/settings/GoogleSettingsModal';
 import { usePlaybookStore } from './hooks/usePlaybookStore';
 import type { PlayDocument } from './types/playbook';
-import { createNewPlay } from './utils/defaults';
+import { createNewPlay, resolveFilterOptions } from './utils/defaults';
 
 const PlayEditorView = lazy(() =>
   import('./components/editor/PlayEditorView').then((m) => ({
@@ -102,6 +102,8 @@ export function App() {
     );
   }
 
+  const filterOptions = resolveFilterOptions(store.config);
+
   return (
     <div className="flex h-screen flex-col overflow-hidden bg-[#0B172A] text-slate-100">
       <Header
@@ -124,6 +126,8 @@ export function App() {
           plays={store.plays}
           thumbnails={store.thumbnails}
           installs={store.installs}
+          filterOptions={filterOptions}
+          onSaveFilterOptions={store.saveFilterOptions}
           onNewPlay={handleNewPlay}
           onOpenEditor={handleOpenPlayInEditor}
           onDuplicatePlay={async (id) => {
@@ -144,6 +148,9 @@ export function App() {
             key={editingPlay.id}
             play={editingPlay}
             formations={store.formations}
+            defenses={store.defenses}
+            templates={store.templates}
+            filterOptions={filterOptions}
             onSavePlay={async (nextPlay) => {
               const saved = await store.savePlayWithPng(nextPlay);
               setEditingPlay(saved);
@@ -151,6 +158,11 @@ export function App() {
             }}
             onSaveFormation={store.saveFormation}
             onDeleteFormation={store.deleteFormation}
+            onSaveDefense={store.saveDefense}
+            onDeleteDefense={store.deleteDefense}
+            onSaveTemplate={store.saveTemplate}
+            onDeleteTemplate={store.deleteTemplate}
+            onSaveFilterOptions={store.saveFilterOptions}
             onDirtyChange={setEditorDirty}
           />
         </Suspense>

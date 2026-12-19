@@ -1,5 +1,6 @@
 import {
   Activity,
+  BookmarkPlus,
   CircleDot,
   Minus,
   MousePointer2,
@@ -25,11 +26,13 @@ interface ToolPaletteProps {
   activeEnding: LineEnding;
   activeZoneShape: 'oval' | 'rect';
   hasSelection: boolean;
+  canSaveSelectedRoute?: boolean;
   onSelectTool: (tool: CanvasTool) => void;
   onChangeSegmentStyle: (style: RouteSegmentStyle) => void;
   onChangeColor: (color: string) => void;
   onChangeEnding: (ending: LineEnding) => void;
   onChangeZoneShape: (shape: 'oval' | 'rect') => void;
+  onSaveSelectedRouteAsTemplate?: () => void;
   onDeleteSelected: () => void;
 }
 
@@ -66,11 +69,13 @@ export function ToolPalette({
   activeEnding,
   activeZoneShape,
   hasSelection,
+  canSaveSelectedRoute,
   onSelectTool,
   onChangeSegmentStyle,
   onChangeColor,
   onChangeEnding,
   onChangeZoneShape,
+  onSaveSelectedRouteAsTemplate,
   onDeleteSelected,
 }: ToolPaletteProps) {
   const showLineOptions =
@@ -123,30 +128,31 @@ export function ToolPalette({
           </div>
         </div>
 
-        {/* Color Swatches */}
+        {/* Color Swatches (6 Distinct Colors) */}
         <div>
           <p className="mb-1 text-[10px] font-bold tracking-widest text-slate-400 uppercase">
             Read &amp; Route Color
           </p>
-          <div className="space-y-1">
+          <div className="grid grid-cols-2 gap-1">
             {ROUTE_COLOR_SWATCHES.map((sw) => {
               const selected = activeColor.toUpperCase() === sw.color.toUpperCase();
               return (
                 <button
                   key={sw.color}
                   type="button"
+                  title={sw.fullLabel}
                   onClick={() => onChangeColor(sw.color)}
-                  className={`flex w-full items-center gap-2 rounded-lg border px-2 py-1 text-left text-[11px] font-medium transition ${
+                  className={`flex items-center gap-1.5 rounded-lg border px-2 py-1.5 text-left text-[11px] font-semibold transition ${
                     selected
-                      ? 'border-white bg-[#162C4E] text-white'
-                      : 'border-[#253D63] bg-[#0B172A]/70 text-slate-300 hover:border-slate-500'
+                      ? 'border-white bg-[#162C4E] text-white shadow'
+                      : 'border-[#253D63] bg-[#0B172A]/70 text-slate-300 hover:border-slate-500 hover:text-white'
                   }`}
                 >
                   <span
-                    className="h-3 w-3 shrink-0 rounded-full border border-white/40"
+                    className="h-3.5 w-3.5 shrink-0 rounded-full border border-white/40"
                     style={{ backgroundColor: sw.color }}
                   />
-                  <span>{sw.label}</span>
+                  <span className="truncate">{sw.label}</span>
                 </button>
               );
             })}
@@ -252,6 +258,18 @@ export function ToolPalette({
               </button>
             </div>
           </div>
+        )}
+
+        {canSaveSelectedRoute && onSaveSelectedRouteAsTemplate && (
+          <button
+            id="btn-save-selected-route-template"
+            type="button"
+            onClick={onSaveSelectedRouteAsTemplate}
+            className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-950/50 py-1.5 text-xs font-semibold text-sky-200 transition hover:bg-sky-900/60 hover:text-white"
+          >
+            <BookmarkPlus className="h-3.5 w-3.5" />
+            <span>Save Route Template</span>
+          </button>
         )}
 
         {hasSelection && (

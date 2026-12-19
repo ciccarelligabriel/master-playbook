@@ -1,31 +1,11 @@
-import { ClipboardList, PanelRightClose, PanelRightOpen, Tag } from 'lucide-react';
+import { ClipboardList, PanelRightClose, PanelRightOpen, Plus, Tag, X } from 'lucide-react';
 import { useState } from 'react';
-import {
-  DIRECTIONS,
-  FORMATION_FAMILIES,
-  MOTION_TYPES,
-  PASS_TEMPO_BUCKETS,
-  PERSONNEL_OPTIONS,
-  PROTECTIONS,
-  READ_FILTERS,
-  ROUTE_STRUCTURES,
-  RUN_OPTION_CONCEPTS,
-  RUN_SCHEMES,
-  TIERS,
-  type Direction,
-  type FormationFamily,
-  type MotionType,
-  type Personnel,
-  type PlayCategory,
-  type PlayMetadata,
-  type PlayPlayer,
-  type Protection,
-  type ReadFilter,
-  type RouteStructure,
-  type RunOptionConcept,
-  type RunScheme,
-  type TempoBucket,
-  type Tier,
+import type {
+  EditableFilterGroupKey,
+  FilterOptionsConfig,
+  PlayCategory,
+  PlayMetadata,
+  PlayPlayer,
 } from '../../types/playbook';
 import {
   createDefaultFormationDetails,
@@ -40,6 +20,8 @@ import {
 interface MetadataDrawerProps {
   metadata: PlayMetadata;
   offense?: PlayPlayer[];
+  filterOptions: FilterOptionsConfig;
+  onSaveFilterOptions: (next: FilterOptionsConfig) => Promise<void>;
   onChange: (next: PlayMetadata) => void;
 }
 
@@ -72,55 +54,303 @@ const ASSIGNMENT_PLACEHOLDERS: Record<
   readonly (readonly [keyof PlayMetadata['assignments'], string, string])[]
 > = {
   Pass: [
-    ['OL', 'OL (5)', 'Protection rules'],
+    ['OL', 'OL', 'Protection rules'],
     ['RB', 'RB', 'Check / Flare / Track'],
-    ['W', 'W (Weak WR)', 'Route & depth'],
-    ['Z', 'Z (Strong WR)', 'Route & depth'],
-    ['Slot', 'Slot (Field)', 'Route & waggle motion'],
-    ['H', 'H (Wing)', 'Route / Insert / Block'],
-    ['F', 'F (FB / Weak Slot)', 'Route / Split flow'],
+    ['W', 'W', 'Route & depth'],
+    ['Z', 'Z', 'Route & depth'],
+    ['Slot', 'Slot', 'Route & waggle motion'],
+    ['H', 'H', 'Route / Insert / Block'],
+    ['F', 'F', 'Route / Split flow'],
   ],
   Run: [
-    ['OL', 'OL (5)', 'Combo / Reach / Pull rules'],
+    ['OL', 'OL', 'Combo / Reach / Pull rules'],
     ['RB', 'RB', 'Depth, mesh & aiming point'],
-    ['W', 'W (Weak WR)', 'Stalk / Crack / Gift route'],
-    ['Z', 'Z (Strong WR)', 'Stalk / Crack / Clear'],
-    ['Slot', 'Slot (Field)', 'Crack / Insert / RPO tag'],
-    ['H', 'H (Wing)', 'Kick-out / Slice / Arc'],
-    ['F', 'F (FB / Weak Slot)', 'Split-flow / Lead / Motion'],
+    ['W', 'W', 'Stalk / Crack / Gift route'],
+    ['Z', 'Z', 'Stalk / Crack / Clear'],
+    ['Slot', 'Slot', 'Crack / Insert / RPO tag'],
+    ['H', 'H', 'Kick-out / Slice / Arc'],
+    ['F', 'F', 'Split-flow / Lead / Motion'],
   ],
   Formation: [
-    ['OL', 'OL (5)', 'Splits & stance rules'],
+    ['OL', 'OL', 'Splits & stance rules'],
     ['RB', 'RB', 'Depth & offset from QB'],
-    ['W', 'W (Weak WR)', 'Numbers / hash split'],
-    ['Z', 'Z (Strong WR)', 'Outside alignment & LOS'],
-    ['Slot', 'Slot (Field)', 'Inside split & depth'],
-    ['H', 'H (Wing)', 'Off-ball depth & leverage'],
-    ['F', 'F (FB / Weak Slot)', 'Weak-side split / alignment'],
+    ['W', 'W', 'Numbers / hash split'],
+    ['Z', 'Z', 'Outside alignment & LOS'],
+    ['Slot', 'Slot', 'Inside split & depth'],
+    ['H', 'H', 'Off-ball depth & leverage'],
+    ['F', 'F', 'Weak-side split / alignment'],
   ],
   Motion: [
-    ['OL', 'OL (5)', 'Cadence & snap hold'],
+    ['OL', 'OL', 'Cadence & snap hold'],
     ['RB', 'RB', 'Hold or flare offset'],
-    ['W', 'W (Weak WR)', 'Alignment hold / clear'],
-    ['Z', 'Z (Strong WR)', 'Hold / exchange cue'],
-    ['Slot', 'Slot (Field)', 'Start point, landmark & snap'],
-    ['H', 'H (Wing)', 'Motion path / mesh timing'],
-    ['F', 'F (FB / Weak Slot)', 'Backside bump / shift rule'],
+    ['W', 'W', 'Alignment hold / clear'],
+    ['Z', 'Z', 'Hold / exchange cue'],
+    ['Slot', 'Slot', 'Start point, landmark & snap'],
+    ['H', 'H', 'Motion path / mesh timing'],
+    ['F', 'F', 'Backside bump / shift rule'],
   ],
   'Pass Protection': [
-    ['OL', 'OL (5)', 'Slide vs. man assignments'],
+    ['OL', 'OL', 'Slide vs. man assignments'],
     ['RB', 'RB', 'Scan / dual-read / check'],
-    ['W', 'W (Weak WR)', 'Hot / sight-adjust rule'],
-    ['Z', 'Z (Strong WR)', 'Hot / sight-adjust rule'],
-    ['Slot', 'Slot (Field)', 'Hot / blitz replace'],
-    ['H', 'H (Wing)', 'Chip / edge help / release'],
-    ['F', 'F (FB / Weak Slot)', 'Chip / scan / flare'],
+    ['W', 'W', 'Hot / sight-adjust rule'],
+    ['Z', 'Z', 'Hot / sight-adjust rule'],
+    ['Slot', 'Slot', 'Hot / blitz replace'],
+    ['H', 'H', 'Chip / edge help / release'],
+    ['F', 'F', 'Chip / scan / flare'],
   ],
 };
+
+function mergeWithCurrent(options: string[], current?: string): string[] {
+  const seen = new Set(options.map((o) => o.toLowerCase()));
+  const out = [...options];
+  const trimmed = current?.trim();
+  if (trimmed && trimmed !== 'None (Base Run)' && !seen.has(trimmed.toLowerCase())) {
+    out.push(trimmed);
+  }
+  return out;
+}
+
+interface EditableSelectFieldProps {
+  id: string;
+  label: string;
+  labelClassName?: string;
+  borderClassName?: string;
+  focusClassName?: string;
+  value: string;
+  options: string[];
+  includeNoneRunOption?: boolean;
+  onChange: (value: string) => void;
+  onAddOption: (newValue: string) => Promise<void>;
+}
+
+function EditableSelectField({
+  id,
+  label,
+  labelClassName = 'text-slate-300',
+  borderClassName = 'border-[#253D63]',
+  focusClassName = 'focus:border-red-500',
+  value,
+  options,
+  includeNoneRunOption,
+  onChange,
+  onAddOption,
+}: EditableSelectFieldProps) {
+  const [adding, setAdding] = useState(false);
+  const [draft, setDraft] = useState('');
+
+  const finalOptions = mergeWithCurrent(options, value);
+
+  async function commitAdd() {
+    const trimmed = draft.trim();
+    if (!trimmed) {
+      setAdding(false);
+      return;
+    }
+    await onAddOption(trimmed);
+    onChange(trimmed);
+    setDraft('');
+    setAdding(false);
+  }
+
+  return (
+    <div>
+      <div className="mb-1 flex items-center justify-between gap-1">
+        <label
+          htmlFor={id}
+          className={`block truncate text-[11px] font-semibold ${labelClassName}`}
+        >
+          {label}
+        </label>
+        <button
+          type="button"
+          title={`Add custom ${label.toLowerCase()} option`}
+          aria-label={`Add custom ${label} option`}
+          onClick={() => {
+            setAdding((v) => !v);
+            setDraft('');
+          }}
+          className="rounded p-0.5 text-slate-400 hover:bg-[#162C4E] hover:text-white"
+        >
+          <Plus className="h-3 w-3" />
+        </button>
+      </div>
+      {adding ? (
+        <div className="flex gap-1">
+          <input
+            type="text"
+            autoFocus
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                void commitAdd();
+              } else if (e.key === 'Escape') {
+                setAdding(false);
+              }
+            }}
+            placeholder={`New ${label.toLowerCase()}...`}
+            className="min-w-0 flex-1 rounded-lg border border-sky-500/60 bg-[#0B172A] px-2 py-1.5 text-xs text-white outline-none"
+          />
+          <button
+            type="button"
+            onClick={() => void commitAdd()}
+            className="rounded-lg bg-sky-600 px-2 py-1 text-[11px] font-semibold text-white hover:bg-sky-500"
+          >
+            Add
+          </button>
+        </div>
+      ) : (
+        <select
+          id={id}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          className={`w-full rounded-lg border ${borderClassName} bg-[#0B172A] px-2.5 py-1.5 text-xs text-white outline-none ${focusClassName}`}
+        >
+          {includeNoneRunOption && (
+            <option value="None (Base Run)">None (Base Run)</option>
+          )}
+          {finalOptions.map((opt) => (
+            <option key={opt} value={opt}>
+              {opt}
+            </option>
+          ))}
+        </select>
+      )}
+    </div>
+  );
+}
+
+interface TagChipsInputProps {
+  id: string;
+  label: string;
+  labelClassName: string;
+  chipClassName: string;
+  placeholder: string;
+  tags: string[];
+  suggestions: string[];
+  onChange: (nextTags: string[]) => void;
+  onPersistNewSuggestion: (tag: string) => Promise<void>;
+}
+
+function TagChipsInput({
+  id,
+  label,
+  labelClassName,
+  chipClassName,
+  placeholder,
+  tags,
+  suggestions,
+  onChange,
+  onPersistNewSuggestion,
+}: TagChipsInputProps) {
+  const [input, setInput] = useState('');
+
+  const unusedSuggestions = suggestions.filter(
+    (s) => !tags.some((t) => t.toLowerCase() === s.toLowerCase()),
+  );
+
+  async function addTag(raw: string) {
+    const cleaned = raw.trim();
+    if (!cleaned) return;
+    if (!tags.some((t) => t.toLowerCase() === cleaned.toLowerCase())) {
+      onChange([...tags, cleaned]);
+    }
+    if (!suggestions.some((s) => s.toLowerCase() === cleaned.toLowerCase())) {
+      await onPersistNewSuggestion(cleaned);
+    }
+    setInput('');
+  }
+
+  function removeTag(target: string) {
+    onChange(tags.filter((t) => t !== target));
+  }
+
+  return (
+    <div>
+      <label
+        htmlFor={id}
+        className={`mb-1 block text-[11px] font-semibold ${labelClassName}`}
+      >
+        {label}
+      </label>
+      <div className="space-y-1.5 rounded-lg border border-[#253D63] bg-[#0B172A] p-2">
+        {tags.length > 0 && (
+          <div className="flex flex-wrap gap-1">
+            {tags.map((tag) => (
+              <span
+                key={tag}
+                className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[11px] font-semibold ${chipClassName}`}
+              >
+                <span>{tag}</span>
+                <button
+                  type="button"
+                  aria-label={`Remove tag ${tag}`}
+                  onClick={() => removeTag(tag)}
+                  className="opacity-75 hover:opacity-100"
+                >
+                  <X className="h-2.5 w-2.5" />
+                </button>
+              </span>
+            ))}
+          </div>
+        )}
+        <div className="flex gap-1">
+          <input
+            id={id}
+            type="text"
+            value={input}
+            onChange={(e) => {
+              const val = e.target.value;
+              if (val.endsWith(',')) {
+                void addTag(val.slice(0, -1));
+              } else {
+                setInput(val);
+              }
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                void addTag(input);
+              }
+            }}
+            placeholder={placeholder}
+            className="min-w-0 flex-1 bg-transparent text-xs text-white placeholder-slate-500 outline-none"
+          />
+          {input.trim() && (
+            <button
+              type="button"
+              onClick={() => void addTag(input)}
+              className="rounded bg-[#162C4E] px-2 py-0.5 text-[10px] font-semibold text-white hover:bg-[#1E3A64]"
+            >
+              Add
+            </button>
+          )}
+        </div>
+        {unusedSuggestions.length > 0 && (
+          <div className="flex flex-wrap gap-1 border-t border-[#253D63]/70 pt-1.5">
+            {unusedSuggestions.slice(0, 8).map((sug) => (
+              <button
+                key={sug}
+                type="button"
+                onClick={() => void addTag(sug)}
+                className="rounded border border-[#253D63] bg-[#0F223D] px-1.5 py-0.5 text-[10px] text-slate-300 transition hover:border-slate-400 hover:text-white"
+              >
+                + {sug}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
 
 export function MetadataDrawer({
   metadata,
   offense,
+  filterOptions,
+  onSaveFilterOptions,
   onChange,
 }: MetadataDrawerProps) {
   const [collapsed, setCollapsed] = useState(false);
@@ -160,6 +390,17 @@ export function MetadataDrawer({
     onChange({ ...metadata, [key]: val });
   };
 
+  const addFilterOption = async (group: EditableFilterGroupKey, value: string) => {
+    const trimmed = value.trim();
+    if (!trimmed) return;
+    const list = filterOptions[group];
+    if (list.some((item) => item.toLowerCase() === trimmed.toLowerCase())) return;
+    await onSaveFilterOptions({
+      ...filterOptions,
+      [group]: [...list, trimmed],
+    });
+  };
+
   const switchCategory = (nextCategory: PlayCategory) => {
     switch (nextCategory) {
       case 'Run':
@@ -167,7 +408,7 @@ export function MetadataDrawer({
           ...metadata,
           playCategory: 'Run',
           tempoBucket: 'Run',
-          runScheme: metadata.runScheme ?? 'Inside Zone (IZ)',
+          runScheme: metadata.runScheme ?? filterOptions.runSchemes[0] ?? 'Inside Zone (IZ)',
           runOption: metadata.runOption ?? 'None (Base Run)',
           runDetails: metadata.runDetails ?? createDefaultRunDetails(),
         });
@@ -176,7 +417,6 @@ export function MetadataDrawer({
         onChange({
           ...metadata,
           playCategory: 'Formation',
-          formationFamily: metadata.formationFamily ?? 'Balanced (2x2 / 3x2)',
           formationDetails: metadata.formationDetails ?? createDefaultFormationDetails(),
         });
         break;
@@ -184,7 +424,7 @@ export function MetadataDrawer({
         onChange({
           ...metadata,
           playCategory: 'Motion',
-          motionType: metadata.motionType ?? 'Waggle (Forward)',
+          motionType: metadata.motionType ?? filterOptions.motionTypes[0] ?? 'Waggle (Forward)',
           motionDetails: metadata.motionDetails ?? createDefaultMotionDetails(),
         });
         break;
@@ -200,7 +440,10 @@ export function MetadataDrawer({
         onChange({
           ...metadata,
           playCategory: 'Pass',
-          tempoBucket: metadata.tempoBucket === 'Run' ? 'Quick' : metadata.tempoBucket,
+          tempoBucket:
+            metadata.tempoBucket === 'Run'
+              ? (filterOptions.passTempos[0] ?? 'Quick')
+              : metadata.tempoBucket,
         });
     }
   };
@@ -409,326 +652,167 @@ export function MetadataDrawer({
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-2.5">
-              <div>
-                <label
-                  htmlFor="meta-tier"
-                  className="mb-1 block text-[11px] font-semibold text-slate-300"
-                >
-                  Install Tier
-                </label>
-                <select
-                  id="meta-tier"
-                  value={metadata.tier}
-                  onChange={(e) => updateField('tier', e.target.value as Tier)}
-                  className="w-full rounded-lg border border-[#253D63] bg-[#0B172A] px-2.5 py-1.5 text-xs text-white outline-none focus:border-red-500"
-                >
-                  {TIERS.map((opt) => (
-                    <option key={opt} value={opt}>
-                      {opt}
-                    </option>
-                  ))}
-                </select>
-              </div>
+            {/* Free-form Formation Tags & Concept Tags */}
+            <TagChipsInput
+              id="meta-formation-tags"
+              label="Formation Tags"
+              labelClassName="text-sky-300"
+              chipClassName="border-sky-500/50 bg-sky-950/70 text-sky-200"
+              placeholder="Add tag (Bunch, Stack, Empty...)"
+              tags={metadata.formationTags ?? []}
+              suggestions={filterOptions.formationTags}
+              onChange={(nextTags) => updateField('formationTags', nextTags)}
+              onPersistNewSuggestion={(tag) => addFilterOption('formationTags', tag)}
+            />
 
-              <div>
-                <label
-                  htmlFor="meta-personnel"
-                  className="mb-1 block text-[11px] font-semibold text-slate-300"
-                >
-                  Personnel
-                </label>
-                <select
-                  id="meta-personnel"
-                  value={metadata.personnel}
-                  onChange={(e) =>
-                    updateField('personnel', e.target.value as Personnel)
-                  }
-                  className="w-full rounded-lg border border-[#253D63] bg-[#0B172A] px-2.5 py-1.5 text-xs text-white outline-none focus:border-red-500"
-                >
-                  {PERSONNEL_OPTIONS.map((opt) => (
-                    <option key={opt} value={opt}>
-                      {opt}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
+            <TagChipsInput
+              id="meta-concept-tags"
+              label="Concept Tags"
+              labelClassName="text-indigo-300"
+              chipClassName="border-indigo-500/50 bg-indigo-950/70 text-indigo-200"
+              placeholder="Add tag (Stick, Mesh, Duo...)"
+              tags={metadata.conceptTags ?? []}
+              suggestions={filterOptions.conceptTags}
+              onChange={(nextTags) => updateField('conceptTags', nextTags)}
+              onPersistNewSuggestion={(tag) => addFilterOption('conceptTags', tag)}
+            />
+
+            <EditableSelectField
+              id="meta-personnel"
+              label="Personnel"
+              value={metadata.personnel}
+              options={filterOptions.personnel}
+              onChange={(val) => updateField('personnel', val)}
+              onAddOption={(val) => addFilterOption('personnel', val)}
+            />
 
             {/* Category-Specific Selectors */}
             {isRun && (
               <>
-                <div>
-                  <label
-                    htmlFor="meta-run-scheme"
-                    className="mb-1 block text-[11px] font-semibold text-amber-300"
-                  >
-                    Run Scheme Bucket
-                  </label>
-                  <select
-                    id="meta-run-scheme"
-                    value={metadata.runScheme ?? 'Inside Zone (IZ)'}
-                    onChange={(e) =>
-                      updateField('runScheme', e.target.value as RunScheme)
-                    }
-                    className="w-full rounded-lg border border-amber-500/40 bg-[#0B172A] px-2.5 py-1.5 text-xs text-white outline-none focus:border-amber-400"
-                  >
-                    {RUN_SCHEMES.map((opt) => (
-                      <option key={opt} value={opt}>
-                        {opt}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+                <EditableSelectField
+                  id="meta-run-scheme"
+                  label="Run Scheme Bucket"
+                  labelClassName="text-amber-300"
+                  borderClassName="border-amber-500/40"
+                  focusClassName="focus:border-amber-400"
+                  value={metadata.runScheme ?? filterOptions.runSchemes[0] ?? ''}
+                  options={filterOptions.runSchemes}
+                  onChange={(val) => updateField('runScheme', val)}
+                  onAddOption={(val) => addFilterOption('runSchemes', val)}
+                />
 
-                <div>
-                  <label
-                    htmlFor="meta-run-option"
-                    className="mb-1 block text-[11px] font-semibold text-teal-300"
-                  >
-                    Run Option Concept
-                  </label>
-                  <select
-                    id="meta-run-option"
-                    value={metadata.runOption ?? 'None (Base Run)'}
-                    onChange={(e) =>
-                      updateField('runOption', e.target.value as RunOptionConcept)
-                    }
-                    className="w-full rounded-lg border border-teal-500/40 bg-[#0B172A] px-2.5 py-1.5 text-xs text-white outline-none focus:border-teal-400"
-                  >
-                    {RUN_OPTION_CONCEPTS.map((opt) => (
-                      <option key={opt} value={opt}>
-                        {opt}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+                <EditableSelectField
+                  id="meta-run-option"
+                  label="Run Option Concept"
+                  labelClassName="text-teal-300"
+                  borderClassName="border-teal-500/40"
+                  focusClassName="focus:border-teal-400"
+                  value={metadata.runOption ?? 'None (Base Run)'}
+                  options={filterOptions.runOptions}
+                  includeNoneRunOption
+                  onChange={(val) => updateField('runOption', val)}
+                  onAddOption={(val) => addFilterOption('runOptions', val)}
+                />
               </>
             )}
 
             {isFormation && (
-              <div className="grid grid-cols-2 gap-2.5">
-                <div>
-                  <label
-                    htmlFor="meta-formation-family"
-                    className="mb-1 block text-[11px] font-semibold text-sky-300"
-                  >
-                    Formation Type
-                  </label>
-                  <select
-                    id="meta-formation-family"
-                    value={metadata.formationFamily ?? 'Balanced (2x2 / 3x2)'}
-                    onChange={(e) =>
-                      updateField('formationFamily', e.target.value as FormationFamily)
-                    }
-                    className="w-full rounded-lg border border-sky-500/40 bg-[#0B172A] px-2.5 py-1.5 text-xs text-white outline-none focus:border-sky-400"
-                  >
-                    {FORMATION_FAMILIES.map((opt) => (
-                      <option key={opt} value={opt}>
-                        {opt}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="meta-structure"
-                    className="mb-1 block text-[11px] font-semibold text-slate-300"
-                  >
-                    Route Structure
-                  </label>
-                  <select
-                    id="meta-structure"
-                    value={metadata.routeStructure}
-                    onChange={(e) =>
-                      updateField('routeStructure', e.target.value as RouteStructure)
-                    }
-                    className="w-full rounded-lg border border-[#253D63] bg-[#0B172A] px-2.5 py-1.5 text-xs text-white outline-none focus:border-sky-400"
-                  >
-                    {ROUTE_STRUCTURES.map((opt) => (
-                      <option key={opt} value={opt}>
-                        {opt}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
+              <EditableSelectField
+                id="meta-structure"
+                label="Route Structure"
+                labelClassName="text-sky-300"
+                borderClassName="border-sky-500/40"
+                focusClassName="focus:border-sky-400"
+                value={metadata.routeStructure}
+                options={filterOptions.routeStructures}
+                onChange={(val) => updateField('routeStructure', val)}
+                onAddOption={(val) => addFilterOption('routeStructures', val)}
+              />
             )}
 
             {isMotion && (
-              <div>
-                <label
-                  htmlFor="meta-motion-type"
-                  className="mb-1 block text-[11px] font-semibold text-violet-300"
-                >
-                  Motion Type
-                </label>
-                <select
-                  id="meta-motion-type"
-                  value={metadata.motionType ?? 'Waggle (Forward)'}
-                  onChange={(e) =>
-                    updateField('motionType', e.target.value as MotionType)
-                  }
-                  className="w-full rounded-lg border border-violet-500/40 bg-[#0B172A] px-2.5 py-1.5 text-xs text-white outline-none focus:border-violet-400"
-                >
-                  {MOTION_TYPES.map((opt) => (
-                    <option key={opt} value={opt}>
-                      {opt}
-                    </option>
-                  ))}
-                </select>
-              </div>
+              <EditableSelectField
+                id="meta-motion-type"
+                label="Motion Type"
+                labelClassName="text-violet-300"
+                borderClassName="border-violet-500/40"
+                focusClassName="focus:border-violet-400"
+                value={metadata.motionType ?? filterOptions.motionTypes[0] ?? ''}
+                options={filterOptions.motionTypes}
+                onChange={(val) => updateField('motionType', val)}
+                onAddOption={(val) => addFilterOption('motionTypes', val)}
+              />
             )}
 
             {isProtection && (
-              <div>
-                <label
-                  htmlFor="meta-protection"
-                  className="mb-1 block text-[11px] font-semibold text-emerald-300"
-                >
-                  Protection Scheme
-                </label>
-                <select
-                  id="meta-protection"
-                  value={metadata.protection}
-                  onChange={(e) =>
-                    updateField('protection', e.target.value as Protection)
-                  }
-                  className="w-full rounded-lg border border-emerald-500/40 bg-[#0B172A] px-2.5 py-1.5 text-xs text-white outline-none focus:border-emerald-400"
-                >
-                  {PROTECTIONS.map((opt) => (
-                    <option key={opt} value={opt}>
-                      {opt}
-                    </option>
-                  ))}
-                </select>
-              </div>
+              <EditableSelectField
+                id="meta-protection"
+                label="Protection Scheme"
+                labelClassName="text-emerald-300"
+                borderClassName="border-emerald-500/40"
+                focusClassName="focus:border-emerald-400"
+                value={metadata.protection}
+                options={filterOptions.protections}
+                onChange={(val) => updateField('protection', val)}
+                onAddOption={(val) => addFilterOption('protections', val)}
+              />
             )}
 
             {isPass && (
               <>
                 <div className="grid grid-cols-2 gap-2.5">
-                  <div>
-                    <label
-                      htmlFor="meta-tempo"
-                      className="mb-1 block text-[11px] font-semibold text-slate-300"
-                    >
-                      Pass Tempo
-                    </label>
-                    <select
-                      id="meta-tempo"
-                      value={
-                        metadata.tempoBucket === 'Run' ? 'Quick' : metadata.tempoBucket
-                      }
-                      onChange={(e) =>
-                        updateField('tempoBucket', e.target.value as TempoBucket)
-                      }
-                      className="w-full rounded-lg border border-[#253D63] bg-[#0B172A] px-2.5 py-1.5 text-xs text-white outline-none focus:border-red-500"
-                    >
-                      {PASS_TEMPO_BUCKETS.map((opt) => (
-                        <option key={opt} value={opt}>
-                          {opt}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div>
-                    <label
-                      htmlFor="meta-structure"
-                      className="mb-1 block text-[11px] font-semibold text-slate-300"
-                    >
-                      Route Structure
-                    </label>
-                    <select
-                      id="meta-structure"
-                      value={metadata.routeStructure}
-                      onChange={(e) =>
-                        updateField('routeStructure', e.target.value as RouteStructure)
-                      }
-                      className="w-full rounded-lg border border-[#253D63] bg-[#0B172A] px-2.5 py-1.5 text-xs text-white outline-none focus:border-red-500"
-                    >
-                      {ROUTE_STRUCTURES.map((opt) => (
-                        <option key={opt} value={opt}>
-                          {opt}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="meta-protection"
-                    className="mb-1 block text-[11px] font-semibold text-slate-300"
-                  >
-                    Protection Family
-                  </label>
-                  <select
-                    id="meta-protection"
-                    value={metadata.protection}
-                    onChange={(e) =>
-                      updateField('protection', e.target.value as Protection)
+                  <EditableSelectField
+                    id="meta-tempo"
+                    label="Pass Tempo"
+                    value={
+                      metadata.tempoBucket === 'Run'
+                        ? (filterOptions.passTempos[0] ?? 'Quick')
+                        : metadata.tempoBucket
                     }
-                    className="w-full rounded-lg border border-[#253D63] bg-[#0B172A] px-2.5 py-1.5 text-xs text-white outline-none focus:border-red-500"
-                  >
-                    {PROTECTIONS.map((opt) => (
-                      <option key={opt} value={opt}>
-                        {opt}
-                      </option>
-                    ))}
-                  </select>
+                    options={filterOptions.passTempos}
+                    onChange={(val) => updateField('tempoBucket', val)}
+                    onAddOption={(val) => addFilterOption('passTempos', val)}
+                  />
+
+                  <EditableSelectField
+                    id="meta-structure"
+                    label="Route Structure"
+                    value={metadata.routeStructure}
+                    options={filterOptions.routeStructures}
+                    onChange={(val) => updateField('routeStructure', val)}
+                    onAddOption={(val) => addFilterOption('routeStructures', val)}
+                  />
                 </div>
 
-                <div>
-                  <label
-                    htmlFor="meta-read-filter"
-                    className="mb-1 block text-[11px] font-semibold text-slate-300"
-                  >
-                    Read Filter
-                  </label>
-                  <select
-                    id="meta-read-filter"
-                    value={metadata.readFilter}
-                    onChange={(e) =>
-                      updateField('readFilter', e.target.value as ReadFilter)
-                    }
-                    className="w-full rounded-lg border border-[#253D63] bg-[#0B172A] px-2.5 py-1.5 text-xs text-white outline-none focus:border-red-500"
-                  >
-                    {READ_FILTERS.map((opt) => (
-                      <option key={opt} value={opt}>
-                        {opt}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+                <EditableSelectField
+                  id="meta-protection"
+                  label="Protection Family"
+                  value={metadata.protection}
+                  options={filterOptions.protections}
+                  onChange={(val) => updateField('protection', val)}
+                  onAddOption={(val) => addFilterOption('protections', val)}
+                />
+
+                <EditableSelectField
+                  id="meta-read-filter"
+                  label="Read Filter"
+                  value={metadata.readFilter}
+                  options={filterOptions.readFilters}
+                  onChange={(val) => updateField('readFilter', val)}
+                  onAddOption={(val) => addFilterOption('readFilters', val)}
+                />
               </>
             )}
 
             <div className="grid grid-cols-2 gap-2.5">
-              <div>
-                <label
-                  htmlFor="meta-direction"
-                  className="mb-1 block text-[11px] font-semibold text-slate-300"
-                >
-                  Direction
-                </label>
-                <select
-                  id="meta-direction"
-                  value={metadata.direction}
-                  onChange={(e) =>
-                    updateField('direction', e.target.value as Direction)
-                  }
-                  className="w-full rounded-lg border border-[#253D63] bg-[#0B172A] px-2.5 py-1.5 text-xs text-white outline-none focus:border-red-500"
-                >
-                  {DIRECTIONS.map((opt) => (
-                    <option key={opt} value={opt}>
-                      {opt}
-                    </option>
-                  ))}
-                </select>
-              </div>
+              <EditableSelectField
+                id="meta-direction"
+                label="Direction"
+                value={metadata.direction}
+                options={filterOptions.directions}
+                onChange={(val) => updateField('direction', val)}
+                onAddOption={(val) => addFilterOption('directions', val)}
+              />
 
               <div>
                 <label
@@ -1026,32 +1110,30 @@ export function MetadataDrawer({
                 Positional Assignments
               </p>
               {ASSIGNMENT_PLACEHOLDERS[category].map(([key, label, placeholder]) => {
-                const resolvedLabel = resolveAssignmentRoleLabel(key, offense, label, {
-                  preferCustomOnly: true,
-                });
+                const resolvedLabel = resolveAssignmentRoleLabel(key, offense, label);
                 return (
-                <div key={key} className="grid grid-cols-[90px_1fr] items-center gap-2">
-                  <label
-                    htmlFor={`assign-${key}`}
-                    className="truncate text-[11px] font-semibold text-slate-300"
-                    title={resolvedLabel}
-                  >
-                    {resolvedLabel}
-                  </label>
-                  <input
-                    id={`assign-${key}`}
-                    type="text"
-                    value={metadata.assignments[key]}
-                    onChange={(e) =>
-                      updateField('assignments', {
-                        ...metadata.assignments,
-                        [key]: e.target.value,
-                      })
-                    }
-                    placeholder={placeholder}
-                    className="w-full rounded-md border border-[#253D63] bg-[#0F223D] px-2.5 py-1.5 text-xs text-white placeholder-slate-500 outline-none focus:border-red-500"
-                  />
-                </div>
+                  <div key={key} className="grid grid-cols-[64px_1fr] items-center gap-2">
+                    <label
+                      htmlFor={`assign-${key}`}
+                      className="truncate text-[11px] font-semibold text-slate-300"
+                      title={resolvedLabel}
+                    >
+                      {resolvedLabel}
+                    </label>
+                    <input
+                      id={`assign-${key}`}
+                      type="text"
+                      value={metadata.assignments[key]}
+                      onChange={(e) =>
+                        updateField('assignments', {
+                          ...metadata.assignments,
+                          [key]: e.target.value,
+                        })
+                      }
+                      placeholder={placeholder}
+                      className="w-full rounded-md border border-[#253D63] bg-[#0F223D] px-2.5 py-1.5 text-xs text-white placeholder-slate-500 outline-none focus:border-red-500"
+                    />
+                  </div>
                 );
               })}
             </div>

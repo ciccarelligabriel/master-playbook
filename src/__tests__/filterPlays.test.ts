@@ -2,15 +2,16 @@ import { describe, expect, it } from 'vitest';
 import {
   createNewPlay,
   getPlayCategory,
-  getShortFormationFamily,
   getShortMotionType,
   getShortRunScheme,
   isRunOptionPlay,
 } from '../utils/defaults';
 import {
+  collectUsedTags,
   countActiveFilters,
   createEmptyFilterState,
   filterPlays,
+  mergeUniqueOptions,
 } from '../utils/filterPlays';
 
 describe('filterPlays', () => {
@@ -21,7 +22,8 @@ describe('filterPlays', () => {
   play1.metadata.formationName = '3x2 Spread';
   play1.metadata.playCategory = 'Pass';
   play1.metadata.tempoBucket = 'Quick';
-  play1.metadata.tier = 'Tier 1 (Foundation)';
+  play1.metadata.conceptTags = ['Stick', 'Quick Game'];
+  play1.metadata.formationTags = ['Spread'];
   play1.metadata.personnel = '10P';
   play1.metadata.routeStructure = '3x2';
   play1.metadata.protection = 'Half-Slide (Boundary Default)';
@@ -45,7 +47,6 @@ describe('filterPlays', () => {
     rbTrack: 'Press LOS, cut vertical',
     readKey: 'BSDE for pull',
   };
-  play2.metadata.tier = 'Tier 1 (Foundation)';
   play2.metadata.personnel = '21P';
   play2.metadata.routeStructure = '2x3';
   play2.metadata.protection = '5-Man';
@@ -60,7 +61,7 @@ describe('filterPlays', () => {
   play3.metadata.formationName = '3x3 Trips';
   play3.metadata.playCategory = 'Pass';
   play3.metadata.tempoBucket = 'Deep';
-  play3.metadata.tier = 'Tier 2 (Expansion)';
+  play3.metadata.conceptTags = ['Verts', 'Shot'];
   play3.metadata.personnel = '11P';
   play3.metadata.routeStructure = '3x3';
   play3.metadata.protection = '6-Man';
@@ -82,7 +83,6 @@ describe('filterPlays', () => {
     rbTrack: 'Downhill behind wrap',
     readKey: 'No read — base handoff',
   };
-  play4.metadata.tier = 'Tier 1 (Foundation)';
   play4.metadata.personnel = '12P';
   play4.metadata.routeStructure = '2x3';
   play4.metadata.direction = 'Base (Field)';
@@ -93,10 +93,9 @@ describe('filterPlays', () => {
   play5.metadata.family = 'Quads';
   play5.metadata.formationName = '4x2 Quads';
   play5.metadata.playCategory = 'Formation';
-  play5.metadata.formationFamily = 'Quads (4x1 / 4x2)';
+  play5.metadata.formationTags = ['Quads', 'Bunch'];
   play5.metadata.routeStructure = '4x2';
   play5.metadata.personnel = '10P';
-  play5.metadata.tier = 'Tier 1 (Foundation)';
   play5.metadata.direction = 'Base (Field)';
   play5.metadata.formationDetails = {
     strengthCall: 'Four receivers to wide field',
@@ -113,7 +112,6 @@ describe('filterPlays', () => {
   play6.metadata.playCategory = 'Motion';
   play6.metadata.motionType = 'Waggle (Forward)';
   play6.metadata.personnel = '10P';
-  play6.metadata.tier = 'Tier 1 (Foundation)';
   play6.metadata.direction = 'Base (Field)';
   play6.metadata.motionDetails = {
     motionPlayer: 'Field Slot starts 3 yds off LOS',
@@ -131,7 +129,6 @@ describe('filterPlays', () => {
   play7.metadata.protection = 'Half-Slide (Boundary Default)';
   play7.metadata.protectionCall = '60 Slide Left';
   play7.metadata.personnel = '10P';
-  play7.metadata.tier = 'Tier 1 (Foundation)';
   play7.metadata.direction = 'Base (Field)';
   play7.metadata.protectionDetails = {
     slideDirection: '3-man slide away from field',
@@ -196,7 +193,6 @@ describe('filterPlays', () => {
     expect(getShortRunScheme('Inside Zone (IZ)')).toBe('IZ');
     expect(getShortRunScheme('Outside Zone (OZ)')).toBe('OZ');
     expect(getShortRunScheme('Gap Scheme (Gap)')).toBe('Gap');
-    expect(getShortFormationFamily('Quads (4x1 / 4x2)')).toBe('Quads');
     expect(getShortMotionType('Waggle (Forward)')).toBe('Waggle');
     expect(isRunOptionPlay('Zone Read')).toBe(true);
     expect(isRunOptionPlay('None (Base Run)')).toBe(false);
@@ -231,7 +227,7 @@ describe('filterPlays', () => {
     ).toEqual(['p7']);
   });
 
-  it('filters by runScheme, runOption, formationFamily, and motionType without leaking across categories', () => {
+  it('filters by runScheme, runOption, formationTags, conceptTags, and motionType', () => {
     expect(
       filterPlays(catalog, {
         ...createEmptyFilterState(),
@@ -255,24 +251,46 @@ describe('filterPlays', () => {
 
     const optionOnly = {
       ...createEmptyFilterState(),
-      runOption: ['Zone Read' as const, 'Triple Option' as const],
+      runOption: ['Zone Read', 'Triple Option'],
     };
     expect(filterPlays(catalog, optionOnly).map((p) => p.id)).toEqual(['p2']);
     expect(countActiveFilters(optionOnly)).toBe(2);
 
-    const formationFilter = {
+    const formationTagFilter = {
       ...createEmptyFilterState(),
-      formationFamily: ['Quads (4x1 / 4x2)' as const],
+      formationTags: ['bunch'],
     };
-    expect(filterPlays(catalog, formationFilter).map((p) => p.id)).toEqual(['p5']);
-    expect(countActiveFilters(formationFilter)).toBe(1);
+    expect(filterPlays(catalog, formationTagFilter).map((p) => p.id)).toEqual(['p5']);
+    expect(countActiveFilters(formationTagFilter)).toBe(1);
+
+    const conceptTagFilter = {
+      ...createEmptyFilterState(),
+      conceptTags: ['stick'],
+    };
+    expect(filterPlays(catalog, conceptTagFilter).map((p) => p.id)).toEqual(['p1']);
+    expect(countActiveFilters(conceptTagFilter)).toBe(1);
 
     const motionFilter = {
       ...createEmptyFilterState(),
-      motionType: ['Waggle (Forward)' as const],
+      motionType: ['Waggle (Forward)'],
     };
     expect(filterPlays(catalog, motionFilter).map((p) => p.id)).toEqual(['p6']);
     expect(countActiveFilters(motionFilter)).toBe(1);
+
+    // Search also matches tags
+    expect(
+      filterPlays(catalog, { ...createEmptyFilterState(), search: 'quick game' }).map(
+        (p) => p.id,
+      ),
+    ).toEqual(['p1']);
+
+    // mergeUniqueOptions deduplicates case-insensitively and preserves order
+    expect(mergeUniqueOptions(['Bunch', 'Stack'], ['bunch', 'Empty'])).toEqual([
+      'Bunch',
+      'Stack',
+      'Empty',
+    ]);
+    expect(collectUsedTags(catalog).formationTags).toEqual(['Bunch', 'Quads', 'Spread']);
   });
 
   it('scopes protection, tempoBucket, readFilter, and routeStructure to relevant categories', () => {
@@ -312,9 +330,9 @@ describe('filterPlays', () => {
   it('applies OR logic within a filter category and AND logic across categories', () => {
     const filters = {
       ...createEmptyFilterState(),
-      tempoBucket: ['Quick' as const, 'Deep' as const], // OR within category -> p1, p3
-      direction: ['Base (Field)' as const], // AND with direction -> p1, p3
-      tier: ['Tier 1 (Foundation)' as const], // AND with tier -> only p1
+      tempoBucket: ['Quick', 'Deep'], // OR within category -> p1, p3
+      direction: ['Base (Field)'], // AND with direction -> p1, p3
+      personnel: ['10P'], // AND with personnel -> only p1
     };
 
     expect(filterPlays(catalog, filters).map((p) => p.id)).toEqual(['p1']);
