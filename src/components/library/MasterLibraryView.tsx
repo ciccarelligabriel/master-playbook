@@ -10,7 +10,13 @@ import {
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import type { AddToInstallTarget } from '../../hooks/usePlaybookStore';
-import type { FilterState, InstallManifest, PlayDocument } from '../../types/playbook';
+import type {
+  FilterState,
+  InstallManifest,
+  PlayCategory,
+  PlayDocument,
+} from '../../types/playbook';
+import { getPlayCategory } from '../../utils/defaults';
 import { createEmptyFilterState, filterPlays } from '../../utils/filterPlays';
 import { AddToInstallModal } from './AddToInstallModal';
 import { FilterBar } from './FilterBar';
@@ -52,6 +58,19 @@ export function MasterLibraryView({
 
   const filteredPlays = useMemo(() => filterPlays(plays, filters), [plays, filters]);
   const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
+  const categoryCounts = useMemo(() => {
+    const counts: Record<PlayCategory, number> = {
+      Pass: 0,
+      Run: 0,
+      Formation: 0,
+      Motion: 0,
+      'Pass Protection': 0,
+    };
+    for (const play of plays) {
+      counts[getPlayCategory(play.metadata)] += 1;
+    }
+    return counts;
+  }, [plays]);
 
   function toggleSelect(playId: string) {
     setSelectedIds((prev) =>
@@ -81,6 +100,7 @@ export function MasterLibraryView({
         filters={filters}
         totalCount={plays.length}
         filteredCount={filteredPlays.length}
+        categoryCounts={categoryCounts}
         onChange={setFilters}
         onClearAll={() => setFilters(createEmptyFilterState())}
       />

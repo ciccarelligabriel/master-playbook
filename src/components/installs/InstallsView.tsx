@@ -4,10 +4,13 @@ import {
   BookOpen,
   ChevronLeft,
   ChevronRight,
+  Columns2,
   Copy,
   FileDown,
   FilePlus2,
+  FileText,
   GripVertical,
+  ImagePlus,
   LayoutGrid,
   Loader2,
   Palette,
@@ -15,6 +18,7 @@ import {
   Presentation,
   Save,
   Scissors,
+  SplitSquareHorizontal,
   Trash2,
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
@@ -26,10 +30,14 @@ import type {
   PlaybookConfig,
 } from '../../types/playbook';
 import {
+  createConceptIntroSlide,
   createCoverSlide,
+  createDiagramNotesSlide,
   createPlayCardSlide,
+  createPlayComparisonSlide,
   createPlayGridSlide,
   createSectionDividerSlide,
+  createTwoColumnNotesSlide,
   getSlideTypeLabel,
   reorderSlides,
   resolveBrandForInstall,
@@ -456,8 +464,9 @@ export function InstallsView({
               Build a 16:9 Install Deck
             </h2>
             <p className="mt-2 text-sm text-slate-300">
-              Combine Cover slides, Section Dividers, 1-Play A.C.T.S. Install Cards, and
-              2×2 / 3×2 Play Grids styled with your active team brand profile.
+              Build decks with Cover, Divider, Concept Intro, 2-Column Notes, Diagram +
+              Notes, 1-Play A.C.T.S. Card, 2-Play Compare, and 2×2 / 3×2 Play Grids styled
+              with your active team brand profile.
             </p>
             <button
               id="btn-empty-new-install"
@@ -505,6 +514,35 @@ export function InstallsView({
                   <span>+ Divider</span>
                 </button>
                 <button
+                  id="btn-add-slide-concept-intro"
+                  type="button"
+                  onClick={() => handleAddSlide(createConceptIntroSlide())}
+                  className="flex items-center gap-1.5 rounded-lg border border-[#253D63] bg-[#0B172A] px-2.5 py-1.5 text-[11px] font-semibold text-slate-200 transition hover:border-[#B91C1C] hover:text-white"
+                >
+                  <FileText className="h-3.5 w-3.5 text-sky-400" />
+                  <span>+ Intro</span>
+                </button>
+                <button
+                  id="btn-add-slide-two-column"
+                  type="button"
+                  onClick={() => handleAddSlide(createTwoColumnNotesSlide())}
+                  className="flex items-center gap-1.5 rounded-lg border border-[#253D63] bg-[#0B172A] px-2.5 py-1.5 text-[11px] font-semibold text-slate-200 transition hover:border-[#B91C1C] hover:text-white"
+                >
+                  <Columns2 className="h-3.5 w-3.5 text-sky-400" />
+                  <span>+ 2-Col</span>
+                </button>
+                <button
+                  id="btn-add-slide-diagram-notes"
+                  type="button"
+                  onClick={() =>
+                    handleAddSlide(createDiagramNotesSlide(plays[0]?.id ?? ''))
+                  }
+                  className="flex items-center gap-1.5 rounded-lg border border-[#253D63] bg-[#0B172A] px-2.5 py-1.5 text-[11px] font-semibold text-slate-200 transition hover:border-[#B91C1C] hover:text-white"
+                >
+                  <ImagePlus className="h-3.5 w-3.5 text-emerald-400" />
+                  <span>+ Diag+Txt</span>
+                </button>
+                <button
                   id="btn-add-slide-play-card"
                   type="button"
                   onClick={() =>
@@ -514,6 +552,22 @@ export function InstallsView({
                 >
                   <FilePlus2 className="h-3.5 w-3.5 text-red-400" />
                   <span>+ 1-Play</span>
+                </button>
+                <button
+                  id="btn-add-slide-play-comparison"
+                  type="button"
+                  onClick={() =>
+                    handleAddSlide(
+                      createPlayComparisonSlide(
+                        plays[0]?.id ?? '',
+                        plays[1]?.id ?? plays[0]?.id ?? '',
+                      ),
+                    )
+                  }
+                  className="flex items-center gap-1.5 rounded-lg border border-[#253D63] bg-[#0B172A] px-2.5 py-1.5 text-[11px] font-semibold text-slate-200 transition hover:border-[#B91C1C] hover:text-white"
+                >
+                  <SplitSquareHorizontal className="h-3.5 w-3.5 text-amber-400" />
+                  <span>+ Compare</span>
                 </button>
                 <button
                   id="btn-add-slide-play-grid"
@@ -538,7 +592,8 @@ export function InstallsView({
             <div className="flex-1 space-y-2.5 overflow-y-auto p-3">
               {draft.slides.length === 0 ? (
                 <div className="rounded-xl border border-dashed border-[#253D63] bg-[#0B172A]/60 p-4 text-center text-xs text-slate-400">
-                  No slides yet. Add a Cover, Divider, 1-Play Card, or Grid above.
+                  No slides yet. Add a Cover, Divider, Intro, 2-Col Notes, Diagram + Notes,
+                  1-Play Card, Compare, or Grid above.
                 </div>
               ) : (
                 draft.slides.map((slide, idx) => {

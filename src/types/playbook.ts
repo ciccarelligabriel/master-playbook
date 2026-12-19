@@ -1,5 +1,31 @@
-export const PLAY_CATEGORIES = ['Pass', 'Run'] as const;
+export const PLAY_CATEGORIES = [
+  'Pass',
+  'Run',
+  'Formation',
+  'Motion',
+  'Pass Protection',
+] as const;
 export type PlayCategory = (typeof PLAY_CATEGORIES)[number];
+
+export const FORMATION_FAMILIES = [
+  'Balanced (2x2 / 3x2)',
+  'Trips (3x1 / 3x3)',
+  'Quads (4x1 / 4x2)',
+  'Empty',
+  'Heavy / 2-Back',
+  'Bunch / Stack',
+] as const;
+export type FormationFamily = (typeof FORMATION_FAMILIES)[number];
+
+export const MOTION_TYPES = [
+  'Waggle (Forward)',
+  'Jet / Fly',
+  'Orbit / Swing',
+  'Across / Short',
+  'Trade / Shift',
+  'Return / Yo-Yo',
+] as const;
+export type MotionType = (typeof MOTION_TYPES)[number];
 
 export const PASS_TEMPO_BUCKETS = [
   'Quick',
@@ -53,6 +79,27 @@ export interface PlayRunDetails {
   readKey: string;
 }
 
+export interface PlayFormationDetails {
+  strengthCall: string;
+  alignmentRules: string;
+  hashAdjustments: string;
+  stressPoints: string;
+}
+
+export interface PlayMotionDetails {
+  motionPlayer: string;
+  timingCue: string;
+  manZoneTell: string;
+  leverageGoal: string;
+}
+
+export interface PlayProtectionDetails {
+  slideDirection: string;
+  manSideRules: string;
+  hotSightRules: string;
+  blitzAdjustments: string;
+}
+
 export const TIERS = [
   'Tier 1 (Foundation)',
   'Tier 2 (Expansion)',
@@ -86,6 +133,8 @@ export const PROTECTIONS = [
   '7-Man',
   'Half-Slide (Boundary Default)',
   'Flip Slide',
+  'Full-Slide',
+  'Play-Action / Boot',
 ] as const;
 export type Protection = (typeof PROTECTIONS)[number];
 
@@ -216,6 +265,11 @@ export interface PlayMetadata {
   runScheme?: RunScheme;
   runOption?: RunOptionConcept;
   runDetails?: PlayRunDetails;
+  formationFamily?: FormationFamily;
+  motionType?: MotionType;
+  formationDetails?: PlayFormationDetails;
+  motionDetails?: PlayMotionDetails;
+  protectionDetails?: PlayProtectionDetails;
   tier: Tier;
   personnel: Personnel;
   routeStructure: RouteStructure;
@@ -298,11 +352,58 @@ export interface InstallSlideSectionDivider {
   subtitle: string;
 }
 
+export interface InstallSlideConceptIntro {
+  id: string;
+  type: 'concept-intro';
+  title: string;
+  subtitle: string;
+  badge?: string;
+  overview: string;
+  bulletPoints: string[];
+  calloutTitle?: string;
+  calloutBody?: string;
+}
+
+export interface InstallSlideTwoColumnNotes {
+  id: string;
+  type: 'two-column-notes';
+  title: string;
+  subtitle: string;
+  leftHeading: string;
+  leftBody: string;
+  rightHeading: string;
+  rightBody: string;
+  footerNote?: string;
+}
+
+export interface InstallSlideDiagramNotes {
+  id: string;
+  type: 'diagram-notes';
+  playId: string;
+  title: string;
+  subtitle: string;
+  notesHeading: string;
+  bodyText: string;
+  highlightBox?: string;
+}
+
 export interface InstallSlidePlayCard {
   id: string;
   type: 'play-card';
   playId: string;
   titleOverride?: string;
+}
+
+export interface InstallSlidePlayComparison {
+  id: string;
+  type: 'play-comparison';
+  title: string;
+  subtitle: string;
+  leftPlayId: string;
+  leftCaption: string;
+  rightPlayId: string;
+  rightCaption: string;
+  comparisonNotes: string;
 }
 
 export type PlayGridLayout = '2x2' | '3x2';
@@ -319,7 +420,11 @@ export interface InstallSlidePlayGrid {
 export type InstallSlide =
   | InstallSlideCover
   | InstallSlideSectionDivider
+  | InstallSlideConceptIntro
+  | InstallSlideTwoColumnNotes
+  | InstallSlideDiagramNotes
   | InstallSlidePlayCard
+  | InstallSlidePlayComparison
   | InstallSlidePlayGrid;
 
 export interface InstallManifest {
@@ -354,6 +459,8 @@ export interface FilterState {
   playCategory: PlayCategory[];
   runScheme: RunScheme[];
   runOption: ActiveRunOptionFilter[];
+  formationFamily: FormationFamily[];
+  motionType: MotionType[];
   tempoBucket: TempoBucket[];
   tier: Tier[];
   personnel: Personnel[];

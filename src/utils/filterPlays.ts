@@ -7,6 +7,8 @@ export function createEmptyFilterState(): FilterState {
     playCategory: [],
     runScheme: [],
     runOption: [],
+    formationFamily: [],
+    motionType: [],
     tempoBucket: [],
     tier: [],
     personnel: [],
@@ -23,6 +25,8 @@ export function countActiveFilters(filters: FilterState): number {
   count += filters.playCategory.length;
   count += filters.runScheme.length;
   count += filters.runOption.length;
+  count += filters.formationFamily.length;
+  count += filters.motionType.length;
   count += filters.tempoBucket.length;
   count += filters.tier.length;
   count += filters.personnel.length;
@@ -46,6 +50,7 @@ export function filterPlays(plays: PlayDocument[], filters: FilterState): PlayDo
 
     if (query.length > 0) {
       const searchable = [
+        category,
         m.name,
         m.family,
         m.formationName,
@@ -53,10 +58,24 @@ export function filterPlays(plays: PlayDocument[], filters: FilterState): PlayDo
         m.protectionCall,
         m.runScheme ?? '',
         m.runOption ?? '',
+        m.formationFamily ?? '',
+        m.motionType ?? '',
         m.runDetails?.aimingPoint ?? '',
         m.runDetails?.blockingRule ?? '',
         m.runDetails?.rbTrack ?? '',
         m.runDetails?.readKey ?? '',
+        m.formationDetails?.strengthCall ?? '',
+        m.formationDetails?.alignmentRules ?? '',
+        m.formationDetails?.hashAdjustments ?? '',
+        m.formationDetails?.stressPoints ?? '',
+        m.motionDetails?.motionPlayer ?? '',
+        m.motionDetails?.timingCue ?? '',
+        m.motionDetails?.manZoneTell ?? '',
+        m.motionDetails?.leverageGoal ?? '',
+        m.protectionDetails?.slideDirection ?? '',
+        m.protectionDetails?.manSideRules ?? '',
+        m.protectionDetails?.hotSightRules ?? '',
+        m.protectionDetails?.blitzAdjustments ?? '',
         m.acts.advantage,
         m.acts.concept,
         m.acts.thirdFix,
@@ -96,8 +115,31 @@ export function filterPlays(plays: PlayDocument[], filters: FilterState): PlayDo
         return false;
       }
     }
-    if (filters.tempoBucket.length > 0 && !filters.tempoBucket.includes(m.tempoBucket)) {
-      return false;
+    if (filters.formationFamily.length > 0) {
+      if (
+        category !== 'Formation' ||
+        !m.formationFamily ||
+        !filters.formationFamily.includes(m.formationFamily)
+      ) {
+        return false;
+      }
+    }
+    if (filters.motionType.length > 0) {
+      if (
+        category !== 'Motion' ||
+        !m.motionType ||
+        !filters.motionType.includes(m.motionType)
+      ) {
+        return false;
+      }
+    }
+    if (filters.tempoBucket.length > 0) {
+      const matchesRunTempo = category === 'Run' && filters.tempoBucket.includes('Run');
+      const matchesPassTempo =
+        category === 'Pass' && filters.tempoBucket.includes(m.tempoBucket);
+      if (!matchesRunTempo && !matchesPassTempo) {
+        return false;
+      }
     }
     if (filters.tier.length > 0 && !filters.tier.includes(m.tier)) {
       return false;
@@ -105,17 +147,27 @@ export function filterPlays(plays: PlayDocument[], filters: FilterState): PlayDo
     if (filters.personnel.length > 0 && !filters.personnel.includes(m.personnel)) {
       return false;
     }
-    if (
-      filters.routeStructure.length > 0 &&
-      !filters.routeStructure.includes(m.routeStructure)
-    ) {
-      return false;
+    if (filters.routeStructure.length > 0) {
+      if (
+        category === 'Motion' ||
+        category === 'Pass Protection' ||
+        !filters.routeStructure.includes(m.routeStructure)
+      ) {
+        return false;
+      }
     }
-    if (filters.protection.length > 0 && !filters.protection.includes(m.protection)) {
-      return false;
+    if (filters.protection.length > 0) {
+      if (
+        (category !== 'Pass' && category !== 'Pass Protection') ||
+        !filters.protection.includes(m.protection)
+      ) {
+        return false;
+      }
     }
-    if (filters.readFilter.length > 0 && !filters.readFilter.includes(m.readFilter)) {
-      return false;
+    if (filters.readFilter.length > 0) {
+      if (category !== 'Pass' || !filters.readFilter.includes(m.readFilter)) {
+        return false;
+      }
     }
     if (filters.direction.length > 0 && !filters.direction.includes(m.direction)) {
       return false;

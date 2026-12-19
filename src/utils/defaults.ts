@@ -3,11 +3,16 @@ import type {
   DefenseFront,
   DefensePlayer,
   DefenseShellPreset,
+  FormationFamily,
   FormationPlayerSlot,
+  MotionType,
   PlayCategory,
   PlayDocument,
+  PlayFormationDetails,
   PlayMetadata,
+  PlayMotionDetails,
   PlayPlayer,
+  PlayProtectionDetails,
   PlayRunDetails,
   PlaybookConfig,
   RunOptionConcept,
@@ -367,6 +372,33 @@ export function createDefaultRunDetails(): PlayRunDetails {
   };
 }
 
+export function createDefaultFormationDetails(): PlayFormationDetails {
+  return {
+    strengthCall: '',
+    alignmentRules: '',
+    hashAdjustments: '',
+    stressPoints: '',
+  };
+}
+
+export function createDefaultMotionDetails(): PlayMotionDetails {
+  return {
+    motionPlayer: '',
+    timingCue: '',
+    manZoneTell: '',
+    leverageGoal: '',
+  };
+}
+
+export function createDefaultProtectionDetails(): PlayProtectionDetails {
+  return {
+    slideDirection: '',
+    manSideRules: '',
+    hotSightRules: '',
+    blitzAdjustments: '',
+  };
+}
+
 export function getPlayCategory(
   metadata: Pick<PlayMetadata, 'playCategory' | 'tempoBucket'>,
 ): PlayCategory {
@@ -383,6 +415,44 @@ export function getShortRunScheme(scheme?: RunScheme): string {
       return 'Gap';
     default:
       return 'Run';
+  }
+}
+
+export function getShortFormationFamily(family?: FormationFamily): string {
+  switch (family) {
+    case 'Balanced (2x2 / 3x2)':
+      return 'Balanced';
+    case 'Trips (3x1 / 3x3)':
+      return 'Trips';
+    case 'Quads (4x1 / 4x2)':
+      return 'Quads';
+    case 'Empty':
+      return 'Empty';
+    case 'Heavy / 2-Back':
+      return 'Heavy';
+    case 'Bunch / Stack':
+      return 'Bunch';
+    default:
+      return 'Formation';
+  }
+}
+
+export function getShortMotionType(motion?: MotionType): string {
+  switch (motion) {
+    case 'Waggle (Forward)':
+      return 'Waggle';
+    case 'Jet / Fly':
+      return 'Jet / Fly';
+    case 'Orbit / Swing':
+      return 'Orbit';
+    case 'Across / Short':
+      return 'Across';
+    case 'Trade / Shift':
+      return 'Shift';
+    case 'Return / Yo-Yo':
+      return 'Return';
+    default:
+      return 'Motion';
   }
 }
 

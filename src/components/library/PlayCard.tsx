@@ -9,6 +9,8 @@ import {
 import type { PlayDocument } from '../../types/playbook';
 import {
   getPlayCategory,
+  getShortFormationFamily,
+  getShortMotionType,
   getShortRunScheme,
   isRunOptionPlay,
 } from '../../utils/defaults';
@@ -138,6 +140,72 @@ export function PlayCard({
                     {m.runOption}
                   </span>
                 )}
+                <span
+                  className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold ${
+                    tierShort === 'Tier 1'
+                      ? 'border-emerald-500/40 bg-emerald-950/60 text-emerald-200'
+                      : 'border-slate-600 bg-slate-800 text-slate-300'
+                  }`}
+                >
+                  {tierShort}
+                </span>
+                <span className="rounded border border-[#253D63] bg-[#0B172A] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-200">
+                  {m.personnel}
+                </span>
+              </>
+            ) : category === 'Formation' ? (
+              <>
+                <span className="rounded border border-sky-300 bg-sky-100 px-1.5 py-0.5 text-[10px] font-bold text-sky-900 uppercase">
+                  Formation
+                </span>
+                <span className="rounded border border-sky-500/40 bg-sky-950/70 px-1.5 py-0.5 text-[10px] font-semibold text-sky-200">
+                  {getShortFormationFamily(m.formationFamily)}
+                </span>
+                <span className="rounded border border-[#253D63] bg-[#0B172A] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-200">
+                  {m.routeStructure}
+                </span>
+                <span
+                  className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold ${
+                    tierShort === 'Tier 1'
+                      ? 'border-emerald-500/40 bg-emerald-950/60 text-emerald-200'
+                      : 'border-slate-600 bg-slate-800 text-slate-300'
+                  }`}
+                >
+                  {tierShort}
+                </span>
+                <span className="rounded border border-[#253D63] bg-[#0B172A] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-200">
+                  {m.personnel}
+                </span>
+              </>
+            ) : category === 'Motion' ? (
+              <>
+                <span className="rounded border border-violet-300 bg-violet-100 px-1.5 py-0.5 text-[10px] font-bold text-violet-900 uppercase">
+                  Motion
+                </span>
+                <span className="rounded border border-violet-500/40 bg-violet-950/70 px-1.5 py-0.5 text-[10px] font-semibold text-violet-200">
+                  {getShortMotionType(m.motionType)}
+                </span>
+                <span
+                  className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold ${
+                    tierShort === 'Tier 1'
+                      ? 'border-emerald-500/40 bg-emerald-950/60 text-emerald-200'
+                      : 'border-slate-600 bg-slate-800 text-slate-300'
+                  }`}
+                >
+                  {tierShort}
+                </span>
+                <span className="rounded border border-[#253D63] bg-[#0B172A] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-200">
+                  {m.personnel}
+                </span>
+              </>
+            ) : category === 'Pass Protection' ? (
+              <>
+                <span className="rounded border border-emerald-300 bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-900 uppercase">
+                  Protection
+                </span>
+                <span className="rounded border border-emerald-500/40 bg-emerald-950/70 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-200">
+                  {m.protection}
+                </span>
                 <span
                   className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold ${
                     tierShort === 'Tier 1'
