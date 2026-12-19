@@ -1,11 +1,15 @@
 import { FolderPlus, X } from 'lucide-react';
 import { useState } from 'react';
 import type { AddToInstallTarget } from '../../hooks/usePlaybookStore';
-import type { InstallManifest } from '../../types/playbook';
+import type { BrandProfile, InstallManifest } from '../../types/playbook';
+import { normalizeLabelList } from '../../utils/installDeck';
 
 interface AddToInstallModalProps {
   playCount: number;
   installs: InstallManifest[];
+  brands?: BrandProfile[];
+  activeBrandId?: string;
+  topicSuggestions?: string[];
   onClose: () => void;
   onConfirm: (target: AddToInstallTarget, openAfterSave?: boolean) => Promise<void>;
 }
@@ -13,6 +17,9 @@ interface AddToInstallModalProps {
 export function AddToInstallModal({
   playCount,
   installs,
+  brands = [],
+  activeBrandId,
+  topicSuggestions = [],
   onClose,
   onConfirm,
 }: AddToInstallModalProps) {
@@ -24,6 +31,11 @@ export function AddToInstallModal({
   );
   const [newTitle, setNewTitle] = useState('');
   const [teamLevel, setTeamLevel] = useState('Varsity');
+  const [brandId, setBrandId] = useState(
+    activeBrandId ?? brands[0]?.id ?? 'default-studio',
+  );
+  const [teamLabelsInput, setTeamLabelsInput] = useState('');
+  const [selectedTopics, setSelectedTopics] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
 
   async function submitWithOption(openAfterSave: boolean) {
@@ -32,11 +44,15 @@ export function AddToInstallModal({
       if (mode === 'existing' && selectedInstallId) {
         await onConfirm({ mode: 'existing', installId: selectedInstallId }, openAfterSave);
       } else {
+        const teamLabels = normalizeLabelList(teamLabelsInput.split(','));
         await onConfirm(
           {
             mode: 'new',
             title: newTitle.trim() || 'Week 1 Install',
             teamLevel: teamLevel.trim() || 'Varsity',
+            brandId,
+            teamLabels,
+            topics: selectedTopics,
           },
           openAfterSave,
         );
@@ -145,22 +161,95 @@ export function AddToInstallModal({
                   className="w-full rounded-lg border border-[#253D63] bg-[#0B172A] px-3 py-2 text-sm text-white placeholder-slate-500 outline-none focus:border-red-500"
                 />
               </div>
+              <div className="grid grid-cols-2 gap-2.5">
+                {brands.length > 0 && (
+                  <div>
+                    <label
+                      htmlFor="select-new-install-brand"
+                      className="mb-1.5 block text-xs font-semibold text-slate-300"
+                    >
+                      Team Brand
+                    </label>
+                    <select
+                      id="select-new-install-brand"
+                      value={brandId}
+                      onChange={(e) => setBrandId(e.target.value)}
+                      className="w-full rounded-lg border border-[#253D63] bg-[#0B172A] px-2.5 py-2 text-xs text-white outline-none focus:border-red-500"
+                    >
+                      {brands.map((b) => (
+                        <option key={b.id} value={b.id}>
+                          {b.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+                <div>
+                  <label
+                    htmlFor="input-new-install-level"
+                    className="mb-1.5 block text-xs font-semibold text-slate-300"
+                  >
+                    Team Level
+                  </label>
+                  <input
+                    id="input-new-install-level"
+                    type="text"
+                    value={teamLevel}
+                    onChange={(e) => setTeamLevel(e.target.value)}
+                    placeholder="Varsity / Junior"
+                    className="w-full rounded-lg border border-[#253D63] bg-[#0B172A] px-3 py-2 text-xs text-white placeholder-slate-500 outline-none focus:border-red-500"
+                  />
+                </div>
+              </div>
               <div>
                 <label
-                  htmlFor="input-new-install-level"
-                  className="mb-1.5 block text-xs font-semibold text-slate-300"
+                  htmlFor="input-new-install-team-labels"
+                  className="mb-1 block text-xs font-semibold text-sky-300"
                 >
-                  Team Level
+                  Team Labels (optional, comma-separated)
                 </label>
                 <input
-                  id="input-new-install-level"
+                  id="input-new-install-team-labels"
                   type="text"
-                  value={teamLevel}
-                  onChange={(e) => setTeamLevel(e.target.value)}
-                  placeholder="e.g., Varsity / Bantam / Junior"
-                  className="w-full rounded-lg border border-[#253D63] bg-[#0B172A] px-3 py-2 text-sm text-white placeholder-slate-500 outline-none focus:border-red-500"
+                  value={teamLabelsInput}
+                  onChange={(e) => setTeamLabelsInput(e.target.value)}
+                  placeholder="e.g., Barons, U18"
+                  className="w-full rounded-lg border border-[#253D63] bg-[#0B172A] px-3 py-1.5 text-xs text-white placeholder-slate-500 outline-none focus:border-red-500"
                 />
               </div>
+              {topicSuggestions.length > 0 && (
+                <div>
+                  <span className="mb-1 block text-xs font-semibold text-amber-300">
+                    Topics (optional)
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {topicSuggestions.map((topic) => {
+                      const active = selectedTopics.includes(topic);
+                      return (
+                        <button
+                          key={topic}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() =>
+                            setSelectedTopics((prev) =>
+                              prev.includes(topic)
+                                ? prev.filter((t) => t !== topic)
+                                : [...prev, topic],
+                            )
+                          }
+                          className={`rounded-md border px-2 py-0.5 text-[11px] font-medium transition ${
+                            active
+                              ? 'border-amber-500 bg-amber-600 text-white'
+                              : 'border-[#253D63] bg-[#0B172A] text-slate-300 hover:border-slate-500 hover:text-white'
+                          }`}
+                        >
+                          {topic}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </div>
           )}
 

@@ -1,5 +1,6 @@
 import {
   ArrowDown,
+  ArrowLeft,
   ArrowUp,
   BookOpen,
   ChevronLeft,
@@ -19,17 +20,20 @@ import {
   Save,
   Scissors,
   SplitSquareHorizontal,
+  Tag,
   Trash2,
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import type {
   BrandProfile,
+  FilterOptionsConfig,
   InstallManifest,
   InstallSlide,
   PlayDocument,
   PlaybookConfig,
 } from '../../types/playbook';
 import {
+  collectInstallFilterOptions,
   createConceptIntroSlide,
   createCoverSlide,
   createDiagramNotesSlide,
@@ -44,6 +48,8 @@ import {
 } from '../../utils/installDeck';
 import { exportInstallToPdf } from '../../utils/exportInstallPdf';
 import { GoogleSlidesExportModal } from './GoogleSlidesExportModal';
+import { InstallLabelsModal, type InstallLabelsFormValue } from './InstallLabelsModal';
+import { InstallsLibraryView } from './InstallsLibraryView';
 import { ScaledSlidePreview } from './ScaledSlidePreview';
 import { SlideInspector } from './SlideInspector';
 
@@ -55,6 +61,8 @@ interface InstallsViewProps {
   thumbnails: Record<string, string>;
   config: PlaybookConfig | null;
   brandLogos: Record<string, string>;
+  filterOptions: FilterOptionsConfig;
+  onSaveFilterOptions: (next: FilterOptionsConfig) => Promise<void>;
   onSaveInstall: (
     manifest: InstallManifest,
     options?: { silent?: boolean },
@@ -63,7 +71,10 @@ interface InstallsViewProps {
     title: string;
     teamLevel: string;
     brandId?: string;
+    teamLabels?: string[];
+    topics?: string[];
   }) => Promise<InstallManifest>;
+  onDuplicateInstall: (installId: string) => Promise<InstallManifest | null>;
   onDeleteInstall: (installId: string) => Promise<void>;
   onSwitchBrand: (brandId: string) => Promise<void>;
   onOpenBrandsModal: () => void;
@@ -81,8 +92,11 @@ export function InstallsView({
   thumbnails,
   config,
   brandLogos,
+  filterOptions,
+  onSaveFilterOptions,
   onSaveInstall,
   onCreateInstall,
+  onDuplicateInstall,
   onDeleteInstall,
   onSwitchBrand,
   onOpenBrandsModal,
@@ -92,11 +106,8 @@ export function InstallsView({
   onNotify,
 }: InstallsViewProps) {
   const activeInstallSource = useMemo(() => {
-    if (selectedInstallId) {
-      const found = installs.find((i) => i.id === selectedInstallId);
-      if (found) return found;
-    }
-    return installs[0] ?? null;
+    if (!selectedInstallId) return null;
+    return installs.find((i) => i.id === selectedInstallId) ?? null;
   }, [installs, selectedInstallId]);
 
   const sourceSyncKey = activeInstallSource
@@ -114,8 +125,8 @@ export function InstallsView({
   const [dragIndex, setDragIndex] = useState<number | null>(null);
   const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
   const [newModalOpen, setNewModalOpen] = useState(false);
-  const [newTitle, setNewTitle] = useState('');
-  const [newTeamLevel, setNewTeamLevel] = useState('Varsity');
+  const [newSeasonDate, setNewSeasonDate] = useState('');
+  const [labelsModalOpen, setLabelsModalOpen] = useState(false);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [exportingPdf, setExportingPdf] = useState(false);
   const [pdfProgressText, setPdfProgressText] = useState('');
@@ -146,9 +157,19 @@ export function InstallsView({
     return map;
   }, [plays]);
 
-  const brands: BrandProfile[] = config?.brands ?? [];
+  const brands: BrandProfile[] = useMemo(() => config?.brands ?? [], [config?.brands]);
   const activeBrand = resolveBrandForInstall(config, draft?.brandId);
   const activeBrandLogoUrl = brandLogos[activeBrand.id];
+  const availableLabelOptions = useMemo(
+    () =>
+      collectInstallFilterOptions(
+        installs,
+        brands,
+        filterOptions.installTeams,
+        filterOptions.installTopics,
+      ),
+    [installs, brands, filterOptions.installTeams, filterOptions.installTopics],
+  );
 
   const selectedSlideIndex = useMemo(() => {
     if (!draft || draft.slides.length === 0) return -1;
@@ -182,17 +203,40 @@ export function InstallsView({
     }
   };
 
-  const handleCreateNewDeck = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleCreateNewDeck = async (value: InstallLabelsFormValue) => {
     const created = await onCreateInstall({
-      title: newTitle.trim() || 'Week 1 Install',
-      teamLevel: newTeamLevel.trim() || 'Varsity',
-      brandId: config?.activeBrandId,
+      title: value.title,
+      teamLevel: value.teamLevel,
+      brandId: value.brandId,
+      teamLabels: value.teamLabels,
+      topics: value.topics,
     });
-    setNewModalOpen(false);
-    setNewTitle('');
     onSelectInstallId(created.id);
     setSelectedSlideId(created.slides[0]?.id ?? null);
+  };
+
+  const handleSaveLabels = async (value: InstallLabelsFormValue) => {
+    if (!draft) return;
+    await commitDraft(
+      {
+        ...draft,
+        title: value.title,
+        brandId: value.brandId,
+        teamLevel: value.teamLevel,
+        seasonDate: value.seasonDate,
+        teamLabels: value.teamLabels,
+        topics: value.topics,
+      },
+      true,
+    );
+  };
+
+  const handleBackToLibrary = async () => {
+    if (draft && dirty) {
+      await onSaveInstall(draft, { silent: true });
+      setDirty(false);
+    }
+    onSelectInstallId(null);
   };
 
   const handleAddSlide = (slide: InstallSlide) => {
@@ -254,8 +298,7 @@ export function InstallsView({
     const deletedId = draft.id;
     setConfirmDeleteOpen(false);
     await onDeleteInstall(deletedId);
-    const remaining = installs.filter((i) => i.id !== deletedId);
-    onSelectInstallId(remaining[0]?.id ?? null);
+    onSelectInstallId(null);
   };
 
   const handleExportPdf = async () => {
@@ -284,80 +327,111 @@ export function InstallsView({
     }
   };
 
+  // Library mode when no specific install is selected
+  if (!activeInstallSource || !draft) {
+    return (
+      <InstallsLibraryView
+        installs={installs}
+        brands={brands}
+        activeBrandId={config?.activeBrandId}
+        brandLogos={brandLogos}
+        playsById={playsById}
+        thumbnails={thumbnails}
+        filterOptions={filterOptions}
+        onSaveFilterOptions={onSaveFilterOptions}
+        onOpenInstall={(id) => onSelectInstallId(id)}
+        onCreateInstall={onCreateInstall}
+        onSaveInstall={(manifest) => onSaveInstall(manifest)}
+        onDuplicateInstall={onDuplicateInstall}
+        onDeleteInstall={onDeleteInstall}
+      />
+    );
+  }
+
+  const labelCount = (draft.teamLabels?.length ?? 0) + (draft.topics?.length ?? 0);
+
   return (
     <div className="flex flex-1 flex-col overflow-hidden bg-[#0B172A]">
-      {/* Top Install Bar */}
+      {/* Top Install Builder Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#253D63] bg-[#0F223D]/90 px-4 py-2.5">
-        <div className="flex flex-wrap items-center gap-2.5">
-          <div className="flex items-center gap-1.5">
-            <Presentation className="h-4 w-4 text-red-400" />
-            <select
-              id="select-active-install"
-              aria-label="Select install deck"
-              value={draft?.id ?? ''}
-              onChange={(e) => {
-                onSelectInstallId(e.target.value || null);
-              }}
-              className="max-w-[220px] rounded-lg border border-[#253D63] bg-[#0B172A] px-2.5 py-1.5 text-xs font-semibold text-white outline-none focus:border-[#B91C1C]"
-            >
-              {installs.length === 0 && <option value="">No installs yet</option>}
-              {installs.map((inst) => (
-                <option key={inst.id} value={inst.id}>
-                  {inst.title} ({inst.slides.length})
-                </option>
-              ))}
-            </select>
-          </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            id="btn-back-to-installs-library"
+            type="button"
+            onClick={() => void handleBackToLibrary()}
+            className="inline-flex items-center gap-1 rounded-lg border border-[#253D63] bg-[#0B172A] px-2.5 py-1.5 text-xs font-semibold text-slate-200 transition hover:border-slate-400 hover:text-white"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            <span>All Installs</span>
+          </button>
 
           <button
             id="btn-new-install"
             type="button"
-            onClick={() => setNewModalOpen(true)}
-            className="inline-flex items-center gap-1 rounded-lg bg-[#B91C1C] px-3 py-1.5 text-xs font-semibold text-white shadow transition hover:bg-[#991B1B]"
+            onClick={() => {
+              setNewSeasonDate(new Date().toISOString().slice(0, 10));
+              setNewModalOpen(true);
+            }}
+            title="Create another install deck"
+            className="inline-flex items-center gap-1 rounded-lg bg-[#B91C1C] px-2.5 py-1.5 text-xs font-semibold text-white shadow transition hover:bg-[#991B1B]"
           >
             <Plus className="h-3.5 w-3.5" />
-            <span>New Install</span>
+            <span className="hidden xl:inline">New</span>
           </button>
 
-          {draft && (
-            <>
-              <input
-                id="input-install-title"
-                type="text"
-                aria-label="Install title"
-                value={draft.title}
-                onChange={(e) => {
-                  setDraft({ ...draft, title: e.target.value });
-                  setDirty(true);
-                }}
-                placeholder="Install Title"
-                className="w-48 rounded-lg border border-[#253D63] bg-[#0B172A] px-2.5 py-1.5 text-xs font-semibold text-white outline-none focus:border-[#B91C1C]"
-              />
-              <input
-                id="input-install-team-level"
-                type="text"
-                aria-label="Team level"
-                value={draft.teamLevel}
-                onChange={(e) => {
-                  setDraft({ ...draft, teamLevel: e.target.value });
-                  setDirty(true);
-                }}
-                placeholder="Level (Varsity)"
-                className="w-28 rounded-lg border border-[#253D63] bg-[#0B172A] px-2.5 py-1.5 text-xs text-slate-200 outline-none focus:border-[#B91C1C]"
-              />
-              <input
-                id="input-install-season-date"
-                type="date"
-                aria-label="Season or install date"
-                value={draft.seasonDate}
-                onChange={(e) => {
-                  setDraft({ ...draft, seasonDate: e.target.value });
-                  setDirty(true);
-                }}
-                className="rounded-lg border border-[#253D63] bg-[#0B172A] px-2.5 py-1.5 font-mono text-xs text-slate-200 outline-none focus:border-[#B91C1C]"
-              />
-            </>
-          )}
+          <input
+            id="input-install-title"
+            type="text"
+            aria-label="Install title"
+            value={draft.title}
+            onChange={(e) => {
+              setDraft({ ...draft, title: e.target.value });
+              setDirty(true);
+            }}
+            placeholder="Install Title"
+            className="w-48 rounded-lg border border-[#253D63] bg-[#0B172A] px-2.5 py-1.5 text-xs font-semibold text-white outline-none focus:border-[#B91C1C]"
+          />
+
+          <input
+            id="input-install-team-level"
+            type="text"
+            aria-label="Team level"
+            value={draft.teamLevel}
+            onChange={(e) => {
+              setDraft({ ...draft, teamLevel: e.target.value });
+              setDirty(true);
+            }}
+            placeholder="Level (Varsity)"
+            className="w-24 rounded-lg border border-[#253D63] bg-[#0B172A] px-2.5 py-1.5 text-xs text-slate-200 outline-none focus:border-[#B91C1C]"
+          />
+
+          <input
+            id="input-install-season-date"
+            type="date"
+            aria-label="Season or install date"
+            value={draft.seasonDate}
+            onChange={(e) => {
+              setDraft({ ...draft, seasonDate: e.target.value });
+              setDirty(true);
+            }}
+            className="rounded-lg border border-[#253D63] bg-[#0B172A] px-2 py-1.5 font-mono text-xs text-slate-200 outline-none focus:border-[#B91C1C]"
+          />
+
+          <button
+            id="btn-edit-install-labels"
+            type="button"
+            onClick={() => setLabelsModalOpen(true)}
+            title="Edit team & topic labels"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#253D63] bg-[#162C4E] px-2.5 py-1.5 text-xs font-semibold text-sky-200 transition hover:border-sky-400 hover:text-white"
+          >
+            <Tag className="h-3.5 w-3.5" />
+            <span>Labels</span>
+            {labelCount > 0 && (
+              <span className="rounded-full bg-sky-600/80 px-1.5 py-0.5 font-mono text-[10px] font-bold text-white">
+                {labelCount}
+              </span>
+            )}
+          </button>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -789,69 +863,46 @@ export function InstallsView({
 
       {/* New Install Modal */}
       {newModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 px-4 backdrop-blur-xs">
-          <form
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="new-install-dialog-title"
-            onSubmit={handleCreateNewDeck}
-            className="w-full max-w-md space-y-4 rounded-2xl border border-[#253D63] bg-[#0F223D] p-6 shadow-2xl"
-          >
-            <h2 id="new-install-dialog-title" className="text-base font-bold text-white">
-              Create New Install Deck
-            </h2>
-            <div>
-              <label
-                htmlFor="input-create-install-title"
-                className="mb-1.5 block text-xs font-semibold text-slate-300"
-              >
-                Install Title
-              </label>
-              <input
-                id="input-create-install-title"
-                type="text"
-                required
-                value={newTitle}
-                onChange={(e) => setNewTitle(e.target.value)}
-                placeholder="e.g., Week 1 — Quick Game & RPO"
-                className="w-full rounded-lg border border-[#253D63] bg-[#0B172A] px-3 py-2 text-sm text-white placeholder-slate-500 outline-none focus:border-[#B91C1C]"
-              />
-            </div>
-            <div>
-              <label
-                htmlFor="input-create-install-level"
-                className="mb-1.5 block text-xs font-semibold text-slate-300"
-              >
-                Team Level
-              </label>
-              <input
-                id="input-create-install-level"
-                type="text"
-                value={newTeamLevel}
-                onChange={(e) => setNewTeamLevel(e.target.value)}
-                placeholder="Varsity / Bantam / Junior"
-                className="w-full rounded-lg border border-[#253D63] bg-[#0B172A] px-3 py-2 text-sm text-white outline-none focus:border-[#B91C1C]"
-              />
-            </div>
-            <div className="flex justify-end gap-2 pt-2">
-              <button
-                id="btn-cancel-create-install"
-                type="button"
-                onClick={() => setNewModalOpen(false)}
-                className="rounded-lg border border-[#253D63] px-4 py-2 text-xs font-semibold text-slate-300 hover:text-white"
-              >
-                Cancel
-              </button>
-              <button
-                id="btn-confirm-create-install"
-                type="submit"
-                className="rounded-lg bg-[#B91C1C] px-4 py-2 text-xs font-semibold text-white shadow hover:bg-[#991B1B]"
-              >
-                Create Deck
-              </button>
-            </div>
-          </form>
-        </div>
+        <InstallLabelsModal
+          mode="create"
+          brands={brands}
+          initialValue={{
+            title: '',
+            brandId: config?.activeBrandId ?? brands[0]?.id ?? 'default-studio',
+            teamLevel: 'Varsity',
+            seasonDate: newSeasonDate,
+            teamLabels: [],
+            topics: [],
+          }}
+          availableTeams={availableLabelOptions.teams}
+          availableTopics={availableLabelOptions.topics}
+          filterOptions={filterOptions}
+          onSaveFilterOptions={onSaveFilterOptions}
+          onSubmit={handleCreateNewDeck}
+          onClose={() => setNewModalOpen(false)}
+        />
+      )}
+
+      {/* Edit Active Install Labels Modal */}
+      {labelsModalOpen && (
+        <InstallLabelsModal
+          mode="edit"
+          brands={brands}
+          initialValue={{
+            title: draft.title,
+            brandId: draft.brandId,
+            teamLevel: draft.teamLevel,
+            seasonDate: draft.seasonDate,
+            teamLabels: draft.teamLabels ?? [],
+            topics: draft.topics ?? [],
+          }}
+          availableTeams={availableLabelOptions.teams}
+          availableTopics={availableLabelOptions.topics}
+          filterOptions={filterOptions}
+          onSaveFilterOptions={onSaveFilterOptions}
+          onSubmit={handleSaveLabels}
+          onClose={() => setLabelsModalOpen(false)}
+        />
       )}
 
       {/* Google Slides Export Modal */}

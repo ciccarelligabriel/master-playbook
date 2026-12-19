@@ -81,6 +81,18 @@ const FILTER_GROUPS: Array<{
     placeholder: 'e.g., Base (Field), Flip (Boundary)',
     description: 'Field / boundary direction labels.',
   },
+  {
+    key: 'installTeams',
+    label: 'Install Teams',
+    placeholder: 'e.g., Barons, U18, Varsity',
+    description: 'Team labels shown in the Installs Library.',
+  },
+  {
+    key: 'installTopics',
+    label: 'Install Topics',
+    placeholder: 'e.g., Formations & Motions, Run Game',
+    description: 'Topic labels shown in the Installs Library.',
+  },
 ];
 
 export function FilterManagerModal({

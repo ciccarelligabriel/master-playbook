@@ -11,6 +11,7 @@ import {
 import { useMemo, useState } from 'react';
 import type { AddToInstallTarget } from '../../hooks/usePlaybookStore';
 import type {
+  BrandProfile,
   FilterOptionsConfig,
   FilterState,
   InstallManifest,
@@ -33,6 +34,8 @@ interface MasterLibraryViewProps {
   plays: PlayDocument[];
   thumbnails: Record<string, string>;
   installs: InstallManifest[];
+  brands?: BrandProfile[];
+  activeBrandId?: string;
   filterOptions: FilterOptionsConfig;
   onSaveFilterOptions: (next: FilterOptionsConfig) => Promise<void>;
   onNewPlay: () => void;
@@ -51,6 +54,8 @@ export function MasterLibraryView({
   plays,
   thumbnails,
   installs,
+  brands = [],
+  activeBrandId,
   filterOptions,
   onSaveFilterOptions,
   onNewPlay,
@@ -276,6 +281,9 @@ export function MasterLibraryView({
         <AddToInstallModal
           playCount={installModalPlayIds.length}
           installs={installs}
+          brands={brands}
+          activeBrandId={activeBrandId}
+          topicSuggestions={filterOptions.installTopics}
           onClose={() => setInstallModalPlayIds(null)}
           onConfirm={async (target, openAfterSave) => {
             const saved = await onAddPlaysToInstall(installModalPlayIds, target);

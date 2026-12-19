@@ -1,5 +1,6 @@
 import type {
   BrandProfile,
+  InstallFilterState,
   InstallManifest,
   InstallSlide,
   InstallSlideConceptIntro,
@@ -216,18 +217,40 @@ export function createPlayGridSlide(
 }
 
 /**
+ * Trims and deduplicates a list of labels while preserving order and original casing.
+ */
+export function normalizeLabelList(labels?: readonly string[]): string[] {
+  if (!labels) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of labels) {
+    const trimmed = raw.trim();
+    if (!trimmed) continue;
+    const key = trimmed.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(trimmed);
+  }
+  return out;
+}
+
+/**
  * Creates a new InstallManifest optionally pre-populated with a Cover slide and play cards.
  */
 export function createNewInstallManifest(opts: {
   title: string;
   teamLevel: string;
   brandId: string;
+  teamLabels?: string[];
+  topics?: string[];
   playIds?: string[];
   includeCover?: boolean;
 }): InstallManifest {
   const now = new Date().toISOString();
   const title = opts.title.trim() || 'Untitled Install';
   const teamLevel = opts.teamLevel.trim() || 'Varsity';
+  const teamLabels = normalizeLabelList(opts.teamLabels);
+  const topics = normalizeLabelList(opts.topics);
   const slides: InstallSlide[] = [];
 
   if (opts.includeCover) {
@@ -244,11 +267,132 @@ export function createNewInstallManifest(opts: {
     title,
     teamLevel,
     brandId: opts.brandId || 'default-studio',
+    ...(teamLabels.length > 0 ? { teamLabels } : {}),
+    ...(topics.length > 0 ? { topics } : {}),
     seasonDate: now.slice(0, 10),
     slides,
     createdAt: now,
     updatedAt: now,
   };
+}
+
+export function createEmptyInstallFilterState(): InstallFilterState {
+  return {
+    search: '',
+    teams: [],
+    topics: [],
+  };
+}
+
+export function countActiveInstallFilters(filters: InstallFilterState): number {
+  let count = 0;
+  if (filters.search.trim().length > 0) count += 1;
+  count += filters.teams.length;
+  count += filters.topics.length;
+  return count;
+}
+
+/**
+ * Returns all team identifiers associated with an install deck (custom team labels,
+ * matched brand name, and teamLevel), deduplicated case-insensitively.
+ */
+export function getInstallTeamNames(
+  install: InstallManifest,
+  brands: readonly BrandProfile[],
+): string[] {
+  const brandName = brands.find((b) => b.id === install.brandId)?.name;
+  return normalizeLabelList([
+    ...(install.teamLabels ?? []),
+    ...(brandName ? [brandName] : []),
+    install.teamLevel,
+  ]);
+}
+
+/**
+ * Builds deduplicated filter chip options for the Installs Library.
+ */
+export function collectInstallFilterOptions(
+  installs: readonly InstallManifest[],
+  brands: readonly BrandProfile[],
+  configuredTeams: readonly string[],
+  configuredTopics: readonly string[],
+): { teams: string[]; topics: string[] } {
+  const teamSources: string[] = [...configuredTeams, ...brands.map((b) => b.name)];
+  const topicSources: string[] = [...configuredTopics];
+
+  for (const inst of installs) {
+    for (const lbl of inst.teamLabels ?? []) teamSources.push(lbl);
+    if (inst.teamLevel) teamSources.push(inst.teamLevel);
+    for (const topic of inst.topics ?? []) topicSources.push(topic);
+  }
+
+  return {
+    teams: normalizeLabelList(teamSources),
+    topics: normalizeLabelList(topicSources),
+  };
+}
+
+/**
+ * Filters install decks using AND across groups (search, teams, topics)
+ * and OR within each chip group.
+ */
+export function filterInstalls(
+  installs: readonly InstallManifest[],
+  filters: InstallFilterState,
+  brands: readonly BrandProfile[],
+): InstallManifest[] {
+  const query = filters.search.trim().toLowerCase();
+
+  return installs.filter((install) => {
+    const teamNames = getInstallTeamNames(install, brands);
+    const topicNames = normalizeLabelList(install.topics);
+
+    if (query.length > 0) {
+      const slideText: string[] = [];
+      for (const slide of install.slides) {
+        if ('title' in slide && slide.title) slideText.push(slide.title);
+        if ('subtitle' in slide && slide.subtitle) slideText.push(slide.subtitle);
+        if ('titleOverride' in slide && slide.titleOverride) {
+          slideText.push(slide.titleOverride);
+        }
+      }
+      const haystack = [
+        install.title,
+        install.teamLevel,
+        install.seasonDate,
+        ...teamNames,
+        ...topicNames,
+        ...slideText,
+      ]
+        .join(' ')
+        .toLowerCase();
+      if (!haystack.includes(query)) {
+        return false;
+      }
+    }
+
+    if (filters.teams.length > 0) {
+      const lowerTeams = teamNames.map((t) => t.toLowerCase());
+      const matchesTeam = filters.teams.some((t) =>
+        lowerTeams.includes(t.trim().toLowerCase()),
+      );
+      if (!matchesTeam) {
+        return false;
+      }
+    }
+
+    if (filters.topics.length > 0) {
+      const lowerTopics = topicNames.map((t) => t.toLowerCase());
+      const matchesTopic = filters.topics.some((t) =>
+        lowerTopics.includes(t.trim().toLowerCase()),
+      );
+      if (!matchesTopic) {
+        return false;
+      }
+    }
+
+    return true;
+  });
 }
 
 /**

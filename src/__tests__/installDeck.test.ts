@@ -5,16 +5,20 @@ import {
   resolveAssignmentRoleLabel,
 } from '../utils/defaults';
 import {
+  collectInstallFilterOptions,
+  countActiveInstallFilters,
   createBrandProfile,
   createConceptIntroSlide,
   createCoverSlide,
   createDiagramNotesSlide,
+  createEmptyInstallFilterState,
   createNewInstallManifest,
   createPlayCardSlide,
   createPlayComparisonSlide,
   createPlayGridSlide,
   createSectionDividerSlide,
   createTwoColumnNotesSlide,
+  filterInstalls,
   getContrastTextColor,
   getGridSlotCapacity,
   getPlayCardTitle,
@@ -171,5 +175,99 @@ describe('installDeck utilities', () => {
     ).toBe('Y');
     // Missing offense falls back to clean default label
     expect(resolveAssignmentRoleLabel('W', undefined, 'W')).toBe('W');
+  });
+
+  it('stores team/topic labels and filters installs accurately', () => {
+    const brands = [
+      {
+        id: 'b-barons',
+        name: 'Saint-Bruno Barons',
+        primaryColor: '#0F223D',
+        accentColor: '#B91C1C',
+        slideBgColor: '#F3F4F6',
+      },
+      {
+        id: 'b-lions',
+        name: 'Lions U18',
+        primaryColor: '#1E293B',
+        accentColor: '#2563EB',
+        slideBgColor: '#F8FAFC',
+      },
+    ];
+
+    const i1 = createNewInstallManifest({
+      title: 'Day 1 — Base Formations',
+      teamLevel: 'Varsity',
+      brandId: 'b-barons',
+      teamLabels: ['Barons', 'barons', ' Offense '],
+      topics: ['Formations & Motions', 'Pass Game', 'pass game'],
+      includeCover: true,
+    });
+    expect(i1.teamLabels).toEqual(['Barons', 'Offense']);
+    expect(i1.topics).toEqual(['Formations & Motions', 'Pass Game']);
+
+    const i2 = createNewInstallManifest({
+      title: 'Day 2 — Ground Attack',
+      teamLevel: 'U18',
+      brandId: 'b-lions',
+      teamLabels: ['Junior'],
+      topics: ['Run Game'],
+      includeCover: true,
+    });
+
+    const catalog = [i1, i2];
+    const opts = collectInstallFilterOptions(
+      catalog,
+      brands,
+      ['Barons'],
+      ['Run Game', 'Red Zone / Goal Line'],
+    );
+    expect(opts.teams).toContain('Saint-Bruno Barons');
+    expect(opts.teams).toContain('Barons');
+    expect(opts.teams).toContain('Offense');
+    expect(opts.teams).toContain('Junior');
+    expect(opts.topics).toEqual([
+      'Run Game',
+      'Red Zone / Goal Line',
+      'Formations & Motions',
+      'Pass Game',
+    ]);
+
+    // Filter by brand name (OR team label)
+    const teamFilter = {
+      ...createEmptyInstallFilterState(),
+      teams: ['saint-bruno barons'],
+    };
+    expect(filterInstalls(catalog, teamFilter, brands).map((i) => i.id)).toEqual([
+      i1.id,
+    ]);
+    expect(countActiveInstallFilters(teamFilter)).toBe(1);
+
+    // Filter by topic
+    const topicFilter = {
+      ...createEmptyInstallFilterState(),
+      topics: ['Run Game'],
+    };
+    expect(filterInstalls(catalog, topicFilter, brands).map((i) => i.id)).toEqual([
+      i2.id,
+    ]);
+
+    // Search matches title, team, topic, or slide title
+    expect(
+      filterInstalls(
+        catalog,
+        { ...createEmptyInstallFilterState(), search: 'formations & motions' },
+        brands,
+      ).map((i) => i.id),
+    ).toEqual([i1.id]);
+
+    // AND across team and topic
+    expect(
+      filterInstalls(
+        catalog,
+        { search: '', teams: ['Barons'], topics: ['Run Game'] },
+        brands,
+      ),
+    ).toHaveLength(0);
   });
 });

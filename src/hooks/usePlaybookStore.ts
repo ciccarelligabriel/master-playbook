@@ -48,7 +48,14 @@ export interface ToastItem {
 
 export type AddToInstallTarget =
   | { mode: 'existing'; installId: string }
-  | { mode: 'new'; title: string; teamLevel: string };
+  | {
+      mode: 'new';
+      title: string;
+      teamLevel: string;
+      brandId?: string;
+      teamLabels?: string[];
+      topics?: string[];
+    };
 
 export function usePlaybookStore() {
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>('checking');
@@ -736,16 +743,42 @@ export function usePlaybookStore() {
       title: string;
       teamLevel: string;
       brandId?: string;
+      teamLabels?: string[];
+      topics?: string[];
     }): Promise<InstallManifest> => {
       const manifest = createNewInstallManifest({
         title: opts.title,
         teamLevel: opts.teamLevel,
         brandId: opts.brandId ?? config?.activeBrandId ?? 'default-studio',
+        teamLabels: opts.teamLabels,
+        topics: opts.topics,
         includeCover: true,
       });
       return saveInstall(manifest);
     },
     [config?.activeBrandId, saveInstall],
+  );
+
+  const duplicateInstall = useCallback(
+    async (installId: string): Promise<InstallManifest | null> => {
+      const source = installs.find((i) => i.id === installId);
+      if (!source || !adapter) return null;
+      const now = new Date().toISOString();
+      const cloned: InstallManifest = {
+        ...structuredClone(source),
+        id: crypto.randomUUID(),
+        title: `${source.title} (Copy)`,
+        presentationId: undefined,
+        slides: source.slides.map((slide) => ({
+          ...structuredClone(slide),
+          id: crypto.randomUUID(),
+        })),
+        createdAt: now,
+        updatedAt: now,
+      };
+      return saveInstall(cloned);
+    },
+    [adapter, installs, saveInstall],
   );
 
   const deleteInstall = useCallback(
@@ -787,7 +820,9 @@ export function usePlaybookStore() {
         manifest = createNewInstallManifest({
           title: target.title.trim() || 'Untitled Install',
           teamLevel: target.teamLevel.trim() || 'Varsity',
-          brandId: config?.activeBrandId ?? 'default-studio',
+          brandId: target.brandId ?? config?.activeBrandId ?? 'default-studio',
+          teamLabels: target.teamLabels,
+          topics: target.topics,
           playIds,
           includeCover: true,
         });
@@ -846,6 +881,7 @@ export function usePlaybookStore() {
     saveFilterOptions,
     saveInstall,
     createInstall,
+    duplicateInstall,
     deleteInstall,
     addPlaysToInstall,
   };

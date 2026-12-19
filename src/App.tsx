@@ -62,8 +62,9 @@ export function App() {
 
   const handleActivateBrand = async (brandId: string) => {
     await store.setActiveBrand(brandId);
-    const currentInstall =
-      store.installs.find((i) => i.id === selectedInstallId) ?? store.installs[0];
+    const currentInstall = selectedInstallId
+      ? store.installs.find((i) => i.id === selectedInstallId)
+      : undefined;
     if (currentInstall && currentInstall.brandId !== brandId) {
       await store.saveInstall({ ...currentInstall, brandId }, { silent: true });
     }
@@ -75,8 +76,9 @@ export function App() {
   ) => {
     const saved = await store.saveBrandProfile(profile, options);
     if (options?.setAsActive) {
-      const currentInstall =
-        store.installs.find((i) => i.id === selectedInstallId) ?? store.installs[0];
+      const currentInstall = selectedInstallId
+        ? store.installs.find((i) => i.id === selectedInstallId)
+        : undefined;
       if (currentInstall && currentInstall.brandId !== saved.id) {
         await store.saveInstall({ ...currentInstall, brandId: saved.id }, { silent: true });
       }
@@ -108,7 +110,12 @@ export function App() {
     <div className="flex h-screen flex-col overflow-hidden bg-[#0B172A] text-slate-100">
       <Header
         activeView={activeView}
-        onChangeView={setActiveView}
+        onChangeView={(view) => {
+          if (view === 'installs') {
+            setSelectedInstallId(null);
+          }
+          setActiveView(view);
+        }}
         workspaceName={store.adapter.workspaceName}
         workspaceMode={store.adapter.mode}
         playCount={store.plays.length}
@@ -126,6 +133,8 @@ export function App() {
           plays={store.plays}
           thumbnails={store.thumbnails}
           installs={store.installs}
+          brands={store.config?.brands ?? []}
+          activeBrandId={store.config?.activeBrandId}
           filterOptions={filterOptions}
           onSaveFilterOptions={store.saveFilterOptions}
           onNewPlay={handleNewPlay}
@@ -178,8 +187,11 @@ export function App() {
             thumbnails={store.thumbnails}
             config={store.config}
             brandLogos={store.brandLogos}
+            filterOptions={filterOptions}
+            onSaveFilterOptions={store.saveFilterOptions}
             onSaveInstall={store.saveInstall}
             onCreateInstall={store.createInstall}
+            onDuplicateInstall={store.duplicateInstall}
             onDeleteInstall={store.deleteInstall}
             onSwitchBrand={handleActivateBrand}
             onOpenBrandsModal={() => setIsBrandModalOpen(true)}

@@ -128,6 +128,15 @@ export const DEFAULT_DIRECTIONS = [
 ] as const;
 export type Direction = string;
 
+export const DEFAULT_INSTALL_TOPICS = [
+  'Formations & Motions',
+  'Run Game',
+  'Pass Game',
+  'Pass Protection',
+  'RPO & Screen',
+  'Red Zone / Goal Line',
+] as const;
+
 export type EditableFilterGroupKey =
   | 'runSchemes'
   | 'runOptions'
@@ -139,7 +148,9 @@ export type EditableFilterGroupKey =
   | 'personnel'
   | 'directions'
   | 'formationTags'
-  | 'conceptTags';
+  | 'conceptTags'
+  | 'installTeams'
+  | 'installTopics';
 
 export interface FilterOptionsConfig {
   runSchemes: string[];
@@ -153,6 +164,8 @@ export interface FilterOptionsConfig {
   directions: string[];
   formationTags: string[];
   conceptTags: string[];
+  installTeams: string[];
+  installTopics: string[];
 }
 
 export type FieldView = 'open' | 'midfield55' | 'redzone' | 'goalline';
@@ -512,11 +525,19 @@ export interface InstallManifest {
   title: string;
   teamLevel: string;
   brandId: string;
+  teamLabels?: string[];
+  topics?: string[];
   seasonDate: string;
   presentationId?: string;
   slides: InstallSlide[];
   createdAt: string;
   updatedAt: string;
+}
+
+export interface InstallFilterState {
+  search: string;
+  teams: string[];
+  topics: string[];
 }
 
 export interface PlaybookConfig {

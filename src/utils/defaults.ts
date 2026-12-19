@@ -1,5 +1,6 @@
 import {
   DEFAULT_DIRECTIONS,
+  DEFAULT_INSTALL_TOPICS,
   DEFAULT_MOTION_TYPES,
   DEFAULT_PASS_TEMPO_BUCKETS,
   DEFAULT_PERSONNEL_OPTIONS,
@@ -69,6 +70,8 @@ export function createDefaultFilterOptions(): FilterOptionsConfig {
     directions: [...DEFAULT_DIRECTIONS],
     formationTags: [],
     conceptTags: [],
+    installTeams: [],
+    installTopics: [...DEFAULT_INSTALL_TOPICS],
   };
 }
 
@@ -102,6 +105,12 @@ export function resolveFilterOptions(
     conceptTags: Array.isArray(saved.conceptTags)
       ? saved.conceptTags
       : defaults.conceptTags,
+    installTeams: Array.isArray(saved.installTeams)
+      ? saved.installTeams
+      : defaults.installTeams,
+    installTopics: Array.isArray(saved.installTopics)
+      ? saved.installTopics
+      : defaults.installTopics,
   };
 }
 
