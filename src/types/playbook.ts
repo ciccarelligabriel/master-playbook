@@ -442,6 +442,19 @@ export interface BrandProfile {
   slideBgColor: string;
 }
 
+export type SlideThemeVariant = 'brand' | 'light' | 'dark';
+export type SlideTextScale = 'compact' | 'normal' | 'large';
+export type SlideListStyle = 'bullets' | 'numbered' | 'paragraphs';
+export type SlideSplitRatio = 'diagram-wide' | 'balanced' | 'notes-wide';
+export type SlideColumnSplit = 'equal' | 'left-wide' | 'right-wide';
+
+export interface SlideStyleOptions {
+  themeVariant?: SlideThemeVariant;
+  textScale?: SlideTextScale;
+  listStyle?: SlideListStyle;
+  showBadge?: boolean;
+}
+
 export interface InstallSlideCover {
   id: string;
   type: 'cover';
@@ -451,6 +464,7 @@ export interface InstallSlideCover {
   headerTagline?: string;
   footerLeft?: string;
   footerRight?: string;
+  style?: Pick<SlideStyleOptions, 'themeVariant' | 'textScale'>;
 }
 
 export interface InstallSlideSectionDivider {
@@ -459,6 +473,7 @@ export interface InstallSlideSectionDivider {
   title: string;
   subtitle: string;
   badge?: string;
+  style?: Pick<SlideStyleOptions, 'themeVariant' | 'textScale' | 'showBadge'>;
 }
 
 export interface InstallSlideConceptIntro {
@@ -470,8 +485,10 @@ export interface InstallSlideConceptIntro {
   overviewHeading?: string;
   overview: string;
   bulletPoints: string[];
+  bulletColumns?: 'auto' | 1 | 2;
   calloutTitle?: string;
   calloutBody?: string;
+  style?: SlideStyleOptions;
 }
 
 export interface InstallSlideTwoColumnNotes {
@@ -480,11 +497,52 @@ export interface InstallSlideTwoColumnNotes {
   title: string;
   subtitle: string;
   badge?: string;
+  introText?: string;
+  columnSplit?: SlideColumnSplit;
   leftHeading: string;
   leftBody: string;
   rightHeading: string;
   rightBody: string;
   footerNote?: string;
+  style?: SlideStyleOptions;
+}
+
+export interface SlideColumnCard {
+  tag?: string;
+  heading: string;
+  body: string;
+}
+
+export interface InstallSlideThreeColumnCards {
+  id: string;
+  type: 'three-column-cards';
+  title: string;
+  subtitle: string;
+  badge?: string;
+  introText?: string;
+  columns: [SlideColumnCard, SlideColumnCard, SlideColumnCard];
+  footerNote?: string;
+  style?: SlideStyleOptions;
+}
+
+export interface SlideAgendaStep {
+  title: string;
+  detail: string;
+}
+
+export interface InstallSlideAgendaChecklist {
+  id: string;
+  type: 'agenda-checklist';
+  title: string;
+  subtitle: string;
+  badge?: string;
+  leadHeading: string;
+  leadBody: string;
+  calloutHeading?: string;
+  calloutBody?: string;
+  stepsHeading: string;
+  steps: SlideAgendaStep[];
+  style?: SlideStyleOptions;
 }
 
 export interface InstallSlideDiagramNotes {
@@ -494,10 +552,54 @@ export interface InstallSlideDiagramNotes {
   title: string;
   subtitle: string;
   badge?: string;
+  introText?: string;
+  diagramPosition?: 'left' | 'right';
+  splitRatio?: SlideSplitRatio;
   notesHeading: string;
   bodyText: string;
   highlightHeading?: string;
   highlightBox?: string;
+  style?: SlideStyleOptions;
+}
+
+export interface InstallSlideDiagramSpotlight {
+  id: string;
+  type: 'diagram-spotlight';
+  playId: string;
+  title: string;
+  subtitle: string;
+  badge?: string;
+  diagramPosition?: 'top' | 'bottom';
+  diagramSize?: 'compact' | 'balanced' | 'tall';
+  summaryHeading: string;
+  summaryText: string;
+  keysHeading: string;
+  keysText: string;
+  alertHeading?: string;
+  alertText?: string;
+  style?: SlideStyleOptions;
+}
+
+export interface InstallSlideDualDiagramNotes {
+  id: string;
+  type: 'dual-diagram-notes';
+  title: string;
+  subtitle: string;
+  badge?: string;
+  diagramsSide?: 'left' | 'right';
+  splitRatio?: SlideSplitRatio;
+  topPlayId: string;
+  topTitleOverride?: string;
+  topCaption: string;
+  bottomPlayId: string;
+  bottomTitleOverride?: string;
+  bottomCaption: string;
+  notesHeading: string;
+  introText?: string;
+  bodyText: string;
+  highlightHeading?: string;
+  highlightBox?: string;
+  style?: SlideStyleOptions;
 }
 
 export interface InstallSlidePlayCard {
@@ -512,6 +614,7 @@ export interface InstallSlidePlayCard {
   coachingPointsHeading?: string;
   coachingPointsOverride?: string;
   assignmentsHeading?: string;
+  style?: Pick<SlideStyleOptions, 'themeVariant' | 'showBadge'>;
 }
 
 export interface InstallSlidePlayComparison {
@@ -530,6 +633,7 @@ export interface InstallSlidePlayComparison {
   rightCaption: string;
   notesHeading?: string;
   comparisonNotes: string;
+  style?: Pick<SlideStyleOptions, 'themeVariant' | 'textScale' | 'showBadge'>;
 }
 
 export type PlayGridLayout = '2x2' | '3x2';
@@ -543,6 +647,7 @@ export interface InstallSlidePlayGrid {
   gridLayout: PlayGridLayout;
   playIds: string[];
   cardBadgeOverrides?: Record<string, string>;
+  style?: Pick<SlideStyleOptions, 'themeVariant' | 'showBadge'>;
 }
 
 export type InstallSlide =
@@ -550,7 +655,11 @@ export type InstallSlide =
   | InstallSlideSectionDivider
   | InstallSlideConceptIntro
   | InstallSlideTwoColumnNotes
+  | InstallSlideThreeColumnCards
+  | InstallSlideAgendaChecklist
   | InstallSlideDiagramNotes
+  | InstallSlideDiagramSpotlight
+  | InstallSlideDualDiagramNotes
   | InstallSlidePlayCard
   | InstallSlidePlayComparison
   | InstallSlidePlayGrid;

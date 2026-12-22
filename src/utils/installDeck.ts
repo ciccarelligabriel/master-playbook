@@ -3,17 +3,24 @@ import type {
   InstallFilterState,
   InstallManifest,
   InstallSlide,
+  InstallSlideAgendaChecklist,
   InstallSlideConceptIntro,
   InstallSlideCover,
   InstallSlideDiagramNotes,
+  InstallSlideDiagramSpotlight,
+  InstallSlideDualDiagramNotes,
   InstallSlidePlayCard,
   InstallSlidePlayComparison,
   InstallSlidePlayGrid,
   InstallSlideSectionDivider,
+  InstallSlideThreeColumnCards,
   InstallSlideTwoColumnNotes,
   PlayDocument,
   PlayGridLayout,
   PlaybookConfig,
+  SlideListStyle,
+  SlideTextScale,
+  SlideThemeVariant,
 } from '../types/playbook';
 
 export const DEFAULT_BRAND_COLORS = {
@@ -76,6 +83,116 @@ export function parseSlideTextLines(text: string): string[] {
     .split(/\r?\n/)
     .map((line) => line.replace(/^\s*(?:[-*•]|\d+[.)])\s*/, '').trim())
     .filter(Boolean);
+}
+
+/**
+ * Splits body content according to the selected list/prose format.
+ * Preserves prose wording when `listStyle === 'paragraphs'`.
+ */
+export function parseSlideBodyBlocks(
+  text: string,
+  listStyle: SlideListStyle = 'bullets',
+): string[] {
+  if (listStyle === 'paragraphs') {
+    return text
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean);
+  }
+  return parseSlideTextLines(text);
+}
+
+/**
+ * Returns the font-size scale multiplier for slide body typography customization.
+ */
+export function getSlideTextScaleMultiplier(scale?: SlideTextScale): number {
+  switch (scale) {
+    case 'compact':
+      return 0.86;
+    case 'large':
+      return 1.14;
+    default:
+      return 1;
+  }
+}
+
+export interface SlideSurfacePalette {
+  isDark: boolean;
+  slideBg: string;
+  cardBg: string;
+  cardSubBg: string;
+  cardBorder: string;
+  dividerColor: string;
+  textPrimary: string;
+  textSecondary: string;
+  textMuted: string;
+  placeholderText: string;
+  emptySlotBg: string;
+  heroBg: string;
+  heroText: '#FFFFFF' | '#0F172A';
+}
+
+/**
+ * Resolves consistent surface, card, border, and text colors for both DOM and Canvas renderers.
+ */
+export function resolveSlideSurfacePalette(
+  brand: BrandProfile,
+  themeVariant: SlideThemeVariant = 'brand',
+): SlideSurfacePalette {
+  if (themeVariant === 'dark') {
+    const heroBg = '#0B1424';
+    return {
+      isDark: true,
+      slideBg: '#0B1424',
+      cardBg: '#132036',
+      cardSubBg: '#192944',
+      cardBorder: '#2B3E5E',
+      dividerColor: '#243552',
+      textPrimary: '#F8FAFC',
+      textSecondary: '#CBD5E1',
+      textMuted: '#94A3B8',
+      placeholderText: '#64748B',
+      emptySlotBg: 'rgba(19, 32, 54, 0.72)',
+      heroBg,
+      heroText: getContrastTextColor(heroBg),
+    };
+  }
+
+  if (themeVariant === 'light') {
+    const heroBg = '#F8FAFC';
+    return {
+      isDark: false,
+      slideBg: '#F8FAFC',
+      cardBg: '#FFFFFF',
+      cardSubBg: '#F1F5F9',
+      cardBorder: '#CBD5E1',
+      dividerColor: '#E2E8F0',
+      textPrimary: '#0F172A',
+      textSecondary: '#334155',
+      textMuted: '#475569',
+      placeholderText: '#94A3B8',
+      emptySlotBg: 'rgba(255, 255, 255, 0.75)',
+      heroBg,
+      heroText: getContrastTextColor(heroBg),
+    };
+  }
+
+  const heroBg = brand.primaryColor;
+  return {
+    isDark: false,
+    slideBg: brand.slideBgColor,
+    cardBg: '#FFFFFF',
+    cardSubBg: '#F8FAFC',
+    cardBorder: '#CBD5E1',
+    dividerColor: '#E2E8F0',
+    textPrimary: '#0F172A',
+    textSecondary: '#334155',
+    textMuted: '#475569',
+    placeholderText: '#94A3B8',
+    emptySlotBg: 'rgba(255, 255, 255, 0.65)',
+    heroBg,
+    heroText: getContrastTextColor(heroBg),
+  };
 }
 
 /**
@@ -142,6 +259,81 @@ export function createTwoColumnNotesSlide(
 }
 
 /**
+ * Creates a 3-Column Cards slide for organizing rules across phases or position groups.
+ */
+export function createThreeColumnCardsSlide(
+  title = 'Concept Pillars',
+  subtitle = 'Key Rules Across Every Phase',
+): InstallSlideThreeColumnCards {
+  return {
+    id: crypto.randomUUID(),
+    type: 'three-column-cards',
+    title,
+    subtitle,
+    badge: '3-Col Cards',
+    introText: '',
+    columns: [
+      {
+        tag: '01',
+        heading: 'Pre-Snap Picture',
+        body: '- Identify front and box count\n- Confirm safety shell leverage\n- Check motion or alert cue',
+      },
+      {
+        tag: '02',
+        heading: 'Post-Snap Execution',
+        body: '- Hit base landmarks on time\n- Keep eyes on primary read key\n- Execute assignment at full speed',
+      },
+      {
+        tag: '03',
+        heading: 'Checks & Finish',
+        body: '- Know hot/check rule vs. blitz\n- Protect ball and strain to finish\n- Communicate adjustments on sideline',
+      },
+    ],
+    footerNote: '',
+  };
+}
+
+/**
+ * Creates an Agenda / Checklist roadmap slide pairing objectives with numbered steps.
+ */
+export function createAgendaChecklistSlide(
+  title = 'Install Agenda & Objectives',
+  subtitle = 'Meeting Roadmap & Key Focus',
+): InstallSlideAgendaChecklist {
+  return {
+    id: crypto.randomUUID(),
+    type: 'agenda-checklist',
+    title,
+    subtitle,
+    badge: 'Agenda',
+    leadHeading: 'Install Objectives',
+    leadBody:
+      'Establish the big-picture goal of today’s install so every position group leaves with clear alignment, landmarks, and tempo expectations.',
+    calloutHeading: 'Non-Negotiable',
+    calloutBody: 'Know your rule, align fast, and execute with zero hesitation.',
+    stepsHeading: 'Teaching Sequence',
+    steps: [
+      {
+        title: 'Base Picture & Personnel',
+        detail: 'Confirm huddle call, grouping, and strength declaration.',
+      },
+      {
+        title: 'Formation & Motion Rules',
+        detail: 'Align landmarks cleanly against field and boundary hashes.',
+      },
+      {
+        title: 'Core Concept Walkthrough',
+        detail: 'Review blocking rules, route depths, and primary progression.',
+      },
+      {
+        title: 'Alerts, Checks & Film Cuts',
+        detail: 'Lock in blitz answers and watch two game-speed reps.',
+      },
+    ],
+  };
+}
+
+/**
  * Creates a split Diagram + Custom Notes teaching slide linked to a master play/diagram.
  */
 export function createDiagramNotesSlide(
@@ -156,6 +348,57 @@ export function createDiagramNotesSlide(
     subtitle: '',
     notesHeading: 'Concept Teaching Points',
     bodyText: '',
+    highlightBox: '',
+  };
+}
+
+/**
+ * Creates a stacked Hero Diagram + Explanatory Cards slide for wide diagrams with explanations.
+ */
+export function createDiagramSpotlightSlide(
+  playId = '',
+  title = '',
+): InstallSlideDiagramSpotlight {
+  return {
+    id: crypto.randomUUID(),
+    type: 'diagram-spotlight',
+    playId,
+    title,
+    subtitle: '',
+    diagramPosition: 'top',
+    diagramSize: 'balanced',
+    summaryHeading: 'Concept Overview',
+    summaryText: '',
+    keysHeading: 'Landmarks & Rules',
+    keysText: '',
+    alertHeading: 'Alerts & Checks',
+    alertText: '',
+  };
+}
+
+/**
+ * Creates a Dual Diagram + Teaching Notes slide pairing 2 stacked diagrams with an explanation column.
+ */
+export function createDualDiagramNotesSlide(
+  topPlayId = '',
+  bottomPlayId = '',
+  title = 'Dual Diagram Breakdown',
+): InstallSlideDualDiagramNotes {
+  return {
+    id: crypto.randomUUID(),
+    type: 'dual-diagram-notes',
+    title,
+    subtitle: 'Look vs. Adjustment',
+    diagramsSide: 'left',
+    splitRatio: 'balanced',
+    topPlayId,
+    topCaption: '',
+    bottomPlayId,
+    bottomCaption: '',
+    notesHeading: 'Concept Breakdown',
+    introText: '',
+    bodyText: '',
+    highlightHeading: 'Coaching Emphasis',
     highlightBox: '',
   };
 }
@@ -467,8 +710,16 @@ export function getSlideTypeLabel(slide: InstallSlide): string {
       return 'Concept Intro';
     case 'two-column-notes':
       return '2-Col Notes';
+    case 'three-column-cards':
+      return '3-Col Cards';
+    case 'agenda-checklist':
+      return 'Agenda / Steps';
     case 'diagram-notes':
       return 'Diagram + Notes';
+    case 'diagram-spotlight':
+      return 'Hero Diag + Txt';
+    case 'dual-diagram-notes':
+      return '2 Diag + Notes';
     case 'play-card':
       return '1-Play Card';
     case 'play-comparison':

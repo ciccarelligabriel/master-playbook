@@ -15,10 +15,13 @@ interface ScaledSlidePreviewProps extends SlideRendererProps {
  */
 export function ScaledSlidePreview({
   className = '',
+  interactive,
+  onUpdateSlide,
   ...rendererProps
 }: ScaledSlidePreviewProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [scale, setScale] = useState(0.5);
+  const isInteractive = Boolean(interactive ?? onUpdateSlide);
 
   useEffect(() => {
     const el = containerRef.current;
@@ -67,10 +70,14 @@ export function ScaledSlidePreview({
             height: LOGICAL_SLIDE_HEIGHT,
             transform: `scale(${scale})`,
             transformOrigin: 'top left',
-            pointerEvents: 'none',
+            pointerEvents: isInteractive ? 'auto' : 'none',
           }}
         >
-          <SlideRenderer {...rendererProps} />
+          <SlideRenderer
+            {...rendererProps}
+            interactive={isInteractive}
+            onUpdateSlide={onUpdateSlide}
+          />
         </div>
       </div>
     </div>

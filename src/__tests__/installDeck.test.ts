@@ -7,35 +7,46 @@ import {
 import {
   collectInstallFilterOptions,
   countActiveInstallFilters,
+  createAgendaChecklistSlide,
   createBrandProfile,
   createConceptIntroSlide,
   createCoverSlide,
   createDiagramNotesSlide,
+  createDiagramSpotlightSlide,
+  createDualDiagramNotesSlide,
   createEmptyInstallFilterState,
   createNewInstallManifest,
   createPlayCardSlide,
   createPlayComparisonSlide,
   createPlayGridSlide,
   createSectionDividerSlide,
+  createThreeColumnCardsSlide,
   createTwoColumnNotesSlide,
   filterInstalls,
   getContrastTextColor,
   getGridSlotCapacity,
   getPlayCardTitle,
+  getSlideTextScaleMultiplier,
   getSlideTypeLabel,
+  parseSlideBodyBlocks,
   parseSlideTextLines,
   reorderSlides,
   resolveBrandForInstall,
+  resolveSlideSurfacePalette,
   sanitizeBrandLogoFileName,
 } from '../utils/installDeck';
 
 describe('installDeck utilities', () => {
-  it('creates all 8 slide layouts and install manifests cleanly', () => {
+  it('creates all 12 slide layouts and install manifests cleanly', () => {
     const cover = createCoverSlide('Week 1 Install', 'Varsity', 'Base Offense');
     const divider = createSectionDividerSlide('Quick Game', 'Half-Slide');
+    const agenda = createAgendaChecklistSlide('Day 1 Agenda', 'Roadmap');
     const intro = createConceptIntroSlide('Formations Intro', 'Base Alignments', 'Formations');
     const twoCol = createTwoColumnNotesSlide('Base vs Flip', 'Rules');
+    const threeCol = createThreeColumnCardsSlide('Concept Pillars', 'All Units');
     const diagNotes = createDiagramNotesSlide('play-1', '3x2 Spread Breakdown');
+    const spotlight = createDiagramSpotlightSlide('play-1', 'Hero Look');
+    const dualDiag = createDualDiagramNotesSlide('play-1', 'play-2', 'Look vs Adj');
     const card = createPlayCardSlide('play-1', '64 Stick (Alert)');
     const compare = createPlayComparisonSlide('play-1', 'play-2', 'Base vs Adjustment');
     const grid = createPlayGridSlide('3x2', 'Pass Concepts', [
@@ -50,11 +61,21 @@ describe('installDeck utilities', () => {
 
     expect(cover.type).toBe('cover');
     expect(divider.type).toBe('section-divider');
+    expect(agenda.type).toBe('agenda-checklist');
+    expect(agenda.steps).toHaveLength(4);
     expect(intro.type).toBe('concept-intro');
     expect(intro.badge).toBe('Formations');
     expect(twoCol.type).toBe('two-column-notes');
+    expect(threeCol.type).toBe('three-column-cards');
+    expect(threeCol.columns).toHaveLength(3);
     expect(diagNotes.type).toBe('diagram-notes');
     expect(diagNotes.playId).toBe('play-1');
+    expect(spotlight.type).toBe('diagram-spotlight');
+    expect(spotlight.diagramPosition).toBe('top');
+    expect(spotlight.diagramSize).toBe('balanced');
+    expect(dualDiag.type).toBe('dual-diagram-notes');
+    expect(dualDiag.topPlayId).toBe('play-1');
+    expect(dualDiag.bottomPlayId).toBe('play-2');
     expect(card.type).toBe('play-card');
     expect(card.titleOverride).toBe('64 Stick (Alert)');
     expect(compare.type).toBe('play-comparison');
@@ -65,9 +86,13 @@ describe('installDeck utilities', () => {
 
     expect(getSlideTypeLabel(cover)).toBe('Cover');
     expect(getSlideTypeLabel(divider)).toBe('Divider');
+    expect(getSlideTypeLabel(agenda)).toBe('Agenda / Steps');
     expect(getSlideTypeLabel(intro)).toBe('Concept Intro');
     expect(getSlideTypeLabel(twoCol)).toBe('2-Col Notes');
+    expect(getSlideTypeLabel(threeCol)).toBe('3-Col Cards');
     expect(getSlideTypeLabel(diagNotes)).toBe('Diagram + Notes');
+    expect(getSlideTypeLabel(spotlight)).toBe('Hero Diag + Txt');
+    expect(getSlideTypeLabel(dualDiag)).toBe('2 Diag + Notes');
     expect(getSlideTypeLabel(card)).toBe('1-Play Card');
     expect(getSlideTypeLabel(compare)).toBe('2-Play Compare');
     expect(getSlideTypeLabel(grid)).toBe('3×2 Grid');
@@ -105,6 +130,38 @@ describe('installDeck utilities', () => {
       'Plain line',
     ]);
     expect(parseSlideTextLines('   \n\n  ')).toEqual([]);
+  });
+
+  it('resolves text scale multipliers, body blocks, and surface theme palettes', () => {
+    expect(getSlideTextScaleMultiplier('compact')).toBe(0.86);
+    expect(getSlideTextScaleMultiplier('normal')).toBe(1);
+    expect(getSlideTextScaleMultiplier('large')).toBe(1.14);
+    expect(getSlideTextScaleMultiplier(undefined)).toBe(1);
+
+    const prose = '1. First sentence keeps number.\n- Keep dash in prose.\n\nLast paragraph.';
+    expect(parseSlideBodyBlocks(prose, 'paragraphs')).toEqual([
+      '1. First sentence keeps number.',
+      '- Keep dash in prose.',
+      'Last paragraph.',
+    ]);
+    expect(parseSlideBodyBlocks(prose, 'bullets')).toEqual([
+      'First sentence keeps number.',
+      'Keep dash in prose.',
+      'Last paragraph.',
+    ]);
+
+    const brand = createBrandProfile('Test Team');
+    const brandPal = resolveSlideSurfacePalette(brand, 'brand');
+    const lightPal = resolveSlideSurfacePalette(brand, 'light');
+    const darkPal = resolveSlideSurfacePalette(brand, 'dark');
+
+    expect(brandPal.isDark).toBe(false);
+    expect(brandPal.slideBg).toBe(brand.slideBgColor);
+    expect(lightPal.isDark).toBe(false);
+    expect(lightPal.slideBg).toBe('#F8FAFC');
+    expect(darkPal.isDark).toBe(true);
+    expect(darkPal.slideBg).toBe('#0B1424');
+    expect(darkPal.textPrimary).toBe('#F8FAFC');
   });
 
   it('reorders slides immutably without losing elements', () => {
@@ -252,7 +309,8 @@ describe('installDeck utilities', () => {
       i2.id,
     ]);
 
-    // Search matches title, team, topic, or slide title
+    // Search matches title, team, topic, or slide title (including new slide types)
+    i2.slides.push(createThreeColumnCardsSlide('Three Phase Matrix', 'Special Install'));
     expect(
       filterInstalls(
         catalog,
@@ -260,6 +318,13 @@ describe('installDeck utilities', () => {
         brands,
       ).map((i) => i.id),
     ).toEqual([i1.id]);
+    expect(
+      filterInstalls(
+        catalog,
+        { ...createEmptyInstallFilterState(), search: 'three phase matrix' },
+        brands,
+      ).map((i) => i.id),
+    ).toEqual([i2.id]);
 
     // AND across team and topic
     expect(

@@ -2,16 +2,21 @@ import type {
   BrandProfile,
   InstallManifest,
   InstallSlide,
+  InstallSlideAgendaChecklist,
   InstallSlideConceptIntro,
   InstallSlideCover,
   InstallSlideDiagramNotes,
+  InstallSlideDiagramSpotlight,
+  InstallSlideDualDiagramNotes,
   InstallSlidePlayCard,
   InstallSlidePlayComparison,
   InstallSlidePlayGrid,
   InstallSlideSectionDivider,
+  InstallSlideThreeColumnCards,
   InstallSlideTwoColumnNotes,
   PlayAssignments,
   PlayDocument,
+  SlideListStyle,
 } from '../types/playbook';
 import {
   getPlayCategory,
@@ -24,7 +29,10 @@ import {
   getContrastTextColor,
   getGridSlotCapacity,
   getPlayCardTitle,
-  parseSlideTextLines,
+  getSlideTextScaleMultiplier,
+  parseSlideBodyBlocks,
+  resolveSlideSurfacePalette,
+  type SlideSurfacePalette,
 } from './installDeck';
 
 export const EXPORT_SLIDE_WIDTH = 1920;
@@ -225,6 +233,130 @@ function drawWrappedText(
   return lines.length * lineHeight;
 }
 
+function drawSlideBodyBlocks(
+  ctx: CanvasRenderingContext2D,
+  opts: {
+    text: string;
+    listStyle: SlideListStyle;
+    x: number;
+    y: number;
+    maxWidth: number;
+    maxHeight: number;
+    baseFontSize: number;
+    bulletColor: string;
+    accentTextColor: string;
+    palette: SlideSurfacePalette;
+    maxItems?: number;
+    showDividers?: boolean;
+    emptyLabel?: string;
+  },
+): void {
+  const {
+    text,
+    listStyle,
+    x,
+    y,
+    maxWidth,
+    maxHeight,
+    baseFontSize,
+    bulletColor,
+    accentTextColor,
+    palette,
+    maxItems = 8,
+    showDividers = false,
+    emptyLabel = 'Add points or notes in the Slide Inspector.',
+  } = opts;
+
+  const items = parseSlideBodyBlocks(text, listStyle).slice(0, maxItems);
+
+  if (items.length === 0) {
+    ctx.save();
+    ctx.fillStyle = palette.placeholderText;
+    ctx.font = `600 ${Math.max(18, Math.round(baseFontSize * 0.92))}px ${FONT_SANS}`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    drawWrappedText(ctx, emptyLabel, x, y, maxWidth, Math.round(baseFontSize * 1.3), 3);
+    ctx.restore();
+    return;
+  }
+
+  if (listStyle === 'paragraphs') {
+    const lineH = Math.round(baseFontSize * 1.4);
+    const gap = Math.max(12, Math.round(baseFontSize * 0.65));
+    let cursorY = y;
+    ctx.save();
+    ctx.fillStyle = palette.textPrimary;
+    ctx.font = `500 ${baseFontSize}px ${FONT_SANS}`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    for (const para of items) {
+      const remainingH = y + maxHeight - cursorY;
+      if (remainingH < lineH) break;
+      const allowedLines = Math.max(1, Math.min(6, Math.floor(remainingH / lineH)));
+      const used = drawWrappedText(ctx, para, x, cursorY, maxWidth, lineH, allowedLines);
+      cursorY += used + gap;
+    }
+    ctx.restore();
+    return;
+  }
+
+  const lineH = Math.round(baseFontSize * 1.34);
+  const gap = Math.max(12, Math.round(baseFontSize * 0.6));
+  const stepMin = listStyle === 'numbered' ? Math.max(38, Math.round(baseFontSize * 1.55)) : lineH;
+  const maxStep = Math.max(stepMin + gap, maxHeight / Math.max(items.length, 1));
+  let cursorY = y;
+
+  items.forEach((line, idx) => {
+    const remainingH = y + maxHeight - cursorY;
+    if (remainingH < lineH) return;
+
+    ctx.save();
+    if (listStyle === 'numbered') {
+      const badgeSize = Math.max(30, Math.round(baseFontSize * 1.42));
+      fillRoundedRect(ctx, x, cursorY + 1, badgeSize, badgeSize, 8, bulletColor);
+      ctx.fillStyle = accentTextColor;
+      ctx.font = `800 ${Math.max(16, Math.round(baseFontSize * 0.78))}px ${FONT_DISPLAY}`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(String(idx + 1).padStart(2, '0'), x + badgeSize / 2, cursorY + badgeSize / 2 + 2);
+
+      const textX = x + badgeSize + 14;
+      ctx.fillStyle = palette.textPrimary;
+      ctx.font = `600 ${baseFontSize}px ${FONT_SANS}`;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'top';
+      const maxLines = maxStep >= lineH * 2 + gap ? 2 : 1;
+      const used = drawWrappedText(ctx, line, textX, cursorY, maxWidth - (badgeSize + 14), lineH, maxLines);
+      cursorY += Math.max(badgeSize + 4, used) + gap;
+    } else {
+      const dotR = Math.max(5, Math.round(baseFontSize * 0.24));
+      ctx.fillStyle = bulletColor;
+      ctx.beginPath();
+      ctx.arc(x + dotR, cursorY + Math.round(baseFontSize * 0.62), dotR, 0, Math.PI * 2);
+      ctx.fill();
+
+      const textX = x + dotR * 2 + 14;
+      ctx.fillStyle = palette.textPrimary;
+      ctx.font = `600 ${baseFontSize}px ${FONT_SANS}`;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'top';
+      const maxLines = maxStep >= lineH * 2 + gap ? 2 : 1;
+      const used = drawWrappedText(ctx, line, textX, cursorY, maxWidth - (dotR * 2 + 14), lineH, maxLines);
+      cursorY += used + gap;
+    }
+
+    if (showDividers && idx < items.length - 1 && cursorY < y + maxHeight - 8) {
+      ctx.strokeStyle = palette.dividerColor;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(x, cursorY - gap / 2);
+      ctx.lineTo(x + maxWidth, cursorY - gap / 2);
+      ctx.stroke();
+    }
+    ctx.restore();
+  });
+}
+
 function drawBrandMonogram(
   ctx: CanvasRenderingContext2D,
   name: string,
@@ -263,6 +395,7 @@ function drawSlideHeaderBar(
   badgeText: string | undefined,
   slideNumber: number,
   totalSlides: number,
+  showBadge = true,
 ): void {
   const headerH = 124;
   const headerText = getContrastTextColor(brand.primaryColor);
@@ -281,7 +414,6 @@ function drawSlideHeaderBar(
     drawBrandMonogram(ctx, brand.name, brand.accentColor, 44, 21, 74);
   }
 
-  // Right-side brand/slide counter
   ctx.save();
   ctx.textAlign = 'right';
   ctx.textBaseline = 'top';
@@ -295,7 +427,7 @@ function drawSlideHeaderBar(
   ctx.restore();
 
   let badgeWidth = 0;
-  if (badgeText) {
+  if (showBadge && badgeText) {
     ctx.save();
     ctx.font = `800 25px ${FONT_DISPLAY}`;
     const upperBadge = badgeText.toUpperCase();
@@ -336,18 +468,18 @@ function drawCoverSlide(
   brand: BrandProfile,
   logoImg: HTMLImageElement | null,
 ): void {
-  const primaryText = getContrastTextColor(brand.primaryColor);
+  const palette = resolveSlideSurfacePalette(brand, slide.style?.themeVariant);
+  const scale = getSlideTextScaleMultiplier(slide.style?.textScale);
+  const primaryText = palette.heroText;
   const accentText = getContrastTextColor(brand.accentColor);
 
-  ctx.fillStyle = brand.primaryColor;
+  ctx.fillStyle = palette.heroBg;
   ctx.fillRect(0, 0, EXPORT_SLIDE_WIDTH, EXPORT_SLIDE_HEIGHT);
 
-  // Top and Left Accent Bars
   ctx.fillStyle = brand.accentColor;
   ctx.fillRect(0, 0, EXPORT_SLIDE_WIDTH, 16);
   ctx.fillRect(0, 0, 24, EXPORT_SLIDE_HEIGHT);
 
-  // Subtle Yard-Line Grid Motif
   ctx.save();
   ctx.strokeStyle = hexToRgba(primaryText, 0.12);
   ctx.lineWidth = 2;
@@ -369,7 +501,6 @@ function drawCoverSlide(
   }
   ctx.restore();
 
-  // Top Row: Logo + Brand Name
   if (logoImg) {
     fillRoundedRect(ctx, 96, 72, 140, 140, 24, hexToRgba(primaryText, 0.1));
     strokeRoundedRect(ctx, 96, 72, 140, 140, 24, hexToRgba(primaryText, 0.2), 2);
@@ -386,10 +517,13 @@ function drawCoverSlide(
   ctx.fillText(brand.name.toUpperCase(), 264, 102);
   ctx.fillStyle = hexToRgba(primaryText, 0.72);
   ctx.font = `600 22px ${FONT_SANS}`;
-  ctx.fillText('CANADIAN 12-MAN FOOTBALL PLAYBOOK', 264, 156);
+  ctx.fillText(
+    (slide.headerTagline?.trim() || 'Canadian 12-Man Football Playbook').toUpperCase(),
+    264,
+    156,
+  );
   ctx.restore();
 
-  // Level Badge
   const levelLabel = (slide.teamLevel || manifest.teamLevel || 'VARSITY').toUpperCase();
   ctx.save();
   ctx.font = `800 34px ${FONT_DISPLAY}`;
@@ -402,30 +536,30 @@ function drawCoverSlide(
   ctx.fillText(levelLabel, lx + lw / 2, 139);
   ctx.restore();
 
-  // Center Hero Title
   fillRoundedRect(ctx, 96, 396, 120, 8, 4, brand.accentColor);
   ctx.save();
   ctx.textAlign = 'left';
   ctx.textBaseline = 'top';
   ctx.fillStyle = primaryText;
-  ctx.font = `800 120px ${FONT_DISPLAY}`;
+  const titleSize = Math.round(120 * scale);
+  ctx.font = `800 ${titleSize}px ${FONT_DISPLAY}`;
   const titleHeight = drawWrappedText(
     ctx,
     (slide.title || manifest.title || 'UNTITLED INSTALL').toUpperCase(),
     96,
     436,
     1440,
-    118,
+    Math.round(titleSize * 0.98),
     2,
   );
   if (slide.subtitle.trim()) {
     ctx.fillStyle = hexToRgba(primaryText, 0.86);
-    ctx.font = `500 38px ${FONT_SANS}`;
-    drawWrappedText(ctx, slide.subtitle, 96, 464 + titleHeight, 1220, 52, 2);
+    const subSize = Math.round(38 * scale);
+    ctx.font = `500 ${subSize}px ${FONT_SANS}`;
+    drawWrappedText(ctx, slide.subtitle, 96, 464 + titleHeight, 1220, Math.round(subSize * 1.35), 2);
   }
   ctx.restore();
 
-  // Bottom Footer
   ctx.strokeStyle = hexToRgba(primaryText, 0.16);
   ctx.lineWidth = 2;
   ctx.beginPath();
@@ -438,11 +572,11 @@ function drawCoverSlide(
   ctx.textBaseline = 'top';
   ctx.font = `600 24px ${FONT_SANS}`;
   ctx.textAlign = 'left';
-  ctx.fillText((manifest.title || '').toUpperCase(), 96, EXPORT_SLIDE_HEIGHT - 102);
+  ctx.fillText((slide.footerLeft?.trim() || manifest.title || '').toUpperCase(), 96, EXPORT_SLIDE_HEIGHT - 102);
   ctx.font = `600 24px ${FONT_MONO}`;
   ctx.textAlign = 'right';
   ctx.fillText(
-    manifest.seasonDate || 'SEASON INSTALL',
+    (slide.footerRight?.trim() || manifest.seasonDate || 'SEASON INSTALL').toUpperCase(),
     EXPORT_SLIDE_WIDTH - 96,
     EXPORT_SLIDE_HEIGHT - 102,
   );
@@ -457,17 +591,19 @@ function drawSectionDividerSlide(
   slideNumber: number,
   totalSlides: number,
 ): void {
-  const primaryText = getContrastTextColor(brand.primaryColor);
+  const palette = resolveSlideSurfacePalette(brand, slide.style?.themeVariant);
+  const scale = getSlideTextScaleMultiplier(slide.style?.textScale);
+  const showBadge = slide.style?.showBadge !== false;
+  const primaryText = palette.heroText;
   const accentText = getContrastTextColor(brand.accentColor);
 
-  ctx.fillStyle = brand.primaryColor;
+  ctx.fillStyle = palette.heroBg;
   ctx.fillRect(0, 0, EXPORT_SLIDE_WIDTH, EXPORT_SLIDE_HEIGHT);
 
   ctx.fillStyle = brand.accentColor;
   ctx.fillRect(0, 0, 36, EXPORT_SLIDE_HEIGHT);
   ctx.fillRect(0, EXPORT_SLIDE_HEIGHT - 22, EXPORT_SLIDE_WIDTH, 22);
 
-  // Top Metadata Strip
   if (logoImg) {
     drawContainedImage(ctx, logoImg, 112, 64, 64, 64);
   } else {
@@ -487,28 +623,32 @@ function drawSectionDividerSlide(
   ctx.fillText(`SLIDE ${slideNumber} / ${totalSlides}`, EXPORT_SLIDE_WIDTH - 96, 98);
   ctx.restore();
 
-  // Center Banner
-  fillRoundedRect(ctx, 112, 336, 260, 52, 10, brand.accentColor);
-  ctx.save();
-  ctx.fillStyle = accentText;
-  ctx.font = `800 24px ${FONT_SANS}`;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText('INSTALL SECTION', 242, 363);
-  ctx.restore();
+  if (showBadge) {
+    const badgeLabel = (slide.badge?.trim() || 'Install Section').toUpperCase();
+    ctx.save();
+    ctx.font = `800 24px ${FONT_SANS}`;
+    const bw = Math.max(220, ctx.measureText(badgeLabel).width + 52);
+    fillRoundedRect(ctx, 112, 336, bw, 52, 10, brand.accentColor);
+    ctx.fillStyle = accentText;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(badgeLabel, 112 + bw / 2, 363);
+    ctx.restore();
+  }
 
   ctx.save();
   ctx.textAlign = 'left';
   ctx.textBaseline = 'top';
   ctx.fillStyle = primaryText;
-  ctx.font = `800 132px ${FONT_DISPLAY}`;
+  const titleSize = Math.round(132 * scale);
+  ctx.font = `800 ${titleSize}px ${FONT_DISPLAY}`;
   const titleH = drawWrappedText(
     ctx,
     (slide.title || 'SECTION TITLE').toUpperCase(),
     112,
     420,
     1580,
-    126,
+    Math.round(titleSize * 0.95),
     2,
   );
   const subRuleY = 448 + titleH;
@@ -525,7 +665,7 @@ function drawSectionDividerSlide(
   ctx.fill();
 
   ctx.fillStyle = hexToRgba(primaryText, 0.9);
-  ctx.font = `600 42px ${FONT_SANS}`;
+  ctx.font = `600 ${Math.round(42 * scale)}px ${FONT_SANS}`;
   drawTruncatedText(
     ctx,
     slide.subtitle || 'Concept Bucket & Protection',
@@ -534,6 +674,1101 @@ function drawSectionDividerSlide(
     1260,
   );
   ctx.restore();
+}
+
+function drawConceptIntroSlide(
+  ctx: CanvasRenderingContext2D,
+  slide: InstallSlideConceptIntro,
+  brand: BrandProfile,
+  logoImg: HTMLImageElement | null,
+  slideNumber: number,
+  totalSlides: number,
+): void {
+  const palette = resolveSlideSurfacePalette(brand, slide.style?.themeVariant);
+  const scale = getSlideTextScaleMultiplier(slide.style?.textScale);
+  const listStyle = slide.style?.listStyle ?? 'numbered';
+  const showBadge = slide.style?.showBadge !== false;
+  const primaryText = getContrastTextColor(brand.primaryColor);
+  const accentText = getContrastTextColor(brand.accentColor);
+
+  ctx.fillStyle = palette.slideBg;
+  ctx.fillRect(0, 0, EXPORT_SLIDE_WIDTH, EXPORT_SLIDE_HEIGHT);
+
+  drawSlideHeaderBar(
+    ctx,
+    brand,
+    logoImg,
+    slide.title || 'Concept Introduction',
+    slide.subtitle || 'Install Foundation & Key Rules',
+    slide.badge?.trim() || 'Concept Intro',
+    slideNumber,
+    totalSlides,
+    showBadge,
+  );
+
+  const padX = 48;
+  const contentW = EXPORT_SLIDE_WIDTH - padX * 2;
+  let cursorY = 124 + 36;
+
+  const overviewH = 190;
+  fillRoundedRect(ctx, padX, cursorY, contentW, overviewH, 18, palette.cardBg);
+  strokeRoundedRect(ctx, padX, cursorY, contentW, overviewH, 18, palette.cardBorder, 2);
+  fillRoundedRect(ctx, padX, cursorY, 12, overviewH, 4, brand.accentColor);
+
+  ctx.save();
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+  ctx.fillStyle = brand.accentColor;
+  ctx.font = `800 17px ${FONT_SANS}`;
+  ctx.fillText((slide.overviewHeading?.trim() || 'Overview').toUpperCase(), padX + 38, cursorY + 26);
+  ctx.fillStyle = palette.textPrimary;
+  const ovSize = Math.round(28 * scale);
+  ctx.font = `600 ${ovSize}px ${FONT_SANS}`;
+  drawWrappedText(
+    ctx,
+    slide.overview.trim() || 'Add an overview paragraph to introduce this concept.',
+    padX + 38,
+    cursorY + 56,
+    contentW - 76,
+    Math.round(ovSize * 1.38),
+    3,
+  );
+  ctx.restore();
+
+  cursorY += overviewH + 26;
+
+  const hasCallout = Boolean(slide.calloutTitle?.trim() || slide.calloutBody?.trim());
+  const calloutH = hasCallout ? 96 : 0;
+  const bulletsAvailH = EXPORT_SLIDE_HEIGHT - 36 - cursorY - (hasCallout ? calloutH + 26 : 0);
+
+  const bulletsText = slide.bulletPoints.join('\n');
+  const bullets = parseSlideBodyBlocks(bulletsText, listStyle).slice(0, 6);
+
+  if (bullets.length === 0) {
+    fillRoundedRect(ctx, padX, cursorY, contentW, 120, 16, palette.emptySlotBg);
+    ctx.save();
+    ctx.setLineDash([10, 8]);
+    strokeRoundedRect(ctx, padX, cursorY, contentW, 120, 16, palette.cardBorder, 2);
+    ctx.restore();
+    ctx.save();
+    ctx.fillStyle = palette.placeholderText;
+    ctx.font = `600 ${Math.round(24 * scale)}px ${FONT_SANS}`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('Add key bullet points (one per line) in the Slide Inspector.', padX + 36, cursorY + 60);
+    ctx.restore();
+  } else if (listStyle === 'paragraphs') {
+    fillRoundedRect(ctx, padX, cursorY, contentW, Math.min(bulletsAvailH, 420), 16, palette.cardBg);
+    strokeRoundedRect(ctx, padX, cursorY, contentW, Math.min(bulletsAvailH, 420), 16, palette.cardBorder, 2);
+    drawSlideBodyBlocks(ctx, {
+      text: bulletsText,
+      listStyle: 'paragraphs',
+      x: padX + 34,
+      y: cursorY + 28,
+      maxWidth: contentW - 68,
+      maxHeight: Math.min(bulletsAvailH, 420) - 56,
+      baseFontSize: Math.round(26 * scale),
+      bulletColor: brand.accentColor,
+      accentTextColor: accentText,
+      palette,
+      maxItems: 6,
+    });
+  } else {
+    const useTwoCols =
+      slide.bulletColumns === 2
+        ? true
+        : slide.bulletColumns === 1
+          ? false
+          : bullets.length >= 4;
+    const cols = useTwoCols ? 2 : 1;
+    const rows = Math.ceil(bullets.length / cols);
+    const gapX = 20;
+    const gapY = 18;
+    const cardW = (contentW - gapX * (cols - 1)) / cols;
+    const cardH = Math.min(
+      useTwoCols ? 136 : 124,
+      Math.max(88, (bulletsAvailH - gapY * (rows - 1)) / rows),
+    );
+
+    bullets.forEach((point, idx) => {
+      const col = idx % cols;
+      const row = Math.floor(idx / cols);
+      const x = padX + col * (cardW + gapX);
+      const y = cursorY + row * (cardH + gapY);
+
+      fillRoundedRect(ctx, x, y, cardW, cardH, 16, palette.cardBg);
+      strokeRoundedRect(ctx, x, y, cardW, cardH, 16, palette.cardBorder, 2);
+
+      ctx.save();
+      if (listStyle === 'numbered') {
+        fillRoundedRect(ctx, x + 26, y + 22, 50, 50, 12, brand.accentColor);
+        ctx.fillStyle = accentText;
+        ctx.font = `800 26px ${FONT_DISPLAY}`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(String(idx + 1).padStart(2, '0'), x + 51, y + 48);
+      } else {
+        ctx.fillStyle = brand.accentColor;
+        ctx.beginPath();
+        ctx.arc(x + 36, y + 36, 8, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      const ptSize = Math.round((useTwoCols ? 23 : 27) * scale);
+      const textOffsetX = listStyle === 'numbered' ? 96 : 62;
+      ctx.fillStyle = palette.textPrimary;
+      ctx.font = `600 ${ptSize}px ${FONT_SANS}`;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'top';
+      drawWrappedText(
+        ctx,
+        point,
+        x + textOffsetX,
+        y + 24,
+        cardW - textOffsetX - 24,
+        Math.round(ptSize * 1.34),
+        2,
+      );
+      ctx.restore();
+    });
+  }
+
+  if (hasCallout) {
+    const cy = EXPORT_SLIDE_HEIGHT - 36 - calloutH;
+    fillRoundedRect(ctx, padX, cy, contentW, calloutH, 16, brand.primaryColor);
+
+    const badgeLabel = (slide.calloutTitle?.trim() || 'KEY RULE').toUpperCase();
+    ctx.save();
+    ctx.font = `800 24px ${FONT_DISPLAY}`;
+    const bw = Math.min(340, ctx.measureText(badgeLabel).width + 38);
+    fillRoundedRect(ctx, padX + 30, cy + 23, bw, 50, 10, brand.accentColor);
+
+    ctx.fillStyle = accentText;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    drawTruncatedText(ctx, badgeLabel, padX + 30 + bw / 2, cy + 49, bw - 18);
+
+    ctx.fillStyle = primaryText;
+    ctx.font = `600 ${Math.round(24 * scale)}px ${FONT_SANS}`;
+    ctx.textAlign = 'left';
+    drawTruncatedText(
+      ctx,
+      slide.calloutBody?.trim() || '',
+      padX + 52 + bw,
+      cy + 48,
+      contentW - bw - 82,
+    );
+    ctx.restore();
+  }
+}
+
+function drawTwoColumnNotesSlide(
+  ctx: CanvasRenderingContext2D,
+  slide: InstallSlideTwoColumnNotes,
+  brand: BrandProfile,
+  logoImg: HTMLImageElement | null,
+  slideNumber: number,
+  totalSlides: number,
+): void {
+  const palette = resolveSlideSurfacePalette(brand, slide.style?.themeVariant);
+  const scale = getSlideTextScaleMultiplier(slide.style?.textScale);
+  const listStyle = slide.style?.listStyle ?? 'bullets';
+  const showBadge = slide.style?.showBadge !== false;
+  const primaryText = getContrastTextColor(brand.primaryColor);
+  const accentText = getContrastTextColor(brand.accentColor);
+
+  ctx.fillStyle = palette.slideBg;
+  ctx.fillRect(0, 0, EXPORT_SLIDE_WIDTH, EXPORT_SLIDE_HEIGHT);
+
+  drawSlideHeaderBar(
+    ctx,
+    brand,
+    logoImg,
+    slide.title || 'Rules & Adjustments',
+    slide.subtitle || 'Side-by-Side Breakdown',
+    slide.badge?.trim() || 'Rules & Notes',
+    slideNumber,
+    totalSlides,
+    showBadge,
+  );
+
+  const pad = 36;
+  const gap = 28;
+  let topY = 124 + pad;
+  const innerW = EXPORT_SLIDE_WIDTH - pad * 2;
+
+  if (slide.introText?.trim()) {
+    const introH = 74;
+    fillRoundedRect(ctx, pad, topY, innerW, introH, 14, palette.cardBg);
+    strokeRoundedRect(ctx, pad, topY, innerW, introH, 14, palette.cardBorder, 1.5);
+    fillRoundedRect(ctx, pad, topY, 10, introH, 4, brand.accentColor);
+    ctx.save();
+    ctx.fillStyle = palette.textPrimary;
+    ctx.font = `600 ${Math.round(23 * scale)}px ${FONT_SANS}`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    drawTruncatedText(ctx, slide.introText.trim(), pad + 26, topY + introH / 2, innerW - 52);
+    ctx.restore();
+    topY += introH + 22;
+  }
+
+  const hasFooter = Boolean(slide.footerNote?.trim());
+  const footerH = hasFooter ? 74 : 0;
+  const colH = EXPORT_SLIDE_HEIGHT - topY - pad - (hasFooter ? footerH + 22 : 0);
+
+  const availW = innerW - gap;
+  const leftRatio =
+    slide.columnSplit === 'left-wide' ? 1.45 / 2.45 : slide.columnSplit === 'right-wide' ? 1 / 2.45 : 0.5;
+  const leftW = Math.round(availW * leftRatio);
+  const rightW = availW - leftW;
+
+  const drawCol = (
+    x: number,
+    w: number,
+    heading: string,
+    body: string,
+    headerBg: string,
+    headerFg: string,
+    bulletColor: string,
+  ) => {
+    fillRoundedRect(ctx, x, topY, w, colH, 18, palette.cardBg);
+    strokeRoundedRect(ctx, x, topY, w, colH, 18, palette.cardBorder, 2);
+
+    ctx.save();
+    traceRoundedRect(ctx, x, topY, w, colH, 18);
+    ctx.clip();
+    ctx.fillStyle = headerBg;
+    ctx.fillRect(x, topY, w, 82);
+    ctx.restore();
+
+    ctx.save();
+    ctx.fillStyle = headerFg;
+    ctx.font = `800 38px ${FONT_DISPLAY}`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    drawTruncatedText(ctx, (heading || 'SECTION').toUpperCase(), x + 30, topY + 42, w - 60);
+    ctx.restore();
+
+    drawSlideBodyBlocks(ctx, {
+      text: body,
+      listStyle,
+      x: x + 30,
+      y: topY + 108,
+      maxWidth: w - 60,
+      maxHeight: colH - 134,
+      baseFontSize: Math.round(26 * scale),
+      bulletColor,
+      accentTextColor: getContrastTextColor(bulletColor),
+      palette,
+      maxItems: 8,
+      showDividers: listStyle !== 'paragraphs',
+      emptyLabel: 'Add points (one per line) in the Slide Inspector.',
+    });
+  };
+
+  drawCol(pad, leftW, slide.leftHeading, slide.leftBody, brand.primaryColor, primaryText, brand.primaryColor);
+  drawCol(pad + leftW + gap, rightW, slide.rightHeading, slide.rightBody, brand.accentColor, accentText, brand.accentColor);
+
+  if (hasFooter) {
+    const fy = EXPORT_SLIDE_HEIGHT - pad - footerH;
+    fillRoundedRect(ctx, pad, fy, innerW, footerH, 14, palette.cardBg);
+    strokeRoundedRect(ctx, pad, fy, innerW, footerH, 14, palette.cardBorder, 1.5);
+    fillRoundedRect(ctx, pad, fy, 10, footerH, 4, brand.primaryColor);
+    ctx.save();
+    ctx.fillStyle = palette.textSecondary;
+    ctx.font = `600 ${Math.round(22 * scale)}px ${FONT_SANS}`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    drawTruncatedText(ctx, slide.footerNote?.trim() || '', pad + 28, fy + footerH / 2, innerW - 56);
+    ctx.restore();
+  }
+}
+
+function drawThreeColumnCardsSlide(
+  ctx: CanvasRenderingContext2D,
+  slide: InstallSlideThreeColumnCards,
+  brand: BrandProfile,
+  logoImg: HTMLImageElement | null,
+  slideNumber: number,
+  totalSlides: number,
+): void {
+  const palette = resolveSlideSurfacePalette(brand, slide.style?.themeVariant);
+  const scale = getSlideTextScaleMultiplier(slide.style?.textScale);
+  const listStyle = slide.style?.listStyle ?? 'bullets';
+  const showBadge = slide.style?.showBadge !== false;
+  const primaryText = getContrastTextColor(brand.primaryColor);
+  const accentText = getContrastTextColor(brand.accentColor);
+
+  ctx.fillStyle = palette.slideBg;
+  ctx.fillRect(0, 0, EXPORT_SLIDE_WIDTH, EXPORT_SLIDE_HEIGHT);
+
+  drawSlideHeaderBar(
+    ctx,
+    brand,
+    logoImg,
+    slide.title || 'Concept Pillars',
+    slide.subtitle || 'Key Rules Across Every Phase',
+    slide.badge?.trim() || '3-Col Cards',
+    slideNumber,
+    totalSlides,
+    showBadge,
+  );
+
+  const pad = 36;
+  const gap = 24;
+  const innerW = EXPORT_SLIDE_WIDTH - pad * 2;
+  let topY = 124 + pad;
+
+  if (slide.introText?.trim()) {
+    const introH = 74;
+    fillRoundedRect(ctx, pad, topY, innerW, introH, 14, palette.cardBg);
+    strokeRoundedRect(ctx, pad, topY, innerW, introH, 14, palette.cardBorder, 1.5);
+    fillRoundedRect(ctx, pad, topY, 10, introH, 4, brand.accentColor);
+    ctx.save();
+    ctx.fillStyle = palette.textPrimary;
+    ctx.font = `600 ${Math.round(23 * scale)}px ${FONT_SANS}`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    drawTruncatedText(ctx, slide.introText.trim(), pad + 26, topY + introH / 2, innerW - 52);
+    ctx.restore();
+    topY += introH + 22;
+  }
+
+  const hasFooter = Boolean(slide.footerNote?.trim());
+  const footerH = hasFooter ? 74 : 0;
+  const colH = EXPORT_SLIDE_HEIGHT - topY - pad - (hasFooter ? footerH + 22 : 0);
+  const colW = (innerW - gap * 2) / 3;
+
+  const headerStyles = [
+    { bg: brand.primaryColor, fg: primaryText, bullet: brand.primaryColor },
+    { bg: brand.accentColor, fg: accentText, bullet: brand.accentColor },
+    {
+      bg: palette.isDark ? '#1E3A5F' : '#1E293B',
+      fg: '#FFFFFF',
+      bullet: palette.isDark ? '#38BDF8' : '#1E293B',
+    },
+  ];
+
+  slide.columns.forEach((col, idx) => {
+    const x = pad + idx * (colW + gap);
+    const st = headerStyles[idx];
+
+    fillRoundedRect(ctx, x, topY, colW, colH, 18, palette.cardBg);
+    strokeRoundedRect(ctx, x, topY, colW, colH, 18, palette.cardBorder, 2);
+
+    ctx.save();
+    traceRoundedRect(ctx, x, topY, colW, colH, 18);
+    ctx.clip();
+    ctx.fillStyle = st.bg;
+    ctx.fillRect(x, topY, colW, 78);
+    ctx.restore();
+
+    let headingX = x + 24;
+    if (col.tag?.trim()) {
+      ctx.save();
+      ctx.font = `800 22px ${FONT_DISPLAY}`;
+      const tagStr = col.tag.trim().toUpperCase();
+      const tw = Math.max(48, ctx.measureText(tagStr).width + 24);
+      fillRoundedRect(ctx, x + 24, topY + 20, tw, 38, 8, 'rgba(255,255,255,0.2)');
+      ctx.fillStyle = st.fg;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(tagStr, x + 24 + tw / 2, topY + 40);
+      ctx.restore();
+      headingX = x + 24 + tw + 14;
+    }
+
+    ctx.save();
+    ctx.fillStyle = st.fg;
+    ctx.font = `800 34px ${FONT_DISPLAY}`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    drawTruncatedText(
+      ctx,
+      (col.heading || `Column ${idx + 1}`).toUpperCase(),
+      headingX,
+      topY + 40,
+      x + colW - 22 - headingX,
+    );
+    ctx.restore();
+
+    drawSlideBodyBlocks(ctx, {
+      text: col.body,
+      listStyle,
+      x: x + 24,
+      y: topY + 102,
+      maxWidth: colW - 48,
+      maxHeight: colH - 126,
+      baseFontSize: Math.round(24 * scale),
+      bulletColor: st.bullet,
+      accentTextColor: getContrastTextColor(st.bullet),
+      palette,
+      maxItems: 8,
+      showDividers: listStyle !== 'paragraphs',
+      emptyLabel: 'Add coaching points here.',
+    });
+  });
+
+  if (hasFooter) {
+    const fy = EXPORT_SLIDE_HEIGHT - pad - footerH;
+    fillRoundedRect(ctx, pad, fy, innerW, footerH, 14, palette.cardBg);
+    strokeRoundedRect(ctx, pad, fy, innerW, footerH, 14, palette.cardBorder, 1.5);
+    fillRoundedRect(ctx, pad, fy, 10, footerH, 4, brand.primaryColor);
+    ctx.save();
+    ctx.fillStyle = palette.textSecondary;
+    ctx.font = `600 ${Math.round(22 * scale)}px ${FONT_SANS}`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    drawTruncatedText(ctx, slide.footerNote?.trim() || '', pad + 28, fy + footerH / 2, innerW - 56);
+    ctx.restore();
+  }
+}
+
+function drawAgendaChecklistSlide(
+  ctx: CanvasRenderingContext2D,
+  slide: InstallSlideAgendaChecklist,
+  brand: BrandProfile,
+  logoImg: HTMLImageElement | null,
+  slideNumber: number,
+  totalSlides: number,
+): void {
+  const palette = resolveSlideSurfacePalette(brand, slide.style?.themeVariant);
+  const scale = getSlideTextScaleMultiplier(slide.style?.textScale);
+  const listStyle = slide.style?.listStyle ?? 'paragraphs';
+  const showBadge = slide.style?.showBadge !== false;
+  const primaryText = getContrastTextColor(brand.primaryColor);
+  const accentText = getContrastTextColor(brand.accentColor);
+
+  ctx.fillStyle = palette.slideBg;
+  ctx.fillRect(0, 0, EXPORT_SLIDE_WIDTH, EXPORT_SLIDE_HEIGHT);
+
+  drawSlideHeaderBar(
+    ctx,
+    brand,
+    logoImg,
+    slide.title || 'Install Agenda & Objectives',
+    slide.subtitle || 'Meeting Roadmap & Key Focus',
+    slide.badge?.trim() || 'Agenda',
+    slideNumber,
+    totalSlides,
+    showBadge,
+  );
+
+  const pad = 36;
+  const gap = 28;
+  const topY = 124 + pad;
+  const availH = EXPORT_SLIDE_HEIGHT - topY - pad;
+  const innerW = EXPORT_SLIDE_WIDTH - pad * 2 - gap;
+  const leftW = Math.round(innerW * 0.4);
+  const rightX = pad + leftW + gap;
+  const rightW = innerW - leftW;
+
+  const hasCallout = Boolean(slide.calloutHeading?.trim() || slide.calloutBody?.trim());
+  const calloutH = hasCallout ? 176 : 0;
+  const leadH = hasCallout ? availH - calloutH - 22 : availH;
+
+  fillRoundedRect(ctx, pad, topY, leftW, leadH, 18, palette.cardBg);
+  strokeRoundedRect(ctx, pad, topY, leftW, leadH, 18, palette.cardBorder, 2);
+  fillRoundedRect(ctx, pad, topY, 12, leadH, 4, brand.accentColor);
+
+  ctx.save();
+  ctx.fillStyle = brand.accentColor;
+  ctx.font = `800 38px ${FONT_DISPLAY}`;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+  drawTruncatedText(ctx, (slide.leadHeading || 'Install Objectives').toUpperCase(), pad + 34, topY + 28, leftW - 64);
+  ctx.restore();
+
+  drawSlideBodyBlocks(ctx, {
+    text: slide.leadBody,
+    listStyle,
+    x: pad + 34,
+    y: topY + 86,
+    maxWidth: leftW - 64,
+    maxHeight: leadH - 114,
+    baseFontSize: Math.round(27 * scale),
+    bulletColor: brand.accentColor,
+    accentTextColor: accentText,
+    palette,
+    maxItems: 6,
+    emptyLabel: 'Summarize objectives for this install.',
+  });
+
+  if (hasCallout) {
+    const cy = topY + leadH + 22;
+    fillRoundedRect(ctx, pad, cy, leftW, calloutH, 18, brand.primaryColor);
+    ctx.save();
+    ctx.fillStyle = brand.accentColor;
+    ctx.font = `800 17px ${FONT_SANS}`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    ctx.fillText((slide.calloutHeading?.trim() || 'Non-Negotiable').toUpperCase(), pad + 30, cy + 26);
+    ctx.fillStyle = primaryText;
+    ctx.font = `600 ${Math.round(24 * scale)}px ${FONT_SANS}`;
+    drawWrappedText(
+      ctx,
+      slide.calloutBody?.trim() || '',
+      pad + 30,
+      cy + 56,
+      leftW - 60,
+      Math.round(24 * scale * 1.35),
+      3,
+    );
+    ctx.restore();
+  }
+
+  fillRoundedRect(ctx, rightX, topY, rightW, availH, 18, palette.cardBg);
+  strokeRoundedRect(ctx, rightX, topY, rightW, availH, 18, palette.cardBorder, 2);
+  ctx.save();
+  traceRoundedRect(ctx, rightX, topY, rightW, availH, 18);
+  ctx.clip();
+  ctx.fillStyle = brand.primaryColor;
+  ctx.fillRect(rightX, topY, rightW, 82);
+  ctx.restore();
+
+  ctx.save();
+  ctx.fillStyle = primaryText;
+  ctx.font = `800 38px ${FONT_DISPLAY}`;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  drawTruncatedText(ctx, (slide.stepsHeading || 'Teaching Sequence').toUpperCase(), rightX + 30, topY + 42, rightW - 60);
+  ctx.restore();
+
+  const steps = slide.steps.slice(0, 6);
+  if (steps.length === 0) {
+    ctx.save();
+    ctx.fillStyle = palette.placeholderText;
+    ctx.font = `600 24px ${FONT_SANS}`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    ctx.fillText('Add steps in the Slide Inspector.', rightX + 30, topY + 114);
+    ctx.restore();
+    return;
+  }
+
+  const listTop = topY + 106;
+  const listH = availH - 130;
+  const stepGap = 14;
+  const cardH = Math.min(168, (listH - stepGap * (steps.length - 1)) / steps.length);
+
+  steps.forEach((step, idx) => {
+    const sy = listTop + idx * (cardH + stepGap);
+    fillRoundedRect(ctx, rightX + 28, sy, rightW - 56, cardH, 14, palette.cardSubBg);
+    strokeRoundedRect(ctx, rightX + 28, sy, rightW - 56, cardH, 14, palette.dividerColor, 1.5);
+
+    const badgeSz = steps.length >= 5 ? 48 : 58;
+    fillRoundedRect(ctx, rightX + 48, sy + Math.max(12, (cardH - badgeSz) / 2), badgeSz, badgeSz, 12, brand.accentColor);
+    ctx.save();
+    ctx.fillStyle = accentText;
+    ctx.font = `800 ${steps.length >= 5 ? 24 : 28}px ${FONT_DISPLAY}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(String(idx + 1).padStart(2, '0'), rightX + 48 + badgeSz / 2, sy + cardH / 2 + 2);
+
+    const tx = rightX + 48 + badgeSz + 20;
+    const tw = rightW - 56 - 20 - badgeSz - 42;
+    const titleSz = Math.round((steps.length >= 5 ? 26 : 30) * scale);
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    ctx.fillStyle = palette.textPrimary;
+    ctx.font = `800 ${titleSz}px ${FONT_DISPLAY}`;
+    drawTruncatedText(ctx, (step.title || `Step ${idx + 1}`).toUpperCase(), tx, sy + 16, tw);
+
+    ctx.fillStyle = palette.textSecondary;
+    const detSz = Math.round((steps.length >= 5 ? 20 : 22) * scale);
+    ctx.font = `500 ${detSz}px ${FONT_SANS}`;
+    drawWrappedText(ctx, step.detail || '', tx, sy + 16 + titleSz + 6, tw, Math.round(detSz * 1.3), 2);
+    ctx.restore();
+  });
+}
+
+function drawDiagramNotesSlide(
+  ctx: CanvasRenderingContext2D,
+  slide: InstallSlideDiagramNotes,
+  brand: BrandProfile,
+  logoImg: HTMLImageElement | null,
+  play: PlayDocument | undefined,
+  diagramImg: HTMLImageElement | null,
+  slideNumber: number,
+  totalSlides: number,
+): void {
+  const palette = resolveSlideSurfacePalette(brand, slide.style?.themeVariant);
+  const scale = getSlideTextScaleMultiplier(slide.style?.textScale);
+  const listStyle = slide.style?.listStyle ?? 'bullets';
+  const showBadge = slide.style?.showBadge !== false;
+  const primaryText = getContrastTextColor(brand.primaryColor);
+  const accentText = getContrastTextColor(brand.accentColor);
+  const category = play ? getPlayCategory(play.metadata) : undefined;
+  const headerTitle = slide.title.trim() || play?.metadata.name || 'Concept Diagram & Notes';
+  const headerSubtitle =
+    slide.subtitle.trim() ||
+    (play
+      ? [play.metadata.formationName, category, play.metadata.personnel].filter(Boolean).join('  •  ')
+      : 'Assign a diagram in the Slide Inspector');
+
+  ctx.fillStyle = palette.slideBg;
+  ctx.fillRect(0, 0, EXPORT_SLIDE_WIDTH, EXPORT_SLIDE_HEIGHT);
+
+  drawSlideHeaderBar(
+    ctx,
+    brand,
+    logoImg,
+    headerTitle,
+    headerSubtitle,
+    slide.badge?.trim() || category || 'Teaching Notes',
+    slideNumber,
+    totalSlides,
+    showBadge,
+  );
+
+  const pad = 34;
+  const gap = 28;
+  const topY = 124 + pad;
+  const availH = EXPORT_SLIDE_HEIGHT - topY - pad;
+  const availW = EXPORT_SLIDE_WIDTH - pad * 2 - gap;
+  const ratioFraction =
+    slide.splitRatio === 'diagram-wide'
+      ? 1.4 / 2.4
+      : slide.splitRatio === 'notes-wide'
+        ? 0.78 / 1.78
+        : 1.05 / 2.05;
+  const diagW = Math.round(availW * ratioFraction);
+  const notesW = availW - diagW;
+  const diagramPos = slide.diagramPosition ?? 'left';
+  const diagX = diagramPos === 'right' ? pad + notesW + gap : pad;
+  const notesX = diagramPos === 'right' ? pad : pad + diagW + gap;
+
+  fillRoundedRect(ctx, diagX, topY, diagW, availH, 18, palette.cardBg);
+  strokeRoundedRect(ctx, diagX, topY, diagW, availH, 18, palette.cardBorder, 2);
+
+  if (diagramImg) {
+    drawContainedImage(ctx, diagramImg, diagX + 18, topY + 18, diagW - 36, availH - 36);
+  } else {
+    ctx.save();
+    ctx.fillStyle = palette.placeholderText;
+    ctx.font = `600 26px ${FONT_SANS}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(
+      play ? 'No diagram PNG rendered yet — save play in Editor' : 'Select a diagram in the Slide Inspector',
+      diagX + diagW / 2,
+      topY + availH / 2,
+    );
+    ctx.restore();
+  }
+
+  const hasHighlight = Boolean(slide.highlightBox?.trim());
+  const highlightH = hasHighlight ? 140 : 0;
+  const notesH = hasHighlight ? availH - highlightH - 20 : availH;
+
+  fillRoundedRect(ctx, notesX, topY, notesW, notesH, 18, palette.cardBg);
+  strokeRoundedRect(ctx, notesX, topY, notesW, notesH, 18, palette.cardBorder, 2);
+
+  ctx.save();
+  traceRoundedRect(ctx, notesX, topY, notesW, notesH, 18);
+  ctx.clip();
+  ctx.fillStyle = brand.primaryColor;
+  ctx.fillRect(notesX, topY, notesW, 74);
+  ctx.restore();
+
+  ctx.save();
+  ctx.fillStyle = primaryText;
+  ctx.font = `800 32px ${FONT_DISPLAY}`;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  drawTruncatedText(
+    ctx,
+    (slide.notesHeading.trim() || 'TEACHING POINTS').toUpperCase(),
+    notesX + 26,
+    topY + 38,
+    notesW - 52,
+  );
+  ctx.restore();
+
+  let bodyY = topY + 98;
+  if (slide.introText?.trim()) {
+    ctx.save();
+    ctx.fillStyle = palette.textSecondary;
+    const iSz = Math.round(22 * scale);
+    ctx.font = `500 ${iSz}px ${FONT_SANS}`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    const used = drawWrappedText(ctx, slide.introText.trim(), notesX + 28, bodyY, notesW - 56, Math.round(iSz * 1.36), 3);
+    bodyY += used + 12;
+    ctx.strokeStyle = palette.dividerColor;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(notesX + 28, bodyY);
+    ctx.lineTo(notesX + notesW - 28, bodyY);
+    ctx.stroke();
+    bodyY += 16;
+    ctx.restore();
+  }
+
+  drawSlideBodyBlocks(ctx, {
+    text: slide.bodyText,
+    listStyle,
+    x: notesX + 28,
+    y: bodyY,
+    maxWidth: notesW - 56,
+    maxHeight: topY + notesH - bodyY - 22,
+    baseFontSize: Math.round(24 * scale),
+    bulletColor: brand.accentColor,
+    accentTextColor: accentText,
+    palette,
+    maxItems: 9,
+    emptyLabel: 'Enter coaching points (one per line) in the Slide Inspector to walk players through this diagram.',
+  });
+
+  if (hasHighlight) {
+    const hy = topY + notesH + 20;
+    fillRoundedRect(ctx, notesX, hy, notesW, highlightH, 16, palette.cardBg);
+    strokeRoundedRect(ctx, notesX, hy, notesW, highlightH, 16, palette.cardBorder, 2);
+    fillRoundedRect(ctx, notesX, hy, 10, highlightH, 4, brand.accentColor);
+
+    ctx.save();
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    ctx.fillStyle = brand.accentColor;
+    ctx.font = `800 15px ${FONT_SANS}`;
+    ctx.fillText((slide.highlightHeading?.trim() || 'Coaching Emphasis').toUpperCase(), notesX + 26, hy + 20);
+    ctx.fillStyle = palette.textPrimary;
+    const hSz = Math.round(22 * scale);
+    ctx.font = `600 ${hSz}px ${FONT_SANS}`;
+    drawWrappedText(ctx, slide.highlightBox?.trim() || '', notesX + 26, hy + 46, notesW - 52, Math.round(hSz * 1.35), 3);
+    ctx.restore();
+  }
+}
+
+function drawDiagramSpotlightSlide(
+  ctx: CanvasRenderingContext2D,
+  slide: InstallSlideDiagramSpotlight,
+  brand: BrandProfile,
+  logoImg: HTMLImageElement | null,
+  play: PlayDocument | undefined,
+  diagramImg: HTMLImageElement | null,
+  slideNumber: number,
+  totalSlides: number,
+): void {
+  const palette = resolveSlideSurfacePalette(brand, slide.style?.themeVariant);
+  const scale = getSlideTextScaleMultiplier(slide.style?.textScale);
+  const listStyle = slide.style?.listStyle ?? 'bullets';
+  const showBadge = slide.style?.showBadge !== false;
+  const accentText = getContrastTextColor(brand.accentColor);
+  const category = play ? getPlayCategory(play.metadata) : undefined;
+  const headerTitle = slide.title.trim() || play?.metadata.name || 'Diagram Spotlight';
+  const headerSubtitle =
+    slide.subtitle.trim() ||
+    (play
+      ? [play.metadata.formationName, category, play.metadata.personnel].filter(Boolean).join('  •  ')
+      : 'Assign a diagram in the Slide Inspector');
+
+  ctx.fillStyle = palette.slideBg;
+  ctx.fillRect(0, 0, EXPORT_SLIDE_WIDTH, EXPORT_SLIDE_HEIGHT);
+
+  drawSlideHeaderBar(
+    ctx,
+    brand,
+    logoImg,
+    headerTitle,
+    headerSubtitle,
+    slide.badge?.trim() || category || 'Spotlight',
+    slideNumber,
+    totalSlides,
+    showBadge,
+  );
+
+  const pad = 32;
+  const gap = 24;
+  const topY = 124 + pad;
+  const availH = EXPORT_SLIDE_HEIGHT - topY - pad;
+  const availW = EXPORT_SLIDE_WIDTH - pad * 2;
+  const diagFrac = slide.diagramSize === 'compact' ? 0.38 : slide.diagramSize === 'tall' ? 0.6 : 0.5;
+  const diagH = Math.round((availH - gap) * diagFrac);
+  const cardsH = availH - gap - diagH;
+  const diagPos = slide.diagramPosition ?? 'top';
+  const diagY = diagPos === 'bottom' ? topY + cardsH + gap : topY;
+  const cardsY = diagPos === 'bottom' ? topY : topY + diagH + gap;
+
+  fillRoundedRect(ctx, pad, diagY, availW, diagH, 18, palette.cardBg);
+  strokeRoundedRect(ctx, pad, diagY, availW, diagH, 18, palette.cardBorder, 2);
+  if (diagramImg) {
+    drawContainedImage(ctx, diagramImg, pad + 16, diagY + 16, availW - 32, diagH - 32);
+  } else {
+    ctx.save();
+    ctx.fillStyle = palette.placeholderText;
+    ctx.font = `600 26px ${FONT_SANS}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(
+      play ? 'No diagram PNG rendered yet — save play in Editor' : 'Select a diagram in the Slide Inspector',
+      pad + availW / 2,
+      diagY + diagH / 2,
+    );
+    ctx.restore();
+  }
+
+  const showAlert = Boolean(slide.alertText?.trim() || slide.alertHeading?.trim());
+  const cards = [
+    {
+      heading: slide.summaryHeading.trim() || 'Concept Overview',
+      body: slide.summaryText,
+      color: brand.primaryColor,
+      style: 'paragraphs' as SlideListStyle,
+      empty: 'Explain the big picture and defensive problem this solves.',
+    },
+    {
+      heading: slide.keysHeading.trim() || 'Landmarks & Rules',
+      body: slide.keysText,
+      color: brand.accentColor,
+      style: listStyle,
+      empty: 'Add key landmarks, depths, or assignment bullets.',
+    },
+  ];
+  if (showAlert) {
+    cards.push({
+      heading: slide.alertHeading?.trim() || 'Alerts & Checks',
+      body: slide.alertText ?? '',
+      color: palette.isDark ? '#38BDF8' : '#0F766E',
+      style: listStyle,
+      empty: 'Add blitz checks, motion answers, or hash alerts.',
+    });
+  }
+
+  const cardGap = 22;
+  const cardW = (availW - cardGap * (cards.length - 1)) / cards.length;
+  cards.forEach((card, idx) => {
+    const cx = pad + idx * (cardW + cardGap);
+    fillRoundedRect(ctx, cx, cardsY, cardW, cardsH, 16, palette.cardBg);
+    strokeRoundedRect(ctx, cx, cardsY, cardW, cardsH, 16, palette.cardBorder, 2);
+    fillRoundedRect(ctx, cx, cardsY, 10, cardsH, 4, card.color);
+
+    ctx.save();
+    ctx.fillStyle = card.color;
+    ctx.font = `800 28px ${FONT_DISPLAY}`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    drawTruncatedText(ctx, card.heading.toUpperCase(), cx + 26, cardsY + 20, cardW - 48);
+    ctx.restore();
+
+    drawSlideBodyBlocks(ctx, {
+      text: card.body,
+      listStyle: card.style,
+      x: cx + 26,
+      y: cardsY + 60,
+      maxWidth: cardW - 50,
+      maxHeight: cardsH - 78,
+      baseFontSize: Math.round(22 * scale),
+      bulletColor: card.color,
+      accentTextColor: accentText,
+      palette,
+      maxItems: 6,
+      emptyLabel: card.empty,
+    });
+  });
+}
+
+function drawDualDiagramNotesSlide(
+  ctx: CanvasRenderingContext2D,
+  slide: InstallSlideDualDiagramNotes,
+  brand: BrandProfile,
+  logoImg: HTMLImageElement | null,
+  playsById: Record<string, PlayDocument>,
+  topImg: HTMLImageElement | null,
+  bottomImg: HTMLImageElement | null,
+  slideNumber: number,
+  totalSlides: number,
+): void {
+  const palette = resolveSlideSurfacePalette(brand, slide.style?.themeVariant);
+  const scale = getSlideTextScaleMultiplier(slide.style?.textScale);
+  const listStyle = slide.style?.listStyle ?? 'bullets';
+  const showBadge = slide.style?.showBadge !== false;
+  const primaryText = getContrastTextColor(brand.primaryColor);
+  const accentText = getContrastTextColor(brand.accentColor);
+
+  ctx.fillStyle = palette.slideBg;
+  ctx.fillRect(0, 0, EXPORT_SLIDE_WIDTH, EXPORT_SLIDE_HEIGHT);
+
+  drawSlideHeaderBar(
+    ctx,
+    brand,
+    logoImg,
+    slide.title || 'Dual Diagram Breakdown',
+    slide.subtitle || 'Look vs. Adjustment',
+    slide.badge?.trim() || '2 Diag + Notes',
+    slideNumber,
+    totalSlides,
+    showBadge,
+  );
+
+  const pad = 32;
+  const gap = 28;
+  const topY = 124 + pad;
+  const availH = EXPORT_SLIDE_HEIGHT - topY - pad;
+  const availW = EXPORT_SLIDE_WIDTH - pad * 2 - gap;
+  const ratioFraction =
+    slide.splitRatio === 'diagram-wide'
+      ? 1.4 / 2.4
+      : slide.splitRatio === 'notes-wide'
+        ? 0.78 / 1.78
+        : 1.05 / 2.05;
+  const diagW = Math.round(availW * ratioFraction);
+  const notesW = availW - diagW;
+  const diagramsSide = slide.diagramsSide ?? 'left';
+  const diagX = diagramsSide === 'right' ? pad + notesW + gap : pad;
+  const notesX = diagramsSide === 'right' ? pad : pad + diagW + gap;
+
+  const slotGap = 20;
+  const slotH = (availH - slotGap) / 2;
+
+  const drawSlot = (
+    y: number,
+    playId: string,
+    titleOverride: string | undefined,
+    caption: string,
+    fallbackLabel: string,
+    img: HTMLImageElement | null,
+  ) => {
+    const play = playId ? playsById[playId] : undefined;
+    const displayedTitle = titleOverride?.trim() || play?.metadata.name || fallbackLabel;
+    const cat = play ? getPlayCategory(play.metadata) : undefined;
+    const defaultCaption = play
+      ? [play.metadata.formationName, cat, play.metadata.personnel].filter(Boolean).join('  •  ')
+      : '';
+
+    fillRoundedRect(ctx, diagX, y, diagW, slotH, 16, palette.cardBg);
+    strokeRoundedRect(ctx, diagX, y, diagW, slotH, 16, palette.cardBorder, 2);
+
+    ctx.save();
+    traceRoundedRect(ctx, diagX, y, diagW, slotH, 16);
+    ctx.clip();
+    ctx.fillStyle = palette.cardSubBg;
+    ctx.fillRect(diagX, y, diagW, 50);
+    ctx.fillRect(diagX, y + slotH - 42, diagW, 42);
+    ctx.restore();
+
+    ctx.strokeStyle = palette.dividerColor;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(diagX, y + 50);
+    ctx.lineTo(diagX + diagW, y + 50);
+    ctx.moveTo(diagX, y + slotH - 42);
+    ctx.lineTo(diagX + diagW, y + slotH - 42);
+    ctx.stroke();
+
+    ctx.save();
+    ctx.fillStyle = palette.textPrimary;
+    ctx.font = `800 28px ${FONT_DISPLAY}`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    drawTruncatedText(ctx, displayedTitle, diagX + 18, y + 26, diagW - 36);
+    ctx.restore();
+
+    if (img) {
+      drawContainedImage(ctx, img, diagX + 12, y + 60, diagW - 24, slotH - 112);
+    } else {
+      ctx.save();
+      ctx.fillStyle = palette.placeholderText;
+      ctx.font = `600 20px ${FONT_SANS}`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(play ? 'No PNG Preview' : `Select ${fallbackLabel} in Inspector`, diagX + diagW / 2, y + 50 + (slotH - 92) / 2);
+      ctx.restore();
+    }
+
+    ctx.save();
+    ctx.fillStyle = palette.textSecondary;
+    ctx.font = `600 18px ${FONT_SANS}`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    drawTruncatedText(ctx, caption.trim() || defaultCaption || '—', diagX + 18, y + slotH - 21, diagW - 36);
+    ctx.restore();
+  };
+
+  drawSlot(topY, slide.topPlayId, slide.topTitleOverride, slide.topCaption, 'Top Diagram', topImg);
+  drawSlot(topY + slotH + slotGap, slide.bottomPlayId, slide.bottomTitleOverride, slide.bottomCaption, 'Bottom Diagram', bottomImg);
+
+  const hasHighlight = Boolean(slide.highlightBox?.trim());
+  const highlightH = hasHighlight ? 140 : 0;
+  const notesH = hasHighlight ? availH - highlightH - 20 : availH;
+
+  fillRoundedRect(ctx, notesX, topY, notesW, notesH, 18, palette.cardBg);
+  strokeRoundedRect(ctx, notesX, topY, notesW, notesH, 18, palette.cardBorder, 2);
+
+  ctx.save();
+  traceRoundedRect(ctx, notesX, topY, notesW, notesH, 18);
+  ctx.clip();
+  ctx.fillStyle = brand.primaryColor;
+  ctx.fillRect(notesX, topY, notesW, 74);
+  ctx.restore();
+
+  ctx.save();
+  ctx.fillStyle = primaryText;
+  ctx.font = `800 32px ${FONT_DISPLAY}`;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  drawTruncatedText(
+    ctx,
+    (slide.notesHeading.trim() || 'CONCEPT BREAKDOWN').toUpperCase(),
+    notesX + 26,
+    topY + 38,
+    notesW - 52,
+  );
+  ctx.restore();
+
+  let bodyY = topY + 98;
+  if (slide.introText?.trim()) {
+    ctx.save();
+    ctx.fillStyle = palette.textSecondary;
+    const iSz = Math.round(22 * scale);
+    ctx.font = `500 ${iSz}px ${FONT_SANS}`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    const used = drawWrappedText(ctx, slide.introText.trim(), notesX + 28, bodyY, notesW - 56, Math.round(iSz * 1.36), 3);
+    bodyY += used + 12;
+    ctx.strokeStyle = palette.dividerColor;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(notesX + 28, bodyY);
+    ctx.lineTo(notesX + notesW - 28, bodyY);
+    ctx.stroke();
+    bodyY += 16;
+    ctx.restore();
+  }
+
+  drawSlideBodyBlocks(ctx, {
+    text: slide.bodyText,
+    listStyle,
+    x: notesX + 28,
+    y: bodyY,
+    maxWidth: notesW - 56,
+    maxHeight: topY + notesH - bodyY - 22,
+    baseFontSize: Math.round(24 * scale),
+    bulletColor: brand.accentColor,
+    accentTextColor: accentText,
+    palette,
+    maxItems: 9,
+    emptyLabel: 'Explain how the two looks relate and what stays constant.',
+  });
+
+  if (hasHighlight) {
+    const hy = topY + notesH + 20;
+    fillRoundedRect(ctx, notesX, hy, notesW, highlightH, 16, palette.cardBg);
+    strokeRoundedRect(ctx, notesX, hy, notesW, highlightH, 16, palette.cardBorder, 2);
+    fillRoundedRect(ctx, notesX, hy, 10, highlightH, 4, brand.accentColor);
+
+    ctx.save();
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    ctx.fillStyle = brand.accentColor;
+    ctx.font = `800 15px ${FONT_SANS}`;
+    ctx.fillText((slide.highlightHeading?.trim() || 'Coaching Emphasis').toUpperCase(), notesX + 26, hy + 20);
+    ctx.fillStyle = palette.textPrimary;
+    const hSz = Math.round(22 * scale);
+    ctx.font = `600 ${hSz}px ${FONT_SANS}`;
+    drawWrappedText(ctx, slide.highlightBox?.trim() || '', notesX + 26, hy + 46, notesW - 52, Math.round(hSz * 1.35), 3);
+    ctx.restore();
+  }
 }
 
 function drawPlayCardSlide(
@@ -546,11 +1781,13 @@ function drawPlayCardSlide(
   slideNumber: number,
   totalSlides: number,
 ): void {
+  const palette = resolveSlideSurfacePalette(brand, slide.style?.themeVariant);
+  const showBadge = slide.style?.showBadge !== false;
   const displayTitle = getPlayCardTitle(slide, play);
   const primaryText = getContrastTextColor(brand.primaryColor);
   const accentText = getContrastTextColor(brand.accentColor);
 
-  ctx.fillStyle = brand.slideBgColor;
+  ctx.fillStyle = palette.slideBg;
   ctx.fillRect(0, 0, EXPORT_SLIDE_WIDTH, EXPORT_SLIDE_HEIGHT);
 
   if (!play) {
@@ -563,14 +1800,15 @@ function drawPlayCardSlide(
       'Missing Play',
       slideNumber,
       totalSlides,
+      showBadge,
     );
-    fillRoundedRect(ctx, 260, 400, 1400, 260, 20, '#FFFFFF');
+    fillRoundedRect(ctx, 260, 400, 1400, 260, 20, palette.cardBg);
     ctx.save();
     ctx.setLineDash([12, 8]);
-    strokeRoundedRect(ctx, 260, 400, 1400, 260, 20, '#CBD5E1', 3);
+    strokeRoundedRect(ctx, 260, 400, 1400, 260, 20, palette.cardBorder, 3);
     ctx.restore();
     ctx.save();
-    ctx.fillStyle = '#475569';
+    ctx.fillStyle = palette.textSecondary;
     ctx.font = `600 28px ${FONT_SANS}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
@@ -640,10 +1878,11 @@ function drawPlayCardSlide(
     brand,
     logoImg,
     displayTitle,
-    metaLine,
-    `${category} · ${play.metadata.personnel}`,
+    slide.subtitleOverride?.trim() || metaLine,
+    slide.badgeOverride?.trim() || `${category} · ${play.metadata.personnel}`,
     slideNumber,
     totalSlides,
+    showBadge,
   );
 
   const pad = 32;
@@ -655,19 +1894,23 @@ function drawPlayCardSlide(
   const rightW = availW - leftW;
   const availH = EXPORT_SLIDE_HEIGHT - topY - pad;
 
-  // Left: Diagram Card + optional Coaching Points strip
-  const hasNotes = play.metadata.coachingPoints.trim().length > 0;
+  const coachingText =
+    slide.coachingPointsOverride !== undefined &&
+    slide.coachingPointsOverride.trim() !== ''
+      ? slide.coachingPointsOverride
+      : play.metadata.coachingPoints;
+  const hasNotes = coachingText.trim().length > 0;
   const notesH = hasNotes ? 124 : 0;
   const diagramH = hasNotes ? availH - notesH - 20 : availH;
 
-  fillRoundedRect(ctx, pad, topY, leftW, diagramH, 18, '#FFFFFF');
-  strokeRoundedRect(ctx, pad, topY, leftW, diagramH, 18, '#CBD5E1', 2);
+  fillRoundedRect(ctx, pad, topY, leftW, diagramH, 18, palette.cardBg);
+  strokeRoundedRect(ctx, pad, topY, leftW, diagramH, 18, palette.cardBorder, 2);
 
   if (diagramImg) {
     drawContainedImage(ctx, diagramImg, pad + 18, topY + 18, leftW - 36, diagramH - 36);
   } else {
     ctx.save();
-    ctx.fillStyle = '#64748B';
+    ctx.fillStyle = palette.placeholderText;
     ctx.font = `600 28px ${FONT_SANS}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
@@ -681,8 +1924,8 @@ function drawPlayCardSlide(
 
   if (hasNotes) {
     const ny = topY + diagramH + 20;
-    fillRoundedRect(ctx, pad, ny, leftW, notesH, 14, '#FFFFFF');
-    strokeRoundedRect(ctx, pad, ny, leftW, notesH, 14, '#CBD5E1', 1.5);
+    fillRoundedRect(ctx, pad, ny, leftW, notesH, 14, palette.cardBg);
+    strokeRoundedRect(ctx, pad, ny, leftW, notesH, 14, palette.cardBorder, 1.5);
     fillRoundedRect(ctx, pad, ny, 10, notesH, 4, brand.accentColor);
 
     ctx.save();
@@ -690,19 +1933,17 @@ function drawPlayCardSlide(
     ctx.textBaseline = 'top';
     ctx.fillStyle = brand.accentColor;
     ctx.font = `800 16px ${FONT_SANS}`;
-    ctx.fillText('COACHING POINTS', pad + 26, ny + 18);
-    ctx.fillStyle = '#1E293B';
+    ctx.fillText((slide.coachingPointsHeading?.trim() || 'Coaching Points').toUpperCase(), pad + 26, ny + 18);
+    ctx.fillStyle = palette.textPrimary;
     ctx.font = `500 21px ${FONT_SANS}`;
-    drawWrappedText(ctx, play.metadata.coachingPoints, pad + 26, ny + 44, leftW - 50, 29, 2);
+    drawWrappedText(ctx, coachingText, pad + 26, ny + 44, leftW - 50, 29, 2);
     ctx.restore();
   }
 
-  // Right Top: Run Scheme & Option Keys OR Protection & A.C.T.S. Eye-Fix
   const infoCardH = 384;
-  fillRoundedRect(ctx, rightX, topY, rightW, infoCardH, 18, '#FFFFFF');
-  strokeRoundedRect(ctx, rightX, topY, rightW, infoCardH, 18, '#CBD5E1', 2);
+  fillRoundedRect(ctx, rightX, topY, rightW, infoCardH, 18, palette.cardBg);
+  strokeRoundedRect(ctx, rightX, topY, rightW, infoCardH, 18, palette.cardBorder, 2);
 
-  // Clip rounded top header bar
   ctx.save();
   traceRoundedRect(ctx, rightX, topY, rightW, infoCardH, 18);
   ctx.clip();
@@ -711,7 +1952,7 @@ function drawPlayCardSlide(
   ctx.restore();
 
   const isTaggedLayout = category !== 'Pass';
-  const cardTitle =
+  const defaultCardTitle =
     category === 'Run'
       ? 'RUN SCHEME & OPTION KEYS'
       : category === 'Formation'
@@ -721,7 +1962,8 @@ function drawPlayCardSlide(
           : category === 'Pass Protection'
             ? 'PROTECTION RULES & ADJUSTMENTS'
             : 'PROTECTION & A.C.T.S. EYE-FIX';
-  const cardBadge =
+  const cardTitle = (slide.panelTitleOverride?.trim() || defaultCardTitle).toUpperCase();
+  const defaultCardBadge =
     category === 'Run'
       ? [getShortRunScheme(play.metadata.runScheme), play.metadata.protectionCall.trim() || null]
           .filter(Boolean)
@@ -736,13 +1978,14 @@ function drawPlayCardSlide(
         : category === 'Motion'
           ? getShortMotionType(play.metadata.motionType)
           : play.metadata.protectionCall.trim() || play.metadata.protection;
+  const cardBadge = slide.panelBadgeOverride?.trim() || defaultCardBadge;
 
   ctx.save();
   ctx.fillStyle = primaryText;
   ctx.font = `700 24px ${FONT_DISPLAY}`;
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
-  ctx.fillText(cardTitle, rightX + 20, topY + 29);
+  drawTruncatedText(ctx, cardTitle, rightX + 20, topY + 29, rightW - 220);
 
   ctx.font = `700 16px ${FONT_SANS}`;
   const cbw = Math.min(260, ctx.measureText(cardBadge).width + 24);
@@ -774,16 +2017,15 @@ function drawPlayCardSlide(
             ? `Call: ${play.metadata.protectionCall.trim() || '—'}`
             : `Read: ${play.metadata.readFilter}`;
 
-  // Sub-row metadata
   ctx.save();
-  ctx.fillStyle = '#334155';
+  ctx.fillStyle = palette.textSecondary;
   ctx.font = `600 17px ${FONT_SANS}`;
   ctx.textBaseline = 'middle';
   ctx.textAlign = 'left';
   drawTruncatedText(ctx, subLeft, rightX + 20, topY + 80, rightW / 2 - 28);
   ctx.textAlign = 'right';
   drawTruncatedText(ctx, subRight, rightX + rightW - 20, topY + 80, rightW / 2 - 28);
-  ctx.strokeStyle = '#E2E8F0';
+  ctx.strokeStyle = palette.dividerColor;
   ctx.lineWidth = 1.5;
   ctx.beginPath();
   ctx.moveTo(rightX + 20, topY + 102);
@@ -797,12 +2039,7 @@ function drawPlayCardSlide(
           { tag: 'AIM', label: 'Aiming Point', value: runDetails?.aimingPoint ?? '', teal: false },
           { tag: 'OL', label: 'Blocking Rule', value: runDetails?.blockingRule ?? '', teal: false },
           { tag: 'RB', label: 'RB Track', value: runDetails?.rbTrack ?? '', teal: false },
-          {
-            tag: 'KEY',
-            label: 'Option / Read',
-            value: runDetails?.readKey ?? '',
-            teal: hasOption,
-          },
+          { tag: 'KEY', label: 'Option / Read', value: runDetails?.readKey ?? '', teal: hasOption },
         ]
       : category === 'Formation'
         ? [
@@ -834,8 +2071,8 @@ function drawPlayCardSlide(
 
   rows.forEach((row, i) => {
     const ry = topY + 116 + i * 64;
-    fillRoundedRect(ctx, rightX + 18, ry, rightW - 36, 54, 10, '#F8FAFC');
-    strokeRoundedRect(ctx, rightX + 18, ry, rightW - 36, 54, 10, '#E2E8F0', 1);
+    fillRoundedRect(ctx, rightX + 18, ry, rightW - 36, 54, 10, palette.cardSubBg);
+    strokeRoundedRect(ctx, rightX + 18, ry, rightW - 36, 54, 10, palette.dividerColor, 1);
 
     const tagW = isTaggedLayout ? 58 : 36;
     fillRoundedRect(
@@ -855,29 +2092,22 @@ function drawPlayCardSlide(
     ctx.fillText(row.tag, rightX + 28 + tagW / 2, ry + 28);
 
     ctx.textAlign = 'left';
-    ctx.fillStyle = '#334155';
+    ctx.fillStyle = palette.textSecondary;
     ctx.font = `700 15px ${FONT_SANS}`;
     const labelX = rightX + 40 + tagW;
     ctx.fillText(row.label.toUpperCase(), labelX, ry + 27);
 
     const valX = labelX + (isTaggedLayout ? 132 : 114);
-    ctx.fillStyle = '#0F172A';
+    ctx.fillStyle = palette.textPrimary;
     ctx.font = `600 19px ${FONT_SANS}`;
-    drawTruncatedText(
-      ctx,
-      row.value.trim() || '—',
-      valX,
-      ry + 27,
-      rightX + rightW - 32 - valX,
-    );
+    drawTruncatedText(ctx, row.value.trim() || '—', valX, ry + 27, rightX + rightW - 32 - valX);
     ctx.restore();
   });
 
-  // Right Bottom: Positional Assignments Table
   const assignY = topY + infoCardH + 20;
   const assignH = availH - infoCardH - 20;
-  fillRoundedRect(ctx, rightX, assignY, rightW, assignH, 18, '#FFFFFF');
-  strokeRoundedRect(ctx, rightX, assignY, rightW, assignH, 18, '#CBD5E1', 2);
+  fillRoundedRect(ctx, rightX, assignY, rightW, assignH, 18, palette.cardBg);
+  strokeRoundedRect(ctx, rightX, assignY, rightW, assignH, 18, palette.cardBorder, 2);
 
   ctx.save();
   traceRoundedRect(ctx, rightX, assignY, rightW, assignH, 18);
@@ -891,7 +2121,7 @@ function drawPlayCardSlide(
   ctx.font = `700 24px ${FONT_DISPLAY}`;
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
-  ctx.fillText('POSITIONAL ASSIGNMENTS', rightX + 20, assignY + 28);
+  ctx.fillText((slide.assignmentsHeading?.trim() || 'Positional Assignments').toUpperCase(), rightX + 20, assignY + 28);
   ctx.restore();
 
   const rowStep = (assignH - 68) / ASSIGNMENT_ROWS.length;
@@ -904,15 +2134,13 @@ function drawPlayCardSlide(
     ctx.font = `700 19px ${FONT_MONO}`;
     drawTruncatedText(
       ctx,
-      resolveAssignmentRoleLabel(row.key, play.canvas.offense, row.label, {
-        uppercase: true,
-      }),
+      resolveAssignmentRoleLabel(row.key, play.canvas.offense, row.label, { uppercase: true }),
       rightX + 24,
       ry + rowStep / 2,
       82,
     );
 
-    ctx.fillStyle = '#0F172A';
+    ctx.fillStyle = palette.textPrimary;
     ctx.font = `600 20px ${FONT_SANS}`;
     drawTruncatedText(
       ctx,
@@ -923,7 +2151,7 @@ function drawPlayCardSlide(
     );
 
     if (idx < ASSIGNMENT_ROWS.length - 1) {
-      ctx.strokeStyle = '#E2E8F0';
+      ctx.strokeStyle = palette.dividerColor;
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(rightX + 20, ry + rowStep);
@@ -932,6 +2160,154 @@ function drawPlayCardSlide(
     }
     ctx.restore();
   });
+}
+
+function drawPlayComparisonSlide(
+  ctx: CanvasRenderingContext2D,
+  slide: InstallSlidePlayComparison,
+  brand: BrandProfile,
+  logoImg: HTMLImageElement | null,
+  playsById: Record<string, PlayDocument>,
+  leftImg: HTMLImageElement | null,
+  rightImg: HTMLImageElement | null,
+  slideNumber: number,
+  totalSlides: number,
+): void {
+  const palette = resolveSlideSurfacePalette(brand, slide.style?.themeVariant);
+  const scale = getSlideTextScaleMultiplier(slide.style?.textScale);
+  const showBadge = slide.style?.showBadge !== false;
+  const accentText = getContrastTextColor(brand.accentColor);
+
+  ctx.fillStyle = palette.slideBg;
+  ctx.fillRect(0, 0, EXPORT_SLIDE_WIDTH, EXPORT_SLIDE_HEIGHT);
+
+  drawSlideHeaderBar(
+    ctx,
+    brand,
+    logoImg,
+    slide.title || 'Concept Comparison',
+    slide.subtitle || 'Base vs. Adjustment',
+    slide.badge?.trim() || 'Comparison',
+    slideNumber,
+    totalSlides,
+    showBadge,
+  );
+
+  const pad = 32;
+  const gap = 26;
+  const topY = 124 + pad;
+  const hasNotes = Boolean(slide.comparisonNotes.trim());
+  const notesH = hasNotes ? 120 : 0;
+  const cardH = EXPORT_SLIDE_HEIGHT - topY - pad - (hasNotes ? notesH + 22 : 0);
+  const cardW = (EXPORT_SLIDE_WIDTH - pad * 2 - gap) / 2;
+
+  const drawSlot = (
+    x: number,
+    playId: string,
+    caption: string,
+    slotLabel: string,
+    img: HTMLImageElement | null,
+    titleOverride?: string,
+    badgeOverride?: string,
+  ) => {
+    const play = playId ? playsById[playId] : undefined;
+    const cat = play ? getPlayCategory(play.metadata) : undefined;
+    const slotTitle = titleOverride?.trim() || play?.metadata.name || slotLabel;
+    const slotBadge = badgeOverride?.trim() || cat;
+    const defaultCaption = play
+      ? [play.metadata.formationName, cat, play.metadata.personnel].filter(Boolean).join('  •  ')
+      : '';
+
+    fillRoundedRect(ctx, x, topY, cardW, cardH, 18, palette.cardBg);
+    strokeRoundedRect(ctx, x, topY, cardW, cardH, 18, palette.cardBorder, 2);
+
+    ctx.save();
+    traceRoundedRect(ctx, x, topY, cardW, cardH, 18);
+    ctx.clip();
+    ctx.fillStyle = palette.cardSubBg;
+    ctx.fillRect(x, topY, cardW, 68);
+    ctx.fillRect(x, topY + cardH - 58, cardW, 58);
+    ctx.restore();
+
+    ctx.strokeStyle = palette.dividerColor;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(x, topY + 68);
+    ctx.lineTo(x + cardW, topY + 68);
+    ctx.moveTo(x, topY + cardH - 58);
+    ctx.lineTo(x + cardW, topY + cardH - 58);
+    ctx.stroke();
+
+    ctx.save();
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = palette.textPrimary;
+    ctx.font = `800 32px ${FONT_DISPLAY}`;
+    drawTruncatedText(ctx, slotTitle, x + 22, topY + 35, cardW - 190);
+    ctx.restore();
+
+    if (slotBadge) {
+      ctx.save();
+      ctx.font = `800 15px ${FONT_SANS}`;
+      const bw = Math.min(165, ctx.measureText(slotBadge.toUpperCase()).width + 28);
+      fillRoundedRect(ctx, x + cardW - 22 - bw, topY + 18, bw, 32, 8, brand.accentColor);
+      ctx.fillStyle = accentText;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      drawTruncatedText(ctx, slotBadge.toUpperCase(), x + cardW - 22 - bw / 2, topY + 34, bw - 12);
+      ctx.restore();
+    }
+
+    if (img) {
+      drawContainedImage(ctx, img, x + 16, topY + 84, cardW - 32, cardH - 158);
+    } else {
+      ctx.save();
+      ctx.fillStyle = palette.placeholderText;
+      ctx.font = `600 22px ${FONT_SANS}`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(play ? 'No PNG Preview' : `Select ${slotLabel} in Inspector`, x + cardW / 2, topY + 68 + (cardH - 126) / 2);
+      ctx.restore();
+    }
+
+    ctx.save();
+    ctx.fillStyle = palette.textSecondary;
+    ctx.font = `600 ${Math.round(20 * scale)}px ${FONT_SANS}`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    drawTruncatedText(ctx, caption.trim() || defaultCaption || '—', x + 22, topY + cardH - 29, cardW - 44);
+    ctx.restore();
+  };
+
+  drawSlot(pad, slide.leftPlayId, slide.leftCaption, 'Left Diagram', leftImg, slide.leftTitleOverride, slide.leftBadgeOverride);
+  drawSlot(pad + cardW + gap, slide.rightPlayId, slide.rightCaption, 'Right Diagram', rightImg, slide.rightTitleOverride, slide.rightBadgeOverride);
+
+  if (hasNotes) {
+    const ny = topY + cardH + 22;
+    fillRoundedRect(ctx, pad, ny, EXPORT_SLIDE_WIDTH - pad * 2, notesH, 16, palette.cardBg);
+    strokeRoundedRect(ctx, pad, ny, EXPORT_SLIDE_WIDTH - pad * 2, notesH, 16, palette.cardBorder, 2);
+    fillRoundedRect(ctx, pad, ny, 10, notesH, 4, brand.accentColor);
+
+    ctx.save();
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    ctx.fillStyle = brand.accentColor;
+    ctx.font = `800 15px ${FONT_SANS}`;
+    ctx.fillText((slide.notesHeading?.trim() || 'Key Differences & Coaching Notes').toUpperCase(), pad + 26, ny + 18);
+    ctx.fillStyle = palette.textPrimary;
+    const nSz = Math.round(22 * scale);
+    ctx.font = `600 ${nSz}px ${FONT_SANS}`;
+    drawWrappedText(
+      ctx,
+      slide.comparisonNotes,
+      pad + 26,
+      ny + 44,
+      EXPORT_SLIDE_WIDTH - pad * 2 - 52,
+      Math.round(nSz * 1.35),
+      2,
+    );
+    ctx.restore();
+  }
 }
 
 function drawPlayGridSlide(
@@ -944,9 +2320,11 @@ function drawPlayGridSlide(
   slideNumber: number,
   totalSlides: number,
 ): void {
+  const palette = resolveSlideSurfacePalette(brand, slide.style?.themeVariant);
+  const showBadge = slide.style?.showBadge !== false;
   const accentText = getContrastTextColor(brand.accentColor);
 
-  ctx.fillStyle = brand.slideBgColor;
+  ctx.fillStyle = palette.slideBg;
   ctx.fillRect(0, 0, EXPORT_SLIDE_WIDTH, EXPORT_SLIDE_HEIGHT);
 
   drawSlideHeaderBar(
@@ -954,11 +2332,11 @@ function drawPlayGridSlide(
     brand,
     logoImg,
     slide.title || 'Concept Overview',
-    slide.subtitle?.trim() ||
-      `${slide.gridLayout === '3x2' ? '3×2' : '2×2'} Multi-Play Install Summary`,
-    slide.gridLayout === '3x2' ? '3×2 Grid' : '2×2 Grid',
+    slide.subtitle?.trim() || `${slide.gridLayout === '3x2' ? '3×2' : '2×2'} Multi-Play Install Summary`,
+    slide.badge?.trim() || (slide.gridLayout === '3x2' ? '3×2 Grid' : '2×2 Grid'),
     slideNumber,
     totalSlides,
+    showBadge,
   );
 
   const cols = slide.gridLayout === '3x2' ? 3 : 2;
@@ -979,13 +2357,13 @@ function drawPlayGridSlide(
     const play = playId ? playsById[playId] : undefined;
 
     if (!play) {
-      fillRoundedRect(ctx, x, y, cellW, cellH, 16, 'rgba(255,255,255,0.65)');
+      fillRoundedRect(ctx, x, y, cellW, cellH, 16, palette.emptySlotBg);
       ctx.save();
       ctx.setLineDash([10, 8]);
-      strokeRoundedRect(ctx, x, y, cellW, cellH, 16, '#CBD5E1', 2);
+      strokeRoundedRect(ctx, x, y, cellW, cellH, 16, palette.cardBorder, 2);
       ctx.restore();
       ctx.save();
-      ctx.fillStyle = '#64748B';
+      ctx.fillStyle = palette.placeholderText;
       ctx.font = `600 22px ${FONT_SANS}`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
@@ -994,44 +2372,38 @@ function drawPlayGridSlide(
       continue;
     }
 
-    fillRoundedRect(ctx, x, y, cellW, cellH, 16, '#FFFFFF');
-    strokeRoundedRect(ctx, x, y, cellW, cellH, 16, '#CBD5E1', 2);
+    fillRoundedRect(ctx, x, y, cellW, cellH, 16, palette.cardBg);
+    strokeRoundedRect(ctx, x, y, cellW, cellH, 16, palette.cardBorder, 2);
 
     ctx.save();
     traceRoundedRect(ctx, x, y, cellW, cellH, 16);
     ctx.clip();
-    ctx.fillStyle = '#F8FAFC';
+    ctx.fillStyle = palette.cardSubBg;
     ctx.fillRect(x, y, cellW, 66);
     ctx.restore();
 
-    ctx.strokeStyle = '#E2E8F0';
+    ctx.strokeStyle = palette.dividerColor;
     ctx.lineWidth = 1.5;
     ctx.beginPath();
     ctx.moveTo(x, y + 66);
     ctx.lineTo(x + cellW, y + 66);
     ctx.stroke();
 
-    fillRoundedRect(
-      ctx,
-      x + cellW - 96,
-      y + 18,
-      78,
-      30,
-      8,
-      brand.accentColor,
-    );
+    const badgeStr = (slide.cardBadgeOverrides?.[play.id]?.trim() || play.metadata.personnel).toUpperCase();
     ctx.save();
-    ctx.fillStyle = accentText;
     ctx.font = `800 14px ${FONT_SANS}`;
+    const bw = Math.min(140, Math.max(78, ctx.measureText(badgeStr).width + 24));
+    fillRoundedRect(ctx, x + cellW - 18 - bw, y + 18, bw, 30, 8, brand.accentColor);
+    ctx.fillStyle = accentText;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(play.metadata.personnel.toUpperCase(), x + cellW - 57, y + 33);
+    drawTruncatedText(ctx, badgeStr, x + cellW - 18 - bw / 2, y + 33, bw - 12);
 
     ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
-    ctx.fillStyle = '#0F172A';
+    ctx.fillStyle = palette.textPrimary;
     ctx.font = `800 26px ${FONT_DISPLAY}`;
-    drawTruncatedText(ctx, play.metadata.name, x + 18, y + 10, cellW - 128);
+    drawTruncatedText(ctx, play.metadata.name, x + 18, y + 10, cellW - bw - 48);
 
     const cat = getPlayCategory(play.metadata);
     const sub =
@@ -1045,9 +2417,9 @@ function drawPlayGridSlide(
               ? `Protection · ${play.metadata.protection}${play.metadata.protectionCall ? ` · ${play.metadata.protectionCall}` : ''}`
               : `${play.metadata.formationName} · ${play.metadata.tempoBucket} · ${play.metadata.protection}`;
 
-    ctx.fillStyle = '#475569';
+    ctx.fillStyle = palette.textMuted;
     ctx.font = `600 14px ${FONT_SANS}`;
-    drawTruncatedText(ctx, sub, x + 18, y + 40, cellW - 128);
+    drawTruncatedText(ctx, sub, x + 18, y + 40, cellW - bw - 48);
     ctx.restore();
 
     const img = diagramImages[play.id];
@@ -1055,592 +2427,13 @@ function drawPlayGridSlide(
       drawContainedImage(ctx, img, x + 12, y + 78, cellW - 24, cellH - 90);
     } else {
       ctx.save();
-      ctx.fillStyle = '#94A3B8';
+      ctx.fillStyle = palette.placeholderText;
       ctx.font = `600 18px ${FONT_SANS}`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText('No PNG Preview', x + cellW / 2, y + 66 + (cellH - 66) / 2);
       ctx.restore();
     }
-  }
-}
-
-function drawConceptIntroSlide(
-  ctx: CanvasRenderingContext2D,
-  slide: InstallSlideConceptIntro,
-  brand: BrandProfile,
-  logoImg: HTMLImageElement | null,
-  slideNumber: number,
-  totalSlides: number,
-): void {
-  const primaryText = getContrastTextColor(brand.primaryColor);
-  const accentText = getContrastTextColor(brand.accentColor);
-
-  ctx.fillStyle = brand.slideBgColor;
-  ctx.fillRect(0, 0, EXPORT_SLIDE_WIDTH, EXPORT_SLIDE_HEIGHT);
-
-  drawSlideHeaderBar(
-    ctx,
-    brand,
-    logoImg,
-    slide.title || 'Concept Introduction',
-    slide.subtitle || 'Install Foundation & Key Rules',
-    slide.badge?.trim() || 'Concept Intro',
-    slideNumber,
-    totalSlides,
-  );
-
-  const padX = 48;
-  const contentW = EXPORT_SLIDE_WIDTH - padX * 2;
-  let cursorY = 124 + 38;
-
-  // Overview card
-  const overviewH = 190;
-  fillRoundedRect(ctx, padX, cursorY, contentW, overviewH, 18, '#FFFFFF');
-  strokeRoundedRect(ctx, padX, cursorY, contentW, overviewH, 18, '#CBD5E1', 2);
-  fillRoundedRect(ctx, padX, cursorY, 12, overviewH, 4, brand.accentColor);
-
-  ctx.save();
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'top';
-  ctx.fillStyle = brand.accentColor;
-  ctx.font = `800 17px ${FONT_SANS}`;
-  ctx.fillText('OVERVIEW', padX + 38, cursorY + 28);
-  ctx.fillStyle = '#0F172A';
-  ctx.font = `600 28px ${FONT_SANS}`;
-  drawWrappedText(
-    ctx,
-    slide.overview.trim() ||
-      'Add an overview paragraph in the Slide Inspector to introduce this concept.',
-    padX + 38,
-    cursorY + 60,
-    contentW - 76,
-    39,
-    3,
-  );
-  ctx.restore();
-
-  cursorY += overviewH + 28;
-
-  const hasCallout = Boolean(slide.calloutTitle?.trim() || slide.calloutBody?.trim());
-  const calloutH = hasCallout ? 96 : 0;
-  const bulletsAvailH = EXPORT_SLIDE_HEIGHT - 38 - cursorY - (hasCallout ? calloutH + 28 : 0);
-
-  const bullets = slide.bulletPoints
-    .map((line) => line.replace(/^\s*(?:[-*•]|\d+[.)])\s*/, '').trim())
-    .filter(Boolean)
-    .slice(0, 6);
-
-  if (bullets.length === 0) {
-    fillRoundedRect(ctx, padX, cursorY, contentW, 120, 16, 'rgba(255,255,255,0.7)');
-    ctx.save();
-    ctx.setLineDash([10, 8]);
-    strokeRoundedRect(ctx, padX, cursorY, contentW, 120, 16, '#CBD5E1', 2);
-    ctx.restore();
-    ctx.save();
-    ctx.fillStyle = '#64748B';
-    ctx.font = `600 24px ${FONT_SANS}`;
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(
-      'Add key bullet points (one per line) in the Slide Inspector.',
-      padX + 36,
-      cursorY + 60,
-    );
-    ctx.restore();
-  } else {
-    const useTwoCols = bullets.length >= 4;
-    const cols = useTwoCols ? 2 : 1;
-    const rows = Math.ceil(bullets.length / cols);
-    const gapX = 20;
-    const gapY = 18;
-    const cardW = (contentW - gapX * (cols - 1)) / cols;
-    const cardH = Math.min(
-      useTwoCols ? 136 : 124,
-      Math.max(92, (bulletsAvailH - gapY * (rows - 1)) / rows),
-    );
-
-    bullets.forEach((point, idx) => {
-      const col = idx % cols;
-      const row = Math.floor(idx / cols);
-      const x = padX + col * (cardW + gapX);
-      const y = cursorY + row * (cardH + gapY);
-
-      fillRoundedRect(ctx, x, y, cardW, cardH, 16, '#FFFFFF');
-      strokeRoundedRect(ctx, x, y, cardW, cardH, 16, '#E2E8F0', 2);
-      fillRoundedRect(ctx, x + 26, y + 22, 50, 50, 12, brand.accentColor);
-
-      ctx.save();
-      ctx.fillStyle = accentText;
-      ctx.font = `800 26px ${FONT_DISPLAY}`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(String(idx + 1).padStart(2, '0'), x + 51, y + 48);
-
-      ctx.fillStyle = '#1E293B';
-      ctx.font = `600 ${useTwoCols ? 23 : 27}px ${FONT_SANS}`;
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'top';
-      drawWrappedText(ctx, point, x + 96, y + 24, cardW - 122, useTwoCols ? 31 : 36, 2);
-      ctx.restore();
-    });
-  }
-
-  if (hasCallout) {
-    const cy = EXPORT_SLIDE_HEIGHT - 38 - calloutH;
-    fillRoundedRect(ctx, padX, cy, contentW, calloutH, 16, brand.primaryColor);
-
-    const badgeLabel = (slide.calloutTitle?.trim() || 'KEY RULE').toUpperCase();
-    ctx.save();
-    ctx.font = `800 24px ${FONT_DISPLAY}`;
-    const bw = Math.min(340, ctx.measureText(badgeLabel).width + 38);
-    fillRoundedRect(ctx, padX + 30, cy + 23, bw, 50, 10, brand.accentColor);
-
-    ctx.fillStyle = accentText;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    drawTruncatedText(ctx, badgeLabel, padX + 30 + bw / 2, cy + 49, bw - 18);
-
-    ctx.fillStyle = primaryText;
-    ctx.font = `600 24px ${FONT_SANS}`;
-    ctx.textAlign = 'left';
-    drawTruncatedText(
-      ctx,
-      slide.calloutBody?.trim() || '',
-      padX + 52 + bw,
-      cy + 48,
-      contentW - bw - 82,
-    );
-    ctx.restore();
-  }
-}
-
-function drawTwoColumnNotesSlide(
-  ctx: CanvasRenderingContext2D,
-  slide: InstallSlideTwoColumnNotes,
-  brand: BrandProfile,
-  logoImg: HTMLImageElement | null,
-  slideNumber: number,
-  totalSlides: number,
-): void {
-  const primaryText = getContrastTextColor(brand.primaryColor);
-  const accentText = getContrastTextColor(brand.accentColor);
-
-  ctx.fillStyle = brand.slideBgColor;
-  ctx.fillRect(0, 0, EXPORT_SLIDE_WIDTH, EXPORT_SLIDE_HEIGHT);
-
-  drawSlideHeaderBar(
-    ctx,
-    brand,
-    logoImg,
-    slide.title || 'Rules & Adjustments',
-    slide.subtitle || 'Side-by-Side Breakdown',
-    'Rules & Notes',
-    slideNumber,
-    totalSlides,
-  );
-
-  const pad = 36;
-  const gap = 28;
-  const topY = 124 + pad;
-  const hasFooter = Boolean(slide.footerNote?.trim());
-  const footerH = hasFooter ? 74 : 0;
-  const colH = EXPORT_SLIDE_HEIGHT - topY - pad - (hasFooter ? footerH + 24 : 0);
-  const colW = (EXPORT_SLIDE_WIDTH - pad * 2 - gap) / 2;
-
-  const drawCol = (
-    x: number,
-    heading: string,
-    body: string,
-    headerBg: string,
-    headerFg: string,
-    bulletColor: string,
-  ) => {
-    fillRoundedRect(ctx, x, topY, colW, colH, 18, '#FFFFFF');
-    strokeRoundedRect(ctx, x, topY, colW, colH, 18, '#CBD5E1', 2);
-
-    ctx.save();
-    traceRoundedRect(ctx, x, topY, colW, colH, 18);
-    ctx.clip();
-    ctx.fillStyle = headerBg;
-    ctx.fillRect(x, topY, colW, 84);
-    ctx.restore();
-
-    ctx.save();
-    ctx.fillStyle = headerFg;
-    ctx.font = `800 38px ${FONT_DISPLAY}`;
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'middle';
-    drawTruncatedText(ctx, (heading || 'SECTION').toUpperCase(), x + 30, topY + 43, colW - 60);
-    ctx.restore();
-
-    const lines = parseSlideTextLines(body).slice(0, 8);
-    if (lines.length === 0) {
-      ctx.save();
-      ctx.fillStyle = '#94A3B8';
-      ctx.font = `600 24px ${FONT_SANS}`;
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'top';
-      ctx.fillText('Add points (one per line) in the Slide Inspector.', x + 32, topY + 114);
-      ctx.restore();
-      return;
-    }
-
-    const bodyAvailH = colH - 120;
-    const stepY = Math.min(92, bodyAvailH / Math.max(lines.length, 1));
-    lines.forEach((line, idx) => {
-      const ly = topY + 112 + idx * stepY;
-      ctx.save();
-      ctx.fillStyle = bulletColor;
-      ctx.beginPath();
-      ctx.arc(x + 39, ly + 17, 7, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.fillStyle = '#0F172A';
-      ctx.font = `600 25px ${FONT_SANS}`;
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'top';
-      drawWrappedText(ctx, line, x + 62, ly, colW - 94, 33, 2);
-
-      if (idx < lines.length - 1) {
-        ctx.strokeStyle = '#E2E8F0';
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.moveTo(x + 32, ly + stepY - 10);
-        ctx.lineTo(x + colW - 32, ly + stepY - 10);
-        ctx.stroke();
-      }
-      ctx.restore();
-    });
-  };
-
-  drawCol(pad, slide.leftHeading, slide.leftBody, brand.primaryColor, primaryText, brand.primaryColor);
-  drawCol(
-    pad + colW + gap,
-    slide.rightHeading,
-    slide.rightBody,
-    brand.accentColor,
-    accentText,
-    brand.accentColor,
-  );
-
-  if (hasFooter) {
-    const fy = EXPORT_SLIDE_HEIGHT - pad - footerH;
-    fillRoundedRect(ctx, pad, fy, EXPORT_SLIDE_WIDTH - pad * 2, footerH, 14, '#FFFFFF');
-    strokeRoundedRect(ctx, pad, fy, EXPORT_SLIDE_WIDTH - pad * 2, footerH, 14, '#CBD5E1', 1.5);
-    fillRoundedRect(ctx, pad, fy, 10, footerH, 4, brand.primaryColor);
-    ctx.save();
-    ctx.fillStyle = '#1E293B';
-    ctx.font = `600 22px ${FONT_SANS}`;
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'middle';
-    drawTruncatedText(
-      ctx,
-      slide.footerNote?.trim() || '',
-      pad + 28,
-      fy + footerH / 2,
-      EXPORT_SLIDE_WIDTH - pad * 2 - 56,
-    );
-    ctx.restore();
-  }
-}
-
-function drawDiagramNotesSlide(
-  ctx: CanvasRenderingContext2D,
-  slide: InstallSlideDiagramNotes,
-  brand: BrandProfile,
-  logoImg: HTMLImageElement | null,
-  play: PlayDocument | undefined,
-  diagramImg: HTMLImageElement | null,
-  slideNumber: number,
-  totalSlides: number,
-): void {
-  const primaryText = getContrastTextColor(brand.primaryColor);
-  const category = play ? getPlayCategory(play.metadata) : undefined;
-  const headerTitle =
-    slide.title.trim() || play?.metadata.name || 'Concept Diagram & Notes';
-  const headerSubtitle =
-    slide.subtitle.trim() ||
-    (play
-      ? [play.metadata.formationName, category, play.metadata.personnel]
-          .filter(Boolean)
-          .join('  •  ')
-      : 'Assign a diagram in the Slide Inspector');
-
-  ctx.fillStyle = brand.slideBgColor;
-  ctx.fillRect(0, 0, EXPORT_SLIDE_WIDTH, EXPORT_SLIDE_HEIGHT);
-
-  drawSlideHeaderBar(
-    ctx,
-    brand,
-    logoImg,
-    headerTitle,
-    headerSubtitle,
-    category || 'Teaching Notes',
-    slideNumber,
-    totalSlides,
-  );
-
-  const pad = 34;
-  const gap = 28;
-  const topY = 124 + pad;
-  const availH = EXPORT_SLIDE_HEIGHT - topY - pad;
-  const leftW = 1060;
-  const rightX = pad + leftW + gap;
-  const rightW = EXPORT_SLIDE_WIDTH - pad - rightX;
-
-  fillRoundedRect(ctx, pad, topY, leftW, availH, 18, '#FFFFFF');
-  strokeRoundedRect(ctx, pad, topY, leftW, availH, 18, '#CBD5E1', 2);
-
-  if (diagramImg) {
-    drawContainedImage(ctx, diagramImg, pad + 18, topY + 18, leftW - 36, availH - 36);
-  } else {
-    ctx.save();
-    ctx.fillStyle = '#64748B';
-    ctx.font = `600 26px ${FONT_SANS}`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(
-      play
-        ? 'No diagram PNG rendered yet — save play in Editor'
-        : 'Select a diagram in the Slide Inspector',
-      pad + leftW / 2,
-      topY + availH / 2,
-    );
-    ctx.restore();
-  }
-
-  const hasHighlight = Boolean(slide.highlightBox?.trim());
-  const highlightH = hasHighlight ? 140 : 0;
-  const notesH = hasHighlight ? availH - highlightH - 20 : availH;
-
-  fillRoundedRect(ctx, rightX, topY, rightW, notesH, 18, '#FFFFFF');
-  strokeRoundedRect(ctx, rightX, topY, rightW, notesH, 18, '#CBD5E1', 2);
-
-  ctx.save();
-  traceRoundedRect(ctx, rightX, topY, rightW, notesH, 18);
-  ctx.clip();
-  ctx.fillStyle = brand.primaryColor;
-  ctx.fillRect(rightX, topY, rightW, 74);
-  ctx.restore();
-
-  ctx.save();
-  ctx.fillStyle = primaryText;
-  ctx.font = `800 32px ${FONT_DISPLAY}`;
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'middle';
-  drawTruncatedText(
-    ctx,
-    (slide.notesHeading.trim() || 'TEACHING POINTS').toUpperCase(),
-    rightX + 26,
-    topY + 38,
-    rightW - 52,
-  );
-  ctx.restore();
-
-  const noteLines = parseSlideTextLines(slide.bodyText).slice(0, 9);
-  if (noteLines.length === 0) {
-    ctx.save();
-    ctx.fillStyle = '#94A3B8';
-    ctx.font = `600 23px ${FONT_SANS}`;
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'top';
-    drawWrappedText(
-      ctx,
-      'Enter coaching points (one per line) in the Slide Inspector to walk players through this diagram.',
-      rightX + 28,
-      topY + 102,
-      rightW - 56,
-      32,
-      3,
-    );
-    ctx.restore();
-  } else {
-    const stepY = Math.min(76, (notesH - 110) / Math.max(noteLines.length, 1));
-    noteLines.forEach((line, idx) => {
-      const ly = topY + 100 + idx * stepY;
-      ctx.save();
-      ctx.fillStyle = brand.accentColor;
-      ctx.beginPath();
-      ctx.arc(rightX + 34, ly + 15, 6, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.fillStyle = '#0F172A';
-      ctx.font = `600 24px ${FONT_SANS}`;
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'top';
-      drawWrappedText(ctx, line, rightX + 54, ly, rightW - 82, 32, 2);
-      ctx.restore();
-    });
-  }
-
-  if (hasHighlight) {
-    const hy = topY + notesH + 20;
-    fillRoundedRect(ctx, rightX, hy, rightW, highlightH, 16, '#FFFFFF');
-    strokeRoundedRect(ctx, rightX, hy, rightW, highlightH, 16, '#CBD5E1', 2);
-    fillRoundedRect(ctx, rightX, hy, 10, highlightH, 4, brand.accentColor);
-
-    ctx.save();
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'top';
-    ctx.fillStyle = brand.accentColor;
-    ctx.font = `800 15px ${FONT_SANS}`;
-    ctx.fillText('COACHING EMPHASIS', rightX + 26, hy + 20);
-    ctx.fillStyle = '#0F172A';
-    ctx.font = `600 22px ${FONT_SANS}`;
-    drawWrappedText(ctx, slide.highlightBox?.trim() || '', rightX + 26, hy + 46, rightW - 52, 30, 3);
-    ctx.restore();
-  }
-}
-
-function drawPlayComparisonSlide(
-  ctx: CanvasRenderingContext2D,
-  slide: InstallSlidePlayComparison,
-  brand: BrandProfile,
-  logoImg: HTMLImageElement | null,
-  playsById: Record<string, PlayDocument>,
-  leftImg: HTMLImageElement | null,
-  rightImg: HTMLImageElement | null,
-  slideNumber: number,
-  totalSlides: number,
-): void {
-  const accentText = getContrastTextColor(brand.accentColor);
-
-  ctx.fillStyle = brand.slideBgColor;
-  ctx.fillRect(0, 0, EXPORT_SLIDE_WIDTH, EXPORT_SLIDE_HEIGHT);
-
-  drawSlideHeaderBar(
-    ctx,
-    brand,
-    logoImg,
-    slide.title || 'Concept Comparison',
-    slide.subtitle || 'Base vs. Adjustment',
-    'Comparison',
-    slideNumber,
-    totalSlides,
-  );
-
-  const pad = 32;
-  const gap = 26;
-  const topY = 124 + pad;
-  const hasNotes = Boolean(slide.comparisonNotes.trim());
-  const notesH = hasNotes ? 120 : 0;
-  const cardH = EXPORT_SLIDE_HEIGHT - topY - pad - (hasNotes ? notesH + 22 : 0);
-  const cardW = (EXPORT_SLIDE_WIDTH - pad * 2 - gap) / 2;
-
-  const drawSlot = (
-    x: number,
-    playId: string,
-    caption: string,
-    slotLabel: string,
-    img: HTMLImageElement | null,
-  ) => {
-    const play = playId ? playsById[playId] : undefined;
-    const cat = play ? getPlayCategory(play.metadata) : undefined;
-    const defaultCaption = play
-      ? [play.metadata.formationName, cat, play.metadata.personnel]
-          .filter(Boolean)
-          .join('  •  ')
-      : '';
-
-    fillRoundedRect(ctx, x, topY, cardW, cardH, 18, '#FFFFFF');
-    strokeRoundedRect(ctx, x, topY, cardW, cardH, 18, '#CBD5E1', 2);
-
-    ctx.save();
-    traceRoundedRect(ctx, x, topY, cardW, cardH, 18);
-    ctx.clip();
-    ctx.fillStyle = '#F8FAFC';
-    ctx.fillRect(x, topY, cardW, 68);
-    ctx.fillRect(x, topY + cardH - 58, cardW, 58);
-    ctx.restore();
-
-    ctx.strokeStyle = '#E2E8F0';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(x, topY + 68);
-    ctx.lineTo(x + cardW, topY + 68);
-    ctx.moveTo(x, topY + cardH - 58);
-    ctx.lineTo(x + cardW, topY + cardH - 58);
-    ctx.stroke();
-
-    ctx.save();
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'middle';
-    ctx.fillStyle = '#0F172A';
-    ctx.font = `800 32px ${FONT_DISPLAY}`;
-    drawTruncatedText(ctx, play?.metadata.name ?? slotLabel, x + 22, topY + 35, cardW - 190);
-    ctx.restore();
-
-    if (cat) {
-      ctx.save();
-      ctx.font = `800 15px ${FONT_SANS}`;
-      const bw = Math.min(165, ctx.measureText(cat.toUpperCase()).width + 28);
-      fillRoundedRect(ctx, x + cardW - 22 - bw, topY + 18, bw, 32, 8, brand.accentColor);
-      ctx.fillStyle = accentText;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      drawTruncatedText(ctx, cat.toUpperCase(), x + cardW - 22 - bw / 2, topY + 34, bw - 12);
-      ctx.restore();
-    }
-
-    if (img) {
-      drawContainedImage(ctx, img, x + 16, topY + 84, cardW - 32, cardH - 158);
-    } else {
-      ctx.save();
-      ctx.fillStyle = '#94A3B8';
-      ctx.font = `600 22px ${FONT_SANS}`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(
-        play ? 'No PNG Preview' : `Select ${slotLabel} in Inspector`,
-        x + cardW / 2,
-        topY + 68 + (cardH - 126) / 2,
-      );
-      ctx.restore();
-    }
-
-    ctx.save();
-    ctx.fillStyle = '#1E293B';
-    ctx.font = `600 20px ${FONT_SANS}`;
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'middle';
-    drawTruncatedText(
-      ctx,
-      caption.trim() || defaultCaption || '—',
-      x + 22,
-      topY + cardH - 29,
-      cardW - 44,
-    );
-    ctx.restore();
-  };
-
-  drawSlot(pad, slide.leftPlayId, slide.leftCaption, 'Left Diagram', leftImg);
-  drawSlot(pad + cardW + gap, slide.rightPlayId, slide.rightCaption, 'Right Diagram', rightImg);
-
-  if (hasNotes) {
-    const ny = topY + cardH + 22;
-    fillRoundedRect(ctx, pad, ny, EXPORT_SLIDE_WIDTH - pad * 2, notesH, 16, '#FFFFFF');
-    strokeRoundedRect(ctx, pad, ny, EXPORT_SLIDE_WIDTH - pad * 2, notesH, 16, '#CBD5E1', 2);
-    fillRoundedRect(ctx, pad, ny, 10, notesH, 4, brand.accentColor);
-
-    ctx.save();
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'top';
-    ctx.fillStyle = brand.accentColor;
-    ctx.font = `800 15px ${FONT_SANS}`;
-    ctx.fillText('KEY DIFFERENCES & COACHING NOTES', pad + 26, ny + 18);
-    ctx.fillStyle = '#0F172A';
-    ctx.font = `600 22px ${FONT_SANS}`;
-    drawWrappedText(
-      ctx,
-      slide.comparisonNotes,
-      pad + 26,
-      ny + 44,
-      EXPORT_SLIDE_WIDTH - pad * 2 - 52,
-      30,
-      2,
-    );
-    ctx.restore();
   }
 }
 
@@ -1669,45 +2462,47 @@ export async function renderSlideToCanvas(
       drawCoverSlide(ctx, opts.slide, opts.manifest, opts.brand, logoImg);
       break;
     case 'section-divider':
-      drawSectionDividerSlide(
-        ctx,
-        opts.slide,
-        opts.brand,
-        logoImg,
-        opts.slideNumber,
-        opts.totalSlides,
-      );
+      drawSectionDividerSlide(ctx, opts.slide, opts.brand, logoImg, opts.slideNumber, opts.totalSlides);
       break;
     case 'concept-intro':
-      drawConceptIntroSlide(
-        ctx,
-        opts.slide,
-        opts.brand,
-        logoImg,
-        opts.slideNumber,
-        opts.totalSlides,
-      );
+      drawConceptIntroSlide(ctx, opts.slide, opts.brand, logoImg, opts.slideNumber, opts.totalSlides);
       break;
     case 'two-column-notes':
-      drawTwoColumnNotesSlide(
-        ctx,
-        opts.slide,
-        opts.brand,
-        logoImg,
-        opts.slideNumber,
-        opts.totalSlides,
-      );
+      drawTwoColumnNotesSlide(ctx, opts.slide, opts.brand, logoImg, opts.slideNumber, opts.totalSlides);
+      break;
+    case 'three-column-cards':
+      drawThreeColumnCardsSlide(ctx, opts.slide, opts.brand, logoImg, opts.slideNumber, opts.totalSlides);
+      break;
+    case 'agenda-checklist':
+      drawAgendaChecklistSlide(ctx, opts.slide, opts.brand, logoImg, opts.slideNumber, opts.totalSlides);
       break;
     case 'diagram-notes': {
       const play = opts.playsById[opts.slide.playId];
       const diagramImg = play ? await loadImage(opts.thumbnails[play.id]) : null;
-      drawDiagramNotesSlide(
+      drawDiagramNotesSlide(ctx, opts.slide, opts.brand, logoImg, play, diagramImg, opts.slideNumber, opts.totalSlides);
+      break;
+    }
+    case 'diagram-spotlight': {
+      const play = opts.playsById[opts.slide.playId];
+      const diagramImg = play ? await loadImage(opts.thumbnails[play.id]) : null;
+      drawDiagramSpotlightSlide(ctx, opts.slide, opts.brand, logoImg, play, diagramImg, opts.slideNumber, opts.totalSlides);
+      break;
+    }
+    case 'dual-diagram-notes': {
+      const topPlay = opts.playsById[opts.slide.topPlayId];
+      const bottomPlay = opts.playsById[opts.slide.bottomPlayId];
+      const [topImg, bottomImg] = await Promise.all([
+        topPlay ? loadImage(opts.thumbnails[topPlay.id]) : Promise.resolve(null),
+        bottomPlay ? loadImage(opts.thumbnails[bottomPlay.id]) : Promise.resolve(null),
+      ]);
+      drawDualDiagramNotesSlide(
         ctx,
         opts.slide,
         opts.brand,
         logoImg,
-        play,
-        diagramImg,
+        opts.playsById,
+        topImg,
+        bottomImg,
         opts.slideNumber,
         opts.totalSlides,
       );
@@ -1716,16 +2511,7 @@ export async function renderSlideToCanvas(
     case 'play-card': {
       const play = opts.playsById[opts.slide.playId];
       const diagramImg = play ? await loadImage(opts.thumbnails[play.id]) : null;
-      drawPlayCardSlide(
-        ctx,
-        opts.slide,
-        opts.brand,
-        logoImg,
-        play,
-        diagramImg,
-        opts.slideNumber,
-        opts.totalSlides,
-      );
+      drawPlayCardSlide(ctx, opts.slide, opts.brand, logoImg, play, diagramImg, opts.slideNumber, opts.totalSlides);
       break;
     }
     case 'play-comparison': {
@@ -1755,16 +2541,7 @@ export async function renderSlideToCanvas(
           diagramImages[id] = await loadImage(opts.thumbnails[id]);
         }),
       );
-      drawPlayGridSlide(
-        ctx,
-        opts.slide,
-        opts.brand,
-        logoImg,
-        opts.playsById,
-        diagramImages,
-        opts.slideNumber,
-        opts.totalSlides,
-      );
+      drawPlayGridSlide(ctx, opts.slide, opts.brand, logoImg, opts.playsById, diagramImages, opts.slideNumber, opts.totalSlides);
       break;
     }
   }

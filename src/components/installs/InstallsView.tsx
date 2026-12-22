@@ -6,6 +6,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Columns2,
+  Columns3,
   Copy,
   FileDown,
   FilePlus2,
@@ -13,9 +14,13 @@ import {
   GripVertical,
   ImageDown,
   ImagePlus,
+  Layers,
   LayoutGrid,
+  ListOrdered,
   Loader2,
+  MousePointerClick,
   Palette,
+  PanelTop,
   Plus,
   Presentation,
   Save,
@@ -35,13 +40,17 @@ import type {
 } from '../../types/playbook';
 import {
   collectInstallFilterOptions,
+  createAgendaChecklistSlide,
   createConceptIntroSlide,
   createCoverSlide,
   createDiagramNotesSlide,
+  createDiagramSpotlightSlide,
+  createDualDiagramNotesSlide,
   createPlayCardSlide,
   createPlayComparisonSlide,
   createPlayGridSlide,
   createSectionDividerSlide,
+  createThreeColumnCardsSlide,
   createTwoColumnNotesSlide,
   getSlideTypeLabel,
   reorderSlides,
@@ -622,9 +631,10 @@ export function InstallsView({
               Build a 16:9 Install Deck
             </h2>
             <p className="mt-2 text-sm text-slate-300">
-              Build decks with Cover, Divider, Concept Intro, 2-Column Notes, Diagram +
-              Notes, 1-Play A.C.T.S. Card, 2-Play Compare, and 2×2 / 3×2 Play Grids styled
-              with your active team brand profile.
+              Build decks with Openers (Cover, Divider, Agenda), Text &amp; Rules
+              (Intro, 2-Col, 3-Col), Diagram + Text layouts (Diag+Txt, Hero+Txt,
+              2 Diag+Txt), and Play Sheets (1-Play, Compare, Grid) styled with your
+              active team brand profile.
             </p>
             <button
               id="btn-empty-new-install"
@@ -650,108 +660,184 @@ export function InstallsView({
                   {draft.slides.length} slides
                 </span>
               </div>
-              <div className="grid grid-cols-2 gap-1.5">
-                <button
-                  id="btn-add-slide-cover"
-                  type="button"
-                  onClick={() =>
-                    handleAddSlide(createCoverSlide(draft.title, draft.teamLevel))
-                  }
-                  className="flex items-center gap-1.5 rounded-lg border border-[#253D63] bg-[#0B172A] px-2.5 py-1.5 text-[11px] font-semibold text-slate-200 transition hover:border-[#B91C1C] hover:text-white"
-                >
-                  <BookOpen className="h-3.5 w-3.5 text-red-400" />
-                  <span>+ Cover</span>
-                </button>
-                <button
-                  id="btn-add-slide-divider"
-                  type="button"
-                  onClick={() => handleAddSlide(createSectionDividerSlide())}
-                  className="flex items-center gap-1.5 rounded-lg border border-[#253D63] bg-[#0B172A] px-2.5 py-1.5 text-[11px] font-semibold text-slate-200 transition hover:border-[#B91C1C] hover:text-white"
-                >
-                  <Scissors className="h-3.5 w-3.5 text-red-400" />
-                  <span>+ Divider</span>
-                </button>
-                <button
-                  id="btn-add-slide-concept-intro"
-                  type="button"
-                  onClick={() => handleAddSlide(createConceptIntroSlide())}
-                  className="flex items-center gap-1.5 rounded-lg border border-[#253D63] bg-[#0B172A] px-2.5 py-1.5 text-[11px] font-semibold text-slate-200 transition hover:border-[#B91C1C] hover:text-white"
-                >
-                  <FileText className="h-3.5 w-3.5 text-sky-400" />
-                  <span>+ Intro</span>
-                </button>
-                <button
-                  id="btn-add-slide-two-column"
-                  type="button"
-                  onClick={() => handleAddSlide(createTwoColumnNotesSlide())}
-                  className="flex items-center gap-1.5 rounded-lg border border-[#253D63] bg-[#0B172A] px-2.5 py-1.5 text-[11px] font-semibold text-slate-200 transition hover:border-[#B91C1C] hover:text-white"
-                >
-                  <Columns2 className="h-3.5 w-3.5 text-sky-400" />
-                  <span>+ 2-Col</span>
-                </button>
-                <button
-                  id="btn-add-slide-diagram-notes"
-                  type="button"
-                  onClick={() =>
-                    handleAddSlide(createDiagramNotesSlide(plays[0]?.id ?? ''))
-                  }
-                  className="flex items-center gap-1.5 rounded-lg border border-[#253D63] bg-[#0B172A] px-2.5 py-1.5 text-[11px] font-semibold text-slate-200 transition hover:border-[#B91C1C] hover:text-white"
-                >
-                  <ImagePlus className="h-3.5 w-3.5 text-emerald-400" />
-                  <span>+ Diag+Txt</span>
-                </button>
-                <button
-                  id="btn-add-slide-play-card"
-                  type="button"
-                  onClick={() =>
-                    handleAddSlide(createPlayCardSlide(plays[0]?.id ?? ''))
-                  }
-                  className="flex items-center gap-1.5 rounded-lg border border-[#253D63] bg-[#0B172A] px-2.5 py-1.5 text-[11px] font-semibold text-slate-200 transition hover:border-[#B91C1C] hover:text-white"
-                >
-                  <FilePlus2 className="h-3.5 w-3.5 text-red-400" />
-                  <span>+ 1-Play</span>
-                </button>
-                <button
-                  id="btn-add-slide-play-comparison"
-                  type="button"
-                  onClick={() =>
-                    handleAddSlide(
-                      createPlayComparisonSlide(
-                        plays[0]?.id ?? '',
-                        plays[1]?.id ?? plays[0]?.id ?? '',
-                      ),
-                    )
-                  }
-                  className="flex items-center gap-1.5 rounded-lg border border-[#253D63] bg-[#0B172A] px-2.5 py-1.5 text-[11px] font-semibold text-slate-200 transition hover:border-[#B91C1C] hover:text-white"
-                >
-                  <SplitSquareHorizontal className="h-3.5 w-3.5 text-amber-400" />
-                  <span>+ Compare</span>
-                </button>
-                <button
-                  id="btn-add-slide-play-grid"
-                  type="button"
-                  onClick={() =>
-                    handleAddSlide(
-                      createPlayGridSlide(
-                        '2x2',
-                        'Concept Overview',
-                        plays.slice(0, 4).map((p) => p.id),
-                      ),
-                    )
-                  }
-                  className="flex items-center gap-1.5 rounded-lg border border-[#253D63] bg-[#0B172A] px-2.5 py-1.5 text-[11px] font-semibold text-slate-200 transition hover:border-[#B91C1C] hover:text-white"
-                >
-                  <LayoutGrid className="h-3.5 w-3.5 text-red-400" />
-                  <span>+ Grid</span>
-                </button>
+              <div className="space-y-2">
+                <div>
+                  <span className="mb-1 block text-[9px] font-bold tracking-wider text-slate-500 uppercase">
+                    Openers
+                  </span>
+                  <div className="grid grid-cols-3 gap-1">
+                    <button
+                      id="btn-add-slide-cover"
+                      type="button"
+                      onClick={() =>
+                        handleAddSlide(createCoverSlide(draft.title, draft.teamLevel))
+                      }
+                      className="flex flex-col items-center gap-0.5 rounded-lg border border-[#253D63] bg-[#0B172A] px-1.5 py-1.5 text-[10px] font-semibold text-slate-200 transition hover:border-[#B91C1C] hover:text-white"
+                    >
+                      <BookOpen className="h-3.5 w-3.5 text-red-400" />
+                      <span>Cover</span>
+                    </button>
+                    <button
+                      id="btn-add-slide-divider"
+                      type="button"
+                      onClick={() => handleAddSlide(createSectionDividerSlide())}
+                      className="flex flex-col items-center gap-0.5 rounded-lg border border-[#253D63] bg-[#0B172A] px-1.5 py-1.5 text-[10px] font-semibold text-slate-200 transition hover:border-[#B91C1C] hover:text-white"
+                    >
+                      <Scissors className="h-3.5 w-3.5 text-red-400" />
+                      <span>Divider</span>
+                    </button>
+                    <button
+                      id="btn-add-slide-agenda"
+                      type="button"
+                      onClick={() => handleAddSlide(createAgendaChecklistSlide())}
+                      className="flex flex-col items-center gap-0.5 rounded-lg border border-[#253D63] bg-[#0B172A] px-1.5 py-1.5 text-[10px] font-semibold text-slate-200 transition hover:border-[#B91C1C] hover:text-white"
+                    >
+                      <ListOrdered className="h-3.5 w-3.5 text-sky-400" />
+                      <span>Agenda</span>
+                    </button>
+                  </div>
+                </div>
+
+                <div>
+                  <span className="mb-1 block text-[9px] font-bold tracking-wider text-slate-500 uppercase">
+                    Text &amp; Rules
+                  </span>
+                  <div className="grid grid-cols-3 gap-1">
+                    <button
+                      id="btn-add-slide-concept-intro"
+                      type="button"
+                      onClick={() => handleAddSlide(createConceptIntroSlide())}
+                      className="flex flex-col items-center gap-0.5 rounded-lg border border-[#253D63] bg-[#0B172A] px-1.5 py-1.5 text-[10px] font-semibold text-slate-200 transition hover:border-[#B91C1C] hover:text-white"
+                    >
+                      <FileText className="h-3.5 w-3.5 text-sky-400" />
+                      <span>Intro</span>
+                    </button>
+                    <button
+                      id="btn-add-slide-two-column"
+                      type="button"
+                      onClick={() => handleAddSlide(createTwoColumnNotesSlide())}
+                      className="flex flex-col items-center gap-0.5 rounded-lg border border-[#253D63] bg-[#0B172A] px-1.5 py-1.5 text-[10px] font-semibold text-slate-200 transition hover:border-[#B91C1C] hover:text-white"
+                    >
+                      <Columns2 className="h-3.5 w-3.5 text-sky-400" />
+                      <span>2-Col</span>
+                    </button>
+                    <button
+                      id="btn-add-slide-three-column"
+                      type="button"
+                      onClick={() => handleAddSlide(createThreeColumnCardsSlide())}
+                      className="flex flex-col items-center gap-0.5 rounded-lg border border-[#253D63] bg-[#0B172A] px-1.5 py-1.5 text-[10px] font-semibold text-slate-200 transition hover:border-[#B91C1C] hover:text-white"
+                    >
+                      <Columns3 className="h-3.5 w-3.5 text-sky-400" />
+                      <span>3-Col</span>
+                    </button>
+                  </div>
+                </div>
+
+                <div>
+                  <span className="mb-1 block text-[9px] font-bold tracking-wider text-slate-500 uppercase">
+                    Text + Diagrams
+                  </span>
+                  <div className="grid grid-cols-3 gap-1">
+                    <button
+                      id="btn-add-slide-diagram-notes"
+                      type="button"
+                      onClick={() =>
+                        handleAddSlide(createDiagramNotesSlide(plays[0]?.id ?? ''))
+                      }
+                      className="flex flex-col items-center gap-0.5 rounded-lg border border-[#253D63] bg-[#0B172A] px-1.5 py-1.5 text-[10px] font-semibold text-slate-200 transition hover:border-[#B91C1C] hover:text-white"
+                    >
+                      <ImagePlus className="h-3.5 w-3.5 text-emerald-400" />
+                      <span>Diag+Txt</span>
+                    </button>
+                    <button
+                      id="btn-add-slide-diagram-spotlight"
+                      type="button"
+                      onClick={() =>
+                        handleAddSlide(createDiagramSpotlightSlide(plays[0]?.id ?? ''))
+                      }
+                      className="flex flex-col items-center gap-0.5 rounded-lg border border-[#253D63] bg-[#0B172A] px-1.5 py-1.5 text-[10px] font-semibold text-slate-200 transition hover:border-[#B91C1C] hover:text-white"
+                    >
+                      <PanelTop className="h-3.5 w-3.5 text-emerald-400" />
+                      <span>Hero+Txt</span>
+                    </button>
+                    <button
+                      id="btn-add-slide-dual-diagram"
+                      type="button"
+                      onClick={() =>
+                        handleAddSlide(
+                          createDualDiagramNotesSlide(
+                            plays[0]?.id ?? '',
+                            plays[1]?.id ?? plays[0]?.id ?? '',
+                          ),
+                        )
+                      }
+                      className="flex flex-col items-center gap-0.5 rounded-lg border border-[#253D63] bg-[#0B172A] px-1.5 py-1.5 text-[10px] font-semibold text-slate-200 transition hover:border-[#B91C1C] hover:text-white"
+                    >
+                      <Layers className="h-3.5 w-3.5 text-emerald-400" />
+                      <span>2 Diag+Txt</span>
+                    </button>
+                  </div>
+                </div>
+
+                <div>
+                  <span className="mb-1 block text-[9px] font-bold tracking-wider text-slate-500 uppercase">
+                    Play Sheets
+                  </span>
+                  <div className="grid grid-cols-3 gap-1">
+                    <button
+                      id="btn-add-slide-play-card"
+                      type="button"
+                      onClick={() =>
+                        handleAddSlide(createPlayCardSlide(plays[0]?.id ?? ''))
+                      }
+                      className="flex flex-col items-center gap-0.5 rounded-lg border border-[#253D63] bg-[#0B172A] px-1.5 py-1.5 text-[10px] font-semibold text-slate-200 transition hover:border-[#B91C1C] hover:text-white"
+                    >
+                      <FilePlus2 className="h-3.5 w-3.5 text-amber-400" />
+                      <span>1-Play</span>
+                    </button>
+                    <button
+                      id="btn-add-slide-play-comparison"
+                      type="button"
+                      onClick={() =>
+                        handleAddSlide(
+                          createPlayComparisonSlide(
+                            plays[0]?.id ?? '',
+                            plays[1]?.id ?? plays[0]?.id ?? '',
+                          ),
+                        )
+                      }
+                      className="flex flex-col items-center gap-0.5 rounded-lg border border-[#253D63] bg-[#0B172A] px-1.5 py-1.5 text-[10px] font-semibold text-slate-200 transition hover:border-[#B91C1C] hover:text-white"
+                    >
+                      <SplitSquareHorizontal className="h-3.5 w-3.5 text-amber-400" />
+                      <span>Compare</span>
+                    </button>
+                    <button
+                      id="btn-add-slide-play-grid"
+                      type="button"
+                      onClick={() =>
+                        handleAddSlide(
+                          createPlayGridSlide(
+                            '2x2',
+                            'Concept Overview',
+                            plays.slice(0, 4).map((p) => p.id),
+                          ),
+                        )
+                      }
+                      className="flex flex-col items-center gap-0.5 rounded-lg border border-[#253D63] bg-[#0B172A] px-1.5 py-1.5 text-[10px] font-semibold text-slate-200 transition hover:border-[#B91C1C] hover:text-white"
+                    >
+                      <LayoutGrid className="h-3.5 w-3.5 text-amber-400" />
+                      <span>Grid</span>
+                    </button>
+                  </div>
+                </div>
               </div>
             </div>
 
             <div className="flex-1 space-y-2.5 overflow-y-auto p-3">
               {draft.slides.length === 0 ? (
                 <div className="rounded-xl border border-dashed border-[#253D63] bg-[#0B172A]/60 p-4 text-center text-xs text-slate-400">
-                  No slides yet. Add a Cover, Divider, Intro, 2-Col Notes, Diagram + Notes,
-                  1-Play Card, Compare, or Grid above.
+                  No slides yet. Pick an opener, text/rules layout, diagram + text slide,
+                  or play sheet above.
                 </div>
               ) : (
                 draft.slides.map((slide, idx) => {
@@ -871,9 +957,13 @@ export function InstallsView({
           {/* Center: Live 16:9 Stage */}
           <main className="flex min-h-[340px] min-w-0 flex-1 flex-col overflow-hidden bg-[#08111F] p-3 sm:p-5">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300">
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <span className="rounded bg-[#0F223D] px-2 py-0.5 font-mono text-[11px] font-semibold text-slate-200">
                   16:9 Live Preview · 1920×1080
+                </span>
+                <span className="inline-flex items-center gap-1 rounded border border-sky-500/35 bg-sky-950/50 px-2 py-0.5 text-[11px] font-semibold text-sky-200">
+                  <MousePointerClick className="h-3 w-3" />
+                  <span>Click any text on slide to edit</span>
                 </span>
                 <span className="text-slate-400">
                   Brand: <strong className="text-white">{activeBrand.name}</strong>
@@ -925,6 +1015,8 @@ export function InstallsView({
                     thumbnails={thumbnails}
                     slideNumber={selectedSlideIndex + 1}
                     totalSlides={draft.slides.length}
+                    interactive
+                    onUpdateSlide={handleUpdateSlide}
                   />
                 </div>
               ) : (
