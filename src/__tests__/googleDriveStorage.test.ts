@@ -10,6 +10,7 @@ import {
   resolveGoogleRuntimeConfig,
 } from '../utils/googleConfig';
 import { createNewInstallManifest } from '../utils/installDeck';
+import { createNewPlaybookPlan } from '../utils/playbookBuilder';
 
 describe('Google Drive Coach View & Owner Mode', () => {
   it('extracts folder IDs from raw IDs and Drive share URLs', () => {
@@ -93,10 +94,29 @@ describe('Google Drive Coach View & Owner Mode', () => {
     masterPlay.metadata.name = '64 Stick';
     const masterConfig = createDefaultConfig();
     masterConfig.filterOptions!.formationTags = ['Bunch'];
+    const masterInstall = createNewInstallManifest({
+      title: 'Master Week 1 Install',
+      teamLevel: 'Varsity',
+      brandId: masterConfig.brands[0].id,
+      includeCover: true,
+    });
+    masterInstall.id = 'master-inst-1';
+    const masterPlaybook = createNewPlaybookPlan({
+      title: '2026 Master Offensive Plan',
+      season: '2026 Fall',
+      teamLevel: 'Varsity',
+      brandId: masterConfig.brands[0].id,
+      phaseCount: 2,
+    });
+    masterPlaybook.id = 'master-pb-1';
 
     let playModified = '2026-12-01T10:00:00.000Z';
+    let installModified = '2026-12-01T10:00:00.000Z';
+    let playbookModified = '2026-12-01T10:00:00.000Z';
     let jsonDownloads = 0;
     let pngDownloads = 0;
+    let installDownloads = 0;
+    let playbookDownloads = 0;
 
     const mockFetch = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
@@ -109,6 +129,18 @@ describe('Google Drive Coach View & Owner Mode', () => {
               {
                 id: 'plays-dir',
                 name: 'plays',
+                mimeType: DRIVE_FOLDER_MIME,
+                modifiedTime: '2026-12-01T00:00:00.000Z',
+              },
+              {
+                id: 'installs-dir',
+                name: 'installs',
+                mimeType: DRIVE_FOLDER_MIME,
+                modifiedTime: '2026-12-01T00:00:00.000Z',
+              },
+              {
+                id: 'playbooks-dir',
+                name: 'playbooks',
                 mimeType: DRIVE_FOLDER_MIME,
                 modifiedTime: '2026-12-01T00:00:00.000Z',
               },
@@ -144,6 +176,36 @@ describe('Google Drive Coach View & Owner Mode', () => {
           { status: 200 },
         );
       }
+      if (url.includes("'installs-dir'%20in%20parents")) {
+        return new Response(
+          JSON.stringify({
+            files: [
+              {
+                id: 'inst1-json',
+                name: 'master-inst-1.json',
+                mimeType: 'application/json',
+                modifiedTime: installModified,
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.includes("'playbooks-dir'%20in%20parents")) {
+        return new Response(
+          JSON.stringify({
+            files: [
+              {
+                id: 'pb1-json',
+                name: 'master-pb-1.json',
+                mimeType: 'application/json',
+                modifiedTime: playbookModified,
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
       if (url.includes('/files/cfg-file?alt=media')) {
         return new Response(JSON.stringify(masterConfig), { status: 200 });
       }
@@ -158,6 +220,14 @@ describe('Google Drive Coach View & Owner Mode', () => {
           headers: { 'Content-Type': 'image/png' },
         });
       }
+      if (url.includes('/files/inst1-json?alt=media')) {
+        installDownloads += 1;
+        return new Response(JSON.stringify(masterInstall), { status: 200 });
+      }
+      if (url.includes('/files/pb1-json?alt=media')) {
+        playbookDownloads += 1;
+        return new Response(JSON.stringify(masterPlaybook), { status: 200 });
+      }
       throw new Error(`Unexpected Drive fetch: ${url}`);
     }) as unknown as typeof fetch;
 
@@ -170,38 +240,64 @@ describe('Google Drive Coach View & Owner Mode', () => {
       fetchFn: mockFetch,
     });
 
-    // First load downloads JSON & PNG
+    // First load downloads JSON, PNG, and install manifest
     const snap1 = await reader.loadMasterSnapshot();
     expect(snap1.plays).toHaveLength(1);
     expect(snap1.plays[0].metadata.name).toBe('64 Stick');
     expect(snap1.playPngBlobs['master-p1']).toBeInstanceOf(Blob);
+    expect(snap1.installs).toHaveLength(1);
+    expect(snap1.installs[0].id).toBe('master-inst-1');
+    expect(snap1.playbooks).toHaveLength(1);
+    expect(snap1.playbooks[0].id).toBe('master-pb-1');
     expect(jsonDownloads).toBe(1);
     expect(pngDownloads).toBe(1);
+    expect(installDownloads).toBe(1);
+    expect(playbookDownloads).toBe(1);
 
     // Second load with unchanged modifiedTime hits IndexedDB cache (0 extra downloads)
     const snap2 = await reader.loadMasterSnapshot();
     expect(snap2.plays).toHaveLength(1);
+    expect(snap2.installs).toHaveLength(1);
+    expect(snap2.playbooks).toHaveLength(1);
     expect(jsonDownloads).toBe(1);
     expect(pngDownloads).toBe(1);
+    expect(installDownloads).toBe(1);
+    expect(playbookDownloads).toBe(1);
 
     // Updating modifiedTime triggers refetch
     playModified = '2026-12-02T10:00:00.000Z';
     masterPlay.metadata.name = '64 Stick Updated';
+    installModified = '2026-12-02T11:00:00.000Z';
+    masterInstall.title = 'Master Week 1 Install Updated';
+    playbookModified = '2026-12-02T12:00:00.000Z';
+    masterPlaybook.title = '2026 Master Offensive Plan Updated';
     const snap3 = await reader.loadMasterSnapshot();
     expect(snap3.plays[0].metadata.name).toBe('64 Stick Updated');
+    expect(snap3.installs[0].title).toBe('Master Week 1 Install Updated');
+    expect(snap3.playbooks[0].title).toBe('2026 Master Offensive Plan Updated');
     expect(jsonDownloads).toBe(2);
     expect(pngDownloads).toBe(2);
+    expect(installDownloads).toBe(2);
+    expect(playbookDownloads).toBe(2);
 
-    // Composite adapter guards Master plays from overwrite/delete while saving local copies & installs
+    // Composite adapter guards Master plays, installs & playbooks from overwrite/delete while saving local copies
     const local = new MemoryStorageAdapter();
     const composite = new CoachCompositeStorageAdapter(reader, local);
     const mergedCfg = await composite.initStructure();
     expect(mergedCfg.filterOptions?.formationTags).toContain('Bunch');
+    expect(composite.masterInstallIds.has('master-inst-1')).toBe(true);
+    expect(composite.masterPlaybookIds.has('master-pb-1')).toBe(true);
 
     await expect(
       composite.savePlay(masterPlay, new Blob(['x'], { type: 'image/png' })),
     ).rejects.toThrow(/read-only/i);
     await expect(composite.deletePlay('master-p1')).rejects.toThrow(/read-only/i);
+
+    await expect(composite.saveInstall(masterInstall)).rejects.toThrow(/read-only/i);
+    await expect(composite.deleteInstall('master-inst-1')).rejects.toThrow(/read-only/i);
+
+    await expect(composite.savePlaybook(masterPlaybook)).rejects.toThrow(/read-only/i);
+    await expect(composite.deletePlaybook('master-pb-1')).rejects.toThrow(/read-only/i);
 
     const localCopy = createNewPlay();
     localCopy.id = 'local-copy-1';
@@ -218,6 +314,30 @@ describe('Google Drive Coach View & Owner Mode', () => {
       brandId: 'default-studio',
     });
     await composite.saveInstall(install);
-    expect(await composite.listInstalls()).toHaveLength(1);
+    expect((await composite.listInstalls()).map((i) => i.id).sort()).toEqual(
+      [install.id, 'master-inst-1'].sort(),
+    );
+
+    // Local copy can be updated and deleted without affecting Master install
+    await composite.saveInstall({ ...install, title: 'My Local Install (Edited)' });
+    await composite.deleteInstall(install.id);
+    expect((await composite.listInstalls()).map((i) => i.id)).toEqual(['master-inst-1']);
+
+    const localPlaybook = createNewPlaybookPlan({
+      title: 'My Local Playbook',
+      season: '2026 Fall',
+      teamLevel: 'Varsity',
+      brandId: 'default-studio',
+      phaseCount: 1,
+    });
+    await composite.savePlaybook(localPlaybook);
+    expect((await composite.listPlaybooks()).map((p) => p.id).sort()).toEqual(
+      [localPlaybook.id, 'master-pb-1'].sort(),
+    );
+
+    // Local playbook copy can be updated and deleted without affecting Master playbook
+    await composite.savePlaybook({ ...localPlaybook, title: 'My Local Playbook (Edited)' });
+    await composite.deletePlaybook(localPlaybook.id);
+    expect((await composite.listPlaybooks()).map((p) => p.id)).toEqual(['master-pb-1']);
   });
 });

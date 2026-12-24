@@ -40,6 +40,7 @@ interface MasterLibraryViewProps {
   filterOptions: FilterOptionsConfig;
   isCoachView?: boolean;
   masterPlayIds?: Set<string>;
+  masterInstallIds?: Set<string>;
   hasLocalWorkspaceFolder?: boolean;
   fsSupported?: boolean;
   onSelectLocalFolder?: () => void;
@@ -65,6 +66,7 @@ export function MasterLibraryView({
   filterOptions,
   isCoachView,
   masterPlayIds,
+  masterInstallIds,
   hasLocalWorkspaceFolder,
   fsSupported,
   onSelectLocalFolder,
@@ -86,6 +88,13 @@ export function MasterLibraryView({
   const [localBannerDismissed, setLocalBannerDismissed] = useState(false);
 
   const filteredPlays = useMemo(() => filterPlays(plays, filters), [plays, filters]);
+  const editableInstalls = useMemo(
+    () =>
+      isCoachView && masterInstallIds
+        ? installs.filter((inst) => !masterInstallIds.has(inst.id))
+        : installs,
+    [installs, isCoachView, masterInstallIds],
+  );
   const usedTags = useMemo(() => collectUsedTags(plays), [plays]);
   const usedCategoryValues = useMemo(() => collectUsedCategoryValues(plays), [plays]);
   const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
@@ -200,6 +209,7 @@ export function MasterLibraryView({
                 >
                   {installs.map((inst) => (
                     <option key={inst.id} value={inst.id}>
+                      {isCoachView && masterInstallIds?.has(inst.id) ? '[Master] ' : ''}
                       {inst.title} ({inst.slides.length} slides)
                     </option>
                   ))}
@@ -330,7 +340,7 @@ export function MasterLibraryView({
       {installModalPlayIds && (
         <AddToInstallModal
           playCount={installModalPlayIds.length}
-          installs={installs}
+          installs={editableInstalls}
           brands={brands}
           activeBrandId={activeBrandId}
           topicSuggestions={filterOptions.installTopics}

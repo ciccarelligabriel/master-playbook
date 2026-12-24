@@ -33,6 +33,9 @@ import { InstallLabelsModal, type InstallLabelsFormValue } from './InstallLabels
 interface InstallsLibraryViewProps {
   installs: InstallManifest[];
   brands: BrandProfile[];
+  masterBrands?: BrandProfile[];
+  isCoachView?: boolean;
+  masterInstallIds?: Set<string>;
   activeBrandId?: string;
   brandLogos: Record<string, string>;
   playsById: Record<string, PlayDocument>;
@@ -57,6 +60,9 @@ type InstallSortKey = 'updated' | 'title' | 'date';
 export function InstallsLibraryView({
   installs,
   brands,
+  masterBrands = [],
+  isCoachView,
+  masterInstallIds,
   activeBrandId,
   brandLogos,
   playsById,
@@ -72,6 +78,7 @@ export function InstallsLibraryView({
   const [filters, setFilters] = useState<InstallFilterState>(() =>
     createEmptyInstallFilterState(),
   );
+  const [sourceFilter, setSourceFilter] = useState<'all' | 'master' | 'local'>('all');
   const [filtersExpanded, setFiltersExpanded] = useState(true);
   const [sortBy, setSortBy] = useState<InstallSortKey>('updated');
 
@@ -85,19 +92,32 @@ export function InstallsLibraryView({
   );
   const [newLabelInput, setNewLabelInput] = useState('');
 
+  const lookupBrands = useMemo(() => {
+    const seen = new Set(brands.map((b) => b.id));
+    const extras = masterBrands.filter((b) => !seen.has(b.id));
+    return extras.length > 0 ? [...brands, ...extras] : brands;
+  }, [brands, masterBrands]);
+
   const availableOptions = useMemo(
     () =>
       collectInstallFilterOptions(
         installs,
-        brands,
+        lookupBrands,
         filterOptions.installTeams,
         filterOptions.installTopics,
       ),
-    [installs, brands, filterOptions.installTeams, filterOptions.installTopics],
+    [installs, lookupBrands, filterOptions.installTeams, filterOptions.installTopics],
   );
 
   const filteredInstalls = useMemo(() => {
-    const matched = filterInstalls(installs, filters, brands);
+    const bySource =
+      isCoachView && sourceFilter !== 'all'
+        ? installs.filter((inst) => {
+            const isMaster = Boolean(masterInstallIds?.has(inst.id));
+            return sourceFilter === 'master' ? isMaster : !isMaster;
+          })
+        : installs;
+    const matched = filterInstalls(bySource, filters, lookupBrands);
     return [...matched].sort((a, b) => {
       if (sortBy === 'title') {
         return a.title.localeCompare(b.title, undefined, {
@@ -110,9 +130,10 @@ export function InstallsLibraryView({
       }
       return new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime();
     });
-  }, [installs, filters, brands, sortBy]);
+  }, [installs, filters, lookupBrands, sortBy, isCoachView, sourceFilter, masterInstallIds]);
 
-  const activeCount = countActiveInstallFilters(filters);
+  const activeCount =
+    countActiveInstallFilters(filters) + (isCoachView && sourceFilter !== 'all' ? 1 : 0);
   const defaultBrandId = activeBrandId ?? brands[0]?.id ?? 'default-studio';
 
   async function handleConfirmCreate(value: InstallLabelsFormValue) {
@@ -216,6 +237,35 @@ export function InstallsLibraryView({
                 installs
               </span>
 
+              {isCoachView && installs.length > 0 && (
+                <div
+                  role="group"
+                  aria-label="Filter installs by source"
+                  className="inline-flex items-center rounded-lg border border-[#253D63] bg-[#0B172A] p-0.5 text-[11px] font-semibold"
+                >
+                  {(['all', 'master', 'local'] as const).map((option) => (
+                    <button
+                      key={option}
+                      id={`btn-install-source-${option}`}
+                      type="button"
+                      aria-pressed={sourceFilter === option}
+                      onClick={() => setSourceFilter(option)}
+                      className={`rounded-md px-2.5 py-1 capitalize transition ${
+                        sourceFilter === option
+                          ? option === 'master'
+                            ? 'bg-sky-600 text-white'
+                            : option === 'local'
+                              ? 'bg-emerald-600 text-white'
+                              : 'bg-[#162C4E] text-white'
+                          : 'text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      {option}
+                    </button>
+                  ))}
+                </div>
+              )}
+
               <select
                 id="select-install-sort"
                 aria-label="Sort installs"
@@ -262,7 +312,10 @@ export function InstallsLibraryView({
                 <button
                   id="btn-clear-install-filters"
                   type="button"
-                  onClick={() => setFilters(createEmptyInstallFilterState())}
+                  onClick={() => {
+                    setFilters(createEmptyInstallFilterState());
+                    setSourceFilter('all');
+                  }}
                   className="flex items-center gap-1 rounded-lg border border-red-500/40 bg-red-950/50 px-2.5 py-1.5 text-xs font-semibold text-red-200 transition hover:bg-red-900/50 hover:text-white"
                 >
                   <RotateCcw className="h-3 w-3" />
@@ -417,7 +470,10 @@ export function InstallsLibraryView({
               </p>
               <button
                 type="button"
-                onClick={() => setFilters(createEmptyInstallFilterState())}
+                onClick={() => {
+                  setFilters(createEmptyInstallFilterState());
+                  setSourceFilter('all');
+                }}
                 className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-[#162C4E] px-4 py-2 text-xs font-semibold text-white hover:bg-[#1E3A64]"
               >
                 <RotateCcw className="h-3.5 w-3.5" />
@@ -427,11 +483,12 @@ export function InstallsLibraryView({
           ) : (
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
               {filteredInstalls.map((inst) => {
+                const isMasterInstall = Boolean(masterInstallIds?.has(inst.id));
                 const brand = resolveBrandForInstall(
                   {
                     schemaVersion: 1,
                     activeBrandId: defaultBrandId,
-                    brands,
+                    brands: lookupBrands,
                     editorDefaults: {
                       gridSnap: true,
                       snapStepYards: 0.5,
@@ -450,10 +507,18 @@ export function InstallsLibraryView({
                     brandLogoUrl={brandLogos[brand.id]}
                     playsById={playsById}
                     thumbnails={thumbnails}
+                    isCoachView={isCoachView}
+                    isMasterInstall={isMasterInstall}
                     onOpen={onOpenInstall}
-                    onEditLabels={(target) => setEditingInstall(target)}
+                    onEditLabels={(target) => {
+                      if (isCoachView && masterInstallIds?.has(target.id)) return;
+                      setEditingInstall(target);
+                    }}
                     onDuplicate={(id) => void onDuplicateInstall(id)}
-                    onRequestDelete={(target) => setPendingDelete(target)}
+                    onRequestDelete={(target) => {
+                      if (isCoachView && masterInstallIds?.has(target.id)) return;
+                      setPendingDelete(target);
+                    }}
                   />
                 );
               })}

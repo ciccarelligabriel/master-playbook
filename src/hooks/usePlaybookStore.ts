@@ -102,6 +102,9 @@ export function usePlaybookStore() {
   );
   const [masterDefenseIds, setMasterDefenseIds] = useState<Set<string>>(() => new Set());
   const [masterTemplateIds, setMasterTemplateIds] = useState<Set<string>>(() => new Set());
+  const [masterInstallIds, setMasterInstallIds] = useState<Set<string>>(() => new Set());
+  const [masterPlaybookIds, setMasterPlaybookIds] = useState<Set<string>>(() => new Set());
+  const [masterBrands, setMasterBrands] = useState<BrandProfile[]>([]);
 
   const [config, setConfig] = useState<PlaybookConfig | null>(null);
   const [plays, setPlays] = useState<PlayDocument[]>([]);
@@ -170,6 +173,9 @@ export function usePlaybookStore() {
       setMasterFormationIds(new Set(nextAdapter.masterFormationIds));
       setMasterDefenseIds(new Set(nextAdapter.masterDefenseIds));
       setMasterTemplateIds(new Set(nextAdapter.masterTemplateIds));
+      setMasterInstallIds(new Set(nextAdapter.masterInstallIds));
+      setMasterPlaybookIds(new Set(nextAdapter.masterPlaybookIds));
+      setMasterBrands(nextAdapter.getMasterBrands());
       setLocalFolderName(
         nextAdapter.hasLocalFolder() ? nextAdapter.getLocalAdapter().workspaceName : null,
       );
@@ -178,6 +184,9 @@ export function usePlaybookStore() {
       setMasterFormationIds(new Set());
       setMasterDefenseIds(new Set());
       setMasterTemplateIds(new Set());
+      setMasterInstallIds(new Set());
+      setMasterPlaybookIds(new Set());
+      setMasterBrands([]);
       setLocalFolderName(
         nextAdapter.mode === 'local-folder' ? nextAdapter.workspaceName : null,
       );
@@ -271,6 +280,14 @@ export function usePlaybookStore() {
             }
           }),
         ]);
+
+        if (nextAdapter instanceof CoachCompositeStorageAdapter) {
+          for (const [brandId, blob] of Object.entries(nextAdapter.getMasterBrandLogoBlobs())) {
+            if (!nextLogos[brandId]) {
+              nextLogos[brandId] = URL.createObjectURL(blob);
+            }
+          }
+        }
 
         revokeAllThumbnails();
         revokeAllBrandLogos();
@@ -536,12 +553,13 @@ export function usePlaybookStore() {
       const nextLocal = new LocalFolderStorageAdapter(handle);
       await nextLocal.initStructure();
 
-      // Migrate any in-memory local installs/plays created during this session
+      // Migrate any in-memory local installs/playbooks/plays created during this session
       if (prevLocal.mode === 'memory') {
-        const [memPlays, memInstalls, memFormations, memDefenses, memTemplates] =
+        const [memPlays, memInstalls, memPlaybooks, memFormations, memDefenses, memTemplates] =
           await Promise.all([
             prevLocal.listPlays(),
             prevLocal.listInstalls(),
+            prevLocal.listPlaybooks(),
             prevLocal.listFormations(),
             prevLocal.listDefenses(),
             prevLocal.listTemplates(),
@@ -551,6 +569,7 @@ export function usePlaybookStore() {
           await nextLocal.savePlay(p, blob);
         }
         for (const inst of memInstalls) await nextLocal.saveInstall(inst);
+        for (const pb of memPlaybooks) await nextLocal.savePlaybook(pb);
         for (const f of memFormations) await nextLocal.saveFormation(f);
         for (const d of memDefenses) await nextLocal.saveDefense(d);
         for (const t of memTemplates) await nextLocal.saveTemplate(t);
@@ -645,7 +664,10 @@ export function usePlaybookStore() {
       if (adapter instanceof CoachCompositeStorageAdapter) {
         const snap = await adapter.refreshMaster();
         await hydrateFromAdapter(adapter, { mode: 'coach', skipSeed: true });
-        pushToast('success', `Master Library refreshed (${snap.plays.length} master plays)`);
+        const parts = [`${snap.plays.length} plays`];
+        if (snap.installs.length > 0) parts.push(`${snap.installs.length} installs`);
+        if (snap.playbooks.length > 0) parts.push(`${snap.playbooks.length} playbooks`);
+        pushToast('success', `Master Library refreshed (${parts.join(', ')})`);
       } else if (adapter instanceof GoogleDriveStorageAdapter) {
         await hydrateFromAdapter(adapter, { mode: 'owner' });
         pushToast('success', 'Master Library refreshed from Google Drive');
@@ -678,6 +700,9 @@ export function usePlaybookStore() {
     setMasterFormationIds(new Set());
     setMasterDefenseIds(new Set());
     setMasterTemplateIds(new Set());
+    setMasterInstallIds(new Set());
+    setMasterPlaybookIds(new Set());
+    setMasterBrands([]);
     configRef.current = null;
     setConfig(null);
     if (accessMode === 'local') {
@@ -1161,11 +1186,19 @@ export function usePlaybookStore() {
     async (installId: string): Promise<InstallManifest | null> => {
       const source = installs.find((i) => i.id === installId);
       if (!source || !adapter) return null;
+      const isMasterCopy =
+        adapter instanceof CoachCompositeStorageAdapter &&
+        adapter.masterInstallIds.has(installId);
+      const localBrands = configRef.current?.brands ?? [];
+      const resolvedBrandId = localBrands.some((b) => b.id === source.brandId)
+        ? source.brandId
+        : (configRef.current?.activeBrandId ?? localBrands[0]?.id ?? 'default-studio');
       const now = new Date().toISOString();
       const cloned: InstallManifest = {
         ...structuredClone(source),
         id: crypto.randomUUID(),
-        title: `${source.title} (Copy)`,
+        title: isMasterCopy ? `${source.title} (Local Copy)` : `${source.title} (Copy)`,
+        brandId: resolvedBrandId,
         presentationId: undefined,
         slides: source.slides.map((slide) => ({
           ...structuredClone(slide),
@@ -1244,11 +1277,19 @@ export function usePlaybookStore() {
     async (playbookId: string): Promise<PlaybookPlan | null> => {
       const source = playbooks.find((p) => p.id === playbookId);
       if (!source || !adapter) return null;
+      const isMasterCopy =
+        adapter instanceof CoachCompositeStorageAdapter &&
+        adapter.masterPlaybookIds.has(playbookId);
+      const localBrands = configRef.current?.brands ?? [];
+      const resolvedBrandId = localBrands.some((b) => b.id === source.brandId)
+        ? source.brandId
+        : (configRef.current?.activeBrandId ?? localBrands[0]?.id ?? 'default-studio');
       const now = new Date().toISOString();
       const cloned: PlaybookPlan = {
         ...structuredClone(source),
         id: crypto.randomUUID(),
-        title: `${source.title} (Copy)`,
+        title: isMasterCopy ? `${source.title} (Local Copy)` : `${source.title} (Copy)`,
+        brandId: resolvedBrandId,
         fullPlaybookInstallId: undefined,
         phases: source.phases.map((phase) => ({
           ...structuredClone(phase),
@@ -1285,6 +1326,14 @@ export function usePlaybookStore() {
 
       let manifest: InstallManifest;
       if (target.mode === 'existing') {
+        if (
+          adapter instanceof CoachCompositeStorageAdapter &&
+          adapter.masterInstallIds.has(target.installId)
+        ) {
+          throw new Error(
+            'Master installs are read-only in Coach View. Duplicate the install first or create a new local install.',
+          );
+        }
         const existing = installs.find((i) => i.id === target.installId);
         if (!existing) {
           throw new Error('Selected install manifest was not found.');
@@ -1354,6 +1403,9 @@ export function usePlaybookStore() {
     masterFormationIds,
     masterDefenseIds,
     masterTemplateIds,
+    masterInstallIds,
+    masterPlaybookIds,
+    masterBrands,
     isRefreshingMaster,
     googleSettings,
     storedGoogleSettings,

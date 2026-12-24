@@ -42,6 +42,8 @@ export interface MasterDriveSnapshot {
   formations: FormationTemplate[];
   defenses: DefenseTemplate[];
   templates: PlayTemplate[];
+  installs: InstallManifest[];
+  playbooks: PlaybookPlan[];
   brandLogos: Record<string, Blob>;
 }
 
@@ -133,7 +135,7 @@ export class GoogleDriveMasterReader {
     const playsFolder = foldersByName.get('plays');
     const brandsFolder = foldersByName.get('brands');
 
-    const [playsResult, formations, defenses, templates, brandLogos] = await Promise.all([
+    const [playsResult, formations, defenses, templates, installs, playbooks, brandLogos] = await Promise.all([
       (async () => {
         if (!playsFolder) {
           return { plays: [] as PlayDocument[], playPngBlobs: {} as Record<string, Blob> };
@@ -193,6 +195,8 @@ export class GoogleDriveMasterReader {
       loadJsonSubfolder<FormationTemplate>('formations'),
       loadJsonSubfolder<DefenseTemplate>('defenses'),
       loadJsonSubfolder<PlayTemplate>('templates'),
+      loadJsonSubfolder<InstallManifest>('installs'),
+      loadJsonSubfolder<PlaybookPlan>('playbooks'),
       (async () => {
         const out: Record<string, Blob> = {};
         if (!brandsFolder || !config) return out;
@@ -236,6 +240,12 @@ export class GoogleDriveMasterReader {
       formations: formations.sort((a, b) => a.name.localeCompare(b.name)),
       defenses: defenses.sort((a, b) => a.name.localeCompare(b.name)),
       templates: templates.sort((a, b) => a.name.localeCompare(b.name)),
+      installs: installs.sort(
+        (a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime(),
+      ),
+      playbooks: playbooks.sort(
+        (a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime(),
+      ),
       brandLogos,
     };
   }

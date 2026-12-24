@@ -8,6 +8,8 @@ import {
   Columns2,
   Columns3,
   Copy,
+  ExternalLink,
+  Eye,
   FileDown,
   FilePlus2,
   FileText,
@@ -18,6 +20,7 @@ import {
   LayoutGrid,
   ListOrdered,
   Loader2,
+  Lock,
   MousePointerClick,
   Palette,
   PanelTop,
@@ -90,6 +93,8 @@ interface InstallsViewProps {
   onOpenBrandsModal: () => void;
   onOpenPlayInEditor: (playId: string) => void;
   isCoachView?: boolean;
+  masterInstallIds?: Set<string>;
+  masterBrands?: BrandProfile[];
   hasLocalWorkspaceFolder?: boolean;
   ownerAccessToken?: string | null;
   googleOAuthClientId?: string;
@@ -122,6 +127,8 @@ export function InstallsView({
   onOpenBrandsModal,
   onOpenPlayInEditor,
   isCoachView,
+  masterInstallIds,
+  masterBrands = [],
   hasLocalWorkspaceFolder,
   ownerAccessToken,
   googleOAuthClientId,
@@ -157,6 +164,7 @@ export function InstallsView({
   const [exportingPngs, setExportingPngs] = useState(false);
   const [pngProgressText, setPngProgressText] = useState('');
   const [slidesModalOpen, setSlidesModalOpen] = useState(false);
+  const [duplicatingMaster, setDuplicatingMaster] = useState(false);
 
   // Sync draft when the selected manifest changes externally (e.g., Library Add/Open or brand switch)
   if (sourceSyncKey !== lastSyncKey) {
@@ -184,7 +192,33 @@ export function InstallsView({
   }, [plays]);
 
   const brands: BrandProfile[] = useMemo(() => config?.brands ?? [], [config?.brands]);
-  const activeBrand = resolveBrandForInstall(config, draft?.brandId);
+  const lookupBrands: BrandProfile[] = useMemo(() => {
+    const seen = new Set(brands.map((b) => b.id));
+    const extras = masterBrands.filter((b) => !seen.has(b.id));
+    return extras.length > 0 ? [...brands, ...extras] : brands;
+  }, [brands, masterBrands]);
+  const isViewingMasterInstall = Boolean(
+    isCoachView && activeInstallSource && masterInstallIds?.has(activeInstallSource.id),
+  );
+  const activeBrand = resolveBrandForInstall(
+    config
+      ? { ...config, brands: lookupBrands }
+      : lookupBrands.length > 0
+        ? {
+            schemaVersion: 1,
+            activeBrandId: lookupBrands[0].id,
+            brands: lookupBrands,
+            editorDefaults: {
+              gridSnap: true,
+              snapStepYards: 0.5,
+              fieldView: 'open',
+              ballPlacement: 'middle',
+            },
+            updatedAt: '',
+          }
+        : null,
+    draft?.brandId,
+  );
   const activeBrandLogoUrl = brandLogos[activeBrand.id];
   const availableLabelOptions = useMemo(
     () =>
@@ -206,7 +240,36 @@ export function InstallsView({
   const selectedSlide =
     draft && selectedSlideIndex >= 0 ? draft.slides[selectedSlideIndex] : null;
 
+  const referencedPlayIds = useMemo(() => {
+    if (!selectedSlide) return [];
+    const ids: string[] = [];
+    switch (selectedSlide.type) {
+      case 'diagram-notes':
+      case 'diagram-spotlight':
+      case 'play-card':
+        if (selectedSlide.playId) ids.push(selectedSlide.playId);
+        break;
+      case 'dual-diagram-notes':
+        if (selectedSlide.topPlayId) ids.push(selectedSlide.topPlayId);
+        if (selectedSlide.bottomPlayId) ids.push(selectedSlide.bottomPlayId);
+        break;
+      case 'play-comparison':
+        if (selectedSlide.leftPlayId) ids.push(selectedSlide.leftPlayId);
+        if (selectedSlide.rightPlayId) ids.push(selectedSlide.rightPlayId);
+        break;
+      case 'play-grid':
+        for (const id of selectedSlide.playIds) {
+          if (id) ids.push(id);
+        }
+        break;
+      default:
+        break;
+    }
+    return Array.from(new Set(ids));
+  }, [selectedSlide]);
+
   const commitDraft = async (next: InstallManifest, autoSave = false) => {
+    if (isViewingMasterInstall) return;
     setDraft(next);
     if (autoSave) {
       const saved = await onSaveInstall(next, { silent: true });
@@ -218,7 +281,7 @@ export function InstallsView({
   };
 
   const handleSaveManual = async () => {
-    if (!draft) return;
+    if (!draft || isViewingMasterInstall) return;
     setSaving(true);
     try {
       const saved = await onSaveInstall(draft);
@@ -226,6 +289,20 @@ export function InstallsView({
       setDirty(false);
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleDuplicateMasterToEdit = async () => {
+    if (!draft) return;
+    setDuplicatingMaster(true);
+    try {
+      const copy = await onDuplicateInstall(draft.id);
+      if (copy) {
+        onSelectInstallId(copy.id);
+        setSelectedSlideId(copy.slides[0]?.id ?? null);
+      }
+    } finally {
+      setDuplicatingMaster(false);
     }
   };
 
@@ -242,7 +319,7 @@ export function InstallsView({
   };
 
   const handleSaveLabels = async (value: InstallLabelsFormValue) => {
-    if (!draft) return;
+    if (!draft || isViewingMasterInstall) return;
     await commitDraft(
       {
         ...draft,
@@ -258,7 +335,7 @@ export function InstallsView({
   };
 
   const handleBackToLibrary = async () => {
-    if (draft && dirty) {
+    if (draft && dirty && !isViewingMasterInstall) {
       await onSaveInstall(draft, { silent: true });
       setDirty(false);
     }
@@ -266,7 +343,7 @@ export function InstallsView({
   };
 
   const handleAddSlide = (slide: InstallSlide) => {
-    if (!draft) return;
+    if (!draft || isViewingMasterInstall) return;
     const insertAt =
       selectedSlideIndex >= 0 ? selectedSlideIndex + 1 : draft.slides.length;
     const nextSlides = [...draft.slides];
@@ -276,20 +353,20 @@ export function InstallsView({
   };
 
   const handleUpdateSlide = (updated: InstallSlide) => {
-    if (!draft) return;
+    if (!draft || isViewingMasterInstall) return;
     const nextSlides = draft.slides.map((s) => (s.id === updated.id ? updated : s));
     setDraft({ ...draft, slides: nextSlides });
     setDirty(true);
   };
 
   const handleReorder = (fromIndex: number, toIndex: number) => {
-    if (!draft || fromIndex === toIndex) return;
+    if (!draft || isViewingMasterInstall || fromIndex === toIndex) return;
     const nextSlides = reorderSlides(draft.slides, fromIndex, toIndex);
     void commitDraft({ ...draft, slides: nextSlides }, true);
   };
 
   const handleDuplicateSlide = (index: number) => {
-    if (!draft) return;
+    if (!draft || isViewingMasterInstall) return;
     const source = draft.slides[index];
     if (!source) return;
     const clone: InstallSlide = {
@@ -303,7 +380,7 @@ export function InstallsView({
   };
 
   const handleDeleteSlide = (index: number) => {
-    if (!draft) return;
+    if (!draft || isViewingMasterInstall) return;
     const removed = draft.slides[index];
     const nextSlides = draft.slides.filter((_, idx) => idx !== index);
     if (removed?.id === selectedSlideId) {
@@ -314,13 +391,14 @@ export function InstallsView({
   };
 
   const handleChangeDeckBrand = async (nextBrandId: string) => {
+    if (isViewingMasterInstall) return;
     await onSwitchBrand(nextBrandId);
     if (!draft) return;
     await commitDraft({ ...draft, brandId: nextBrandId }, true);
   };
 
   const handleConfirmDeleteInstall = async () => {
-    if (!draft) return;
+    if (!draft || isViewingMasterInstall) return;
     const deletedId = draft.id;
     setConfirmDeleteOpen(false);
     await onDeleteInstall(deletedId);
@@ -386,6 +464,9 @@ export function InstallsView({
       <InstallsLibraryView
         installs={installs}
         brands={brands}
+        masterBrands={masterBrands}
+        isCoachView={isCoachView}
+        masterInstallIds={masterInstallIds}
         activeBrandId={config?.activeBrandId}
         brandLogos={brandLogos}
         playsById={playsById}
@@ -432,63 +513,80 @@ export function InstallsView({
             <span className="hidden xl:inline">New</span>
           </button>
 
-          <input
-            id="input-install-title"
-            type="text"
-            aria-label="Install title"
-            value={draft.title}
-            onChange={(e) => {
-              setDraft({ ...draft, title: e.target.value });
-              setDirty(true);
-            }}
-            placeholder="Install Title"
-            className="w-48 rounded-lg border border-[#253D63] bg-[#0B172A] px-2.5 py-1.5 text-xs font-semibold text-white outline-none focus:border-[#B91C1C]"
-          />
-
-          <input
-            id="input-install-team-level"
-            type="text"
-            aria-label="Team level"
-            value={draft.teamLevel}
-            onChange={(e) => {
-              setDraft({ ...draft, teamLevel: e.target.value });
-              setDirty(true);
-            }}
-            placeholder="Level (Varsity)"
-            className="w-24 rounded-lg border border-[#253D63] bg-[#0B172A] px-2.5 py-1.5 text-xs text-slate-200 outline-none focus:border-[#B91C1C]"
-          />
-
-          <input
-            id="input-install-season-date"
-            type="date"
-            aria-label="Season or install date"
-            value={draft.seasonDate}
-            onChange={(e) => {
-              setDraft({ ...draft, seasonDate: e.target.value });
-              setDirty(true);
-            }}
-            className="rounded-lg border border-[#253D63] bg-[#0B172A] px-2 py-1.5 font-mono text-xs text-slate-200 outline-none focus:border-[#B91C1C]"
-          />
-
-          <button
-            id="btn-edit-install-labels"
-            type="button"
-            onClick={() => setLabelsModalOpen(true)}
-            title="Edit team & topic labels"
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[#253D63] bg-[#162C4E] px-2.5 py-1.5 text-xs font-semibold text-sky-200 transition hover:border-sky-400 hover:text-white"
-          >
-            <Tag className="h-3.5 w-3.5" />
-            <span>Labels</span>
-            {labelCount > 0 && (
-              <span className="rounded-full bg-sky-600/80 px-1.5 py-0.5 font-mono text-[10px] font-bold text-white">
-                {labelCount}
+          {isViewingMasterInstall ? (
+            <div className="flex flex-wrap items-center gap-2 pl-1">
+              <span className="inline-flex items-center gap-1 rounded border border-sky-400/50 bg-sky-950/70 px-2 py-0.5 text-[10px] font-bold tracking-wide text-sky-200 uppercase">
+                <Lock className="h-3 w-3 text-sky-400" />
+                <span>Master · View Only</span>
               </span>
-            )}
-          </button>
+              <span className="text-sm font-bold text-white">{draft.title}</span>
+              {(draft.teamLevel || draft.seasonDate) && (
+                <span className="text-xs text-slate-400">
+                  {[draft.teamLevel, draft.seasonDate].filter(Boolean).join(' · ')}
+                </span>
+              )}
+            </div>
+          ) : (
+            <>
+              <input
+                id="input-install-title"
+                type="text"
+                aria-label="Install title"
+                value={draft.title}
+                onChange={(e) => {
+                  setDraft({ ...draft, title: e.target.value });
+                  setDirty(true);
+                }}
+                placeholder="Install Title"
+                className="w-48 rounded-lg border border-[#253D63] bg-[#0B172A] px-2.5 py-1.5 text-xs font-semibold text-white outline-none focus:border-[#B91C1C]"
+              />
+
+              <input
+                id="input-install-team-level"
+                type="text"
+                aria-label="Team level"
+                value={draft.teamLevel}
+                onChange={(e) => {
+                  setDraft({ ...draft, teamLevel: e.target.value });
+                  setDirty(true);
+                }}
+                placeholder="Level (Varsity)"
+                className="w-24 rounded-lg border border-[#253D63] bg-[#0B172A] px-2.5 py-1.5 text-xs text-slate-200 outline-none focus:border-[#B91C1C]"
+              />
+
+              <input
+                id="input-install-season-date"
+                type="date"
+                aria-label="Season or install date"
+                value={draft.seasonDate}
+                onChange={(e) => {
+                  setDraft({ ...draft, seasonDate: e.target.value });
+                  setDirty(true);
+                }}
+                className="rounded-lg border border-[#253D63] bg-[#0B172A] px-2 py-1.5 font-mono text-xs text-slate-200 outline-none focus:border-[#B91C1C]"
+              />
+
+              <button
+                id="btn-edit-install-labels"
+                type="button"
+                onClick={() => setLabelsModalOpen(true)}
+                title="Edit team & topic labels"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[#253D63] bg-[#162C4E] px-2.5 py-1.5 text-xs font-semibold text-sky-200 transition hover:border-sky-400 hover:text-white"
+              >
+                <Tag className="h-3.5 w-3.5" />
+                <span>Labels</span>
+                {labelCount > 0 && (
+                  <span className="rounded-full bg-sky-600/80 px-1.5 py-0.5 font-mono text-[10px] font-bold text-white">
+                    {labelCount}
+                  </span>
+                )}
+              </button>
+            </>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {/* Brand Switcher */}
+          {/* Brand Switcher (editable) / Pill (read-only Master) */}
           <div className="flex items-center gap-1.5 rounded-lg border border-[#253D63] bg-[#0B172A] px-2 py-1">
             <span
               className="h-3 w-3 rounded-xs border border-white/25"
@@ -498,30 +596,38 @@ export function InstallsView({
               className="h-3 w-3 rounded-xs border border-white/25"
               style={{ backgroundColor: activeBrand.accentColor }}
             />
-            <select
-              id="select-install-brand"
-              aria-label="Select brand profile"
-              value={activeBrand.id}
-              onChange={(e) => void handleChangeDeckBrand(e.target.value)}
-              className="bg-transparent text-xs font-semibold text-white outline-none"
-            >
-              {brands.map((brand) => (
-                <option key={brand.id} value={brand.id} className="bg-[#0F223D] text-white">
-                  {brand.name}
-                </option>
-              ))}
-            </select>
+            {isViewingMasterInstall ? (
+              <span className="px-0.5 text-xs font-semibold text-slate-200">
+                {activeBrand.name}
+              </span>
+            ) : (
+              <select
+                id="select-install-brand"
+                aria-label="Select brand profile"
+                value={activeBrand.id}
+                onChange={(e) => void handleChangeDeckBrand(e.target.value)}
+                className="bg-transparent text-xs font-semibold text-white outline-none"
+              >
+                {brands.map((brand) => (
+                  <option key={brand.id} value={brand.id} className="bg-[#0F223D] text-white">
+                    {brand.name}
+                  </option>
+                ))}
+              </select>
+            )}
           </div>
 
-          <button
-            id="btn-open-brands-modal"
-            type="button"
-            onClick={onOpenBrandsModal}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[#253D63] bg-[#162C4E] px-2.5 py-1.5 text-xs font-semibold text-slate-200 transition hover:border-slate-400 hover:text-white"
-          >
-            <Palette className="h-3.5 w-3.5 text-red-400" />
-            <span>Brands</span>
-          </button>
+          {!isViewingMasterInstall && (
+            <button
+              id="btn-open-brands-modal"
+              type="button"
+              onClick={onOpenBrandsModal}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#253D63] bg-[#162C4E] px-2.5 py-1.5 text-xs font-semibold text-slate-200 transition hover:border-slate-400 hover:text-white"
+            >
+              <Palette className="h-3.5 w-3.5 text-red-400" />
+              <span>Brands</span>
+            </button>
+          )}
 
           {draft && (
             <>
@@ -591,34 +697,82 @@ export function InstallsView({
                 </button>
               )}
 
-              <button
-                id="btn-save-install"
-                type="button"
-                disabled={saving}
-                onClick={() => void handleSaveManual()}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold shadow transition ${
-                  dirty
-                    ? 'bg-[#B91C1C] text-white hover:bg-[#991B1B]'
-                    : 'border border-[#253D63] bg-[#162C4E] text-emerald-300 hover:bg-[#1E3A64]'
-                }`}
-              >
-                <Save className="h-3.5 w-3.5" />
-                <span>{saving ? 'Saving...' : dirty ? 'Save Install*' : 'Saved'}</span>
-              </button>
+              {isViewingMasterInstall ? (
+                <button
+                  id="btn-duplicate-master-install"
+                  type="button"
+                  disabled={duplicatingMaster}
+                  onClick={() => void handleDuplicateMasterToEdit()}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-semibold text-white shadow transition hover:bg-sky-500 disabled:opacity-60"
+                >
+                  {duplicatingMaster ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Copy className="h-3.5 w-3.5" />
+                  )}
+                  <span>{duplicatingMaster ? 'Duplicating...' : 'Duplicate to Edit'}</span>
+                </button>
+              ) : (
+                <>
+                  <button
+                    id="btn-save-install"
+                    type="button"
+                    disabled={saving}
+                    onClick={() => void handleSaveManual()}
+                    className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold shadow transition ${
+                      dirty
+                        ? 'bg-[#B91C1C] text-white hover:bg-[#991B1B]'
+                        : 'border border-[#253D63] bg-[#162C4E] text-emerald-300 hover:bg-[#1E3A64]'
+                    }`}
+                  >
+                    <Save className="h-3.5 w-3.5" />
+                    <span>{saving ? 'Saving...' : dirty ? 'Save Install*' : 'Saved'}</span>
+                  </button>
 
-              <button
-                id="btn-delete-install"
-                type="button"
-                aria-label="Delete install deck"
-                onClick={() => setConfirmDeleteOpen(true)}
-                className="rounded-lg border border-[#253D63] p-1.5 text-slate-400 transition hover:border-red-500/60 hover:text-red-300"
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-              </button>
+                  <button
+                    id="btn-delete-install"
+                    type="button"
+                    aria-label="Delete install deck"
+                    onClick={() => setConfirmDeleteOpen(true)}
+                    className="rounded-lg border border-[#253D63] p-1.5 text-slate-400 transition hover:border-red-500/60 hover:text-red-300"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </>
+              )}
             </>
           )}
         </div>
       </div>
+
+      {/* Read-Only Master Install Banner */}
+      {isViewingMasterInstall && draft && (
+        <div
+          data-testid="banner-readonly-master-install"
+          className="flex flex-wrap items-center justify-between gap-2 border-b border-sky-500/35 bg-sky-950/45 px-4 py-2 text-xs text-sky-100"
+        >
+          <div className="flex items-center gap-2">
+            <Eye className="h-4 w-4 shrink-0 text-sky-400" />
+            <span>
+              <strong className="text-white">Read-Only Master Install.</strong> You can
+              browse all slides and export PDF/PNGs. Duplicate this deck to edit your own
+              independent copy
+              {!hasLocalWorkspaceFolder
+                ? ' (saved in this session until you select a Local Folder).'
+                : '.'}
+            </span>
+          </div>
+          <button
+            type="button"
+            disabled={duplicatingMaster}
+            onClick={() => void handleDuplicateMasterToEdit()}
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-sky-400/50 bg-sky-600 px-3 py-1 text-[11px] font-semibold text-white transition hover:bg-sky-500 disabled:opacity-60"
+          >
+            <Copy className="h-3 w-3" />
+            <span>Duplicate to Edit</span>
+          </button>
+        </div>
+      )}
 
       {/* Main Builder Area */}
       {!draft ? (
@@ -651,6 +805,21 @@ export function InstallsView({
         <div className="flex flex-1 flex-col overflow-y-auto lg:flex-row lg:overflow-hidden">
           {/* Left Rail: Slide Add + Drag-and-Drop Reorderable Slide List */}
           <aside className="flex max-h-72 shrink-0 flex-col border-b border-[#253D63] bg-[#0F223D]/80 lg:max-h-none lg:w-64 lg:border-r lg:border-b-0 xl:w-72">
+            {isViewingMasterInstall ? (
+              <div className="flex items-center justify-between border-b border-[#253D63] px-3 py-2.5">
+                <div className="flex items-center gap-2">
+                  <span className="text-[11px] font-bold tracking-wider text-slate-300 uppercase">
+                    Slides
+                  </span>
+                  <span className="rounded border border-sky-500/40 bg-sky-950/70 px-1.5 py-0.5 text-[10px] font-semibold text-sky-200">
+                    Read-Only
+                  </span>
+                </div>
+                <span className="font-mono text-[10px] text-slate-400">
+                  {draft.slides.length} {draft.slides.length === 1 ? 'slide' : 'slides'}
+                </span>
+              </div>
+            ) : (
             <div className="border-b border-[#253D63] p-3">
               <div className="mb-2 flex items-center justify-between">
                 <span className="text-[11px] font-bold tracking-wider text-slate-400 uppercase">
@@ -832,6 +1001,7 @@ export function InstallsView({
                 </div>
               </div>
             </div>
+            )}
 
             <div className="flex-1 space-y-2.5 overflow-y-auto p-3">
               {draft.slides.length === 0 ? (
@@ -847,31 +1017,48 @@ export function InstallsView({
                   return (
                     <div
                       key={slide.id}
-                      draggable
-                      onDragStart={(e) => {
-                        setDragIndex(idx);
-                        e.dataTransfer.effectAllowed = 'move';
-                        e.dataTransfer.setData('text/plain', String(idx));
-                      }}
-                      onDragOver={(e) => {
-                        e.preventDefault();
-                        e.dataTransfer.dropEffect = 'move';
-                        if (dragOverIndex !== idx) setDragOverIndex(idx);
-                      }}
-                      onDrop={(e) => {
-                        e.preventDefault();
-                        const from =
-                          dragIndex ?? Number.parseInt(e.dataTransfer.getData('text/plain'), 10);
-                        setDragIndex(null);
-                        setDragOverIndex(null);
-                        if (!Number.isNaN(from) && from !== idx) {
-                          handleReorder(from, idx);
-                        }
-                      }}
-                      onDragEnd={() => {
-                        setDragIndex(null);
-                        setDragOverIndex(null);
-                      }}
+                      draggable={!isViewingMasterInstall}
+                      onDragStart={
+                        isViewingMasterInstall
+                          ? undefined
+                          : (e) => {
+                              setDragIndex(idx);
+                              e.dataTransfer.effectAllowed = 'move';
+                              e.dataTransfer.setData('text/plain', String(idx));
+                            }
+                      }
+                      onDragOver={
+                        isViewingMasterInstall
+                          ? undefined
+                          : (e) => {
+                              e.preventDefault();
+                              e.dataTransfer.dropEffect = 'move';
+                              if (dragOverIndex !== idx) setDragOverIndex(idx);
+                            }
+                      }
+                      onDrop={
+                        isViewingMasterInstall
+                          ? undefined
+                          : (e) => {
+                              e.preventDefault();
+                              const from =
+                                dragIndex ??
+                                Number.parseInt(e.dataTransfer.getData('text/plain'), 10);
+                              setDragIndex(null);
+                              setDragOverIndex(null);
+                              if (!Number.isNaN(from) && from !== idx) {
+                                handleReorder(from, idx);
+                              }
+                            }
+                      }
+                      onDragEnd={
+                        isViewingMasterInstall
+                          ? undefined
+                          : () => {
+                              setDragIndex(null);
+                              setDragOverIndex(null);
+                            }
+                      }
                       className={`group rounded-xl border p-2 transition ${
                         isSelected
                           ? 'border-[#B91C1C] bg-[#162C4E] shadow-md'
@@ -888,7 +1075,9 @@ export function InstallsView({
                       >
                         <div className="mb-1.5 flex items-center justify-between gap-1 text-[11px]">
                           <span className="flex items-center gap-1 font-bold text-white">
-                            <GripVertical className="h-3.5 w-3.5 cursor-grab text-slate-400" />
+                            {!isViewingMasterInstall && (
+                              <GripVertical className="h-3.5 w-3.5 cursor-grab text-slate-400" />
+                            )}
                             <span>#{idx + 1}</span>
                             <span className="text-slate-300">{getSlideTypeLabel(slide)}</span>
                           </span>
@@ -907,46 +1096,48 @@ export function InstallsView({
                         </div>
                       </button>
 
-                      <div className="mt-1.5 flex items-center justify-end gap-1">
-                        <button
-                          id={`btn-slide-up-${idx}`}
-                          type="button"
-                          title="Move slide up"
-                          disabled={idx === 0}
-                          onClick={() => handleReorder(idx, idx - 1)}
-                          className="rounded p-1 text-slate-400 hover:bg-white/10 hover:text-white disabled:opacity-30"
-                        >
-                          <ArrowUp className="h-3 w-3" />
-                        </button>
-                        <button
-                          id={`btn-slide-down-${idx}`}
-                          type="button"
-                          title="Move slide down"
-                          disabled={idx === draft.slides.length - 1}
-                          onClick={() => handleReorder(idx, idx + 1)}
-                          className="rounded p-1 text-slate-400 hover:bg-white/10 hover:text-white disabled:opacity-30"
-                        >
-                          <ArrowDown className="h-3 w-3" />
-                        </button>
-                        <button
-                          id={`btn-slide-dup-${idx}`}
-                          type="button"
-                          title="Duplicate slide"
-                          onClick={() => handleDuplicateSlide(idx)}
-                          className="rounded p-1 text-slate-400 hover:bg-white/10 hover:text-white"
-                        >
-                          <Copy className="h-3 w-3" />
-                        </button>
-                        <button
-                          id={`btn-slide-del-${idx}`}
-                          type="button"
-                          title="Remove slide"
-                          onClick={() => handleDeleteSlide(idx)}
-                          className="rounded p-1 text-slate-400 hover:bg-red-500/20 hover:text-red-300"
-                        >
-                          <Trash2 className="h-3 w-3" />
-                        </button>
-                      </div>
+                      {!isViewingMasterInstall && (
+                        <div className="mt-1.5 flex items-center justify-end gap-1">
+                          <button
+                            id={`btn-slide-up-${idx}`}
+                            type="button"
+                            title="Move slide up"
+                            disabled={idx === 0}
+                            onClick={() => handleReorder(idx, idx - 1)}
+                            className="rounded p-1 text-slate-400 hover:bg-white/10 hover:text-white disabled:opacity-30"
+                          >
+                            <ArrowUp className="h-3 w-3" />
+                          </button>
+                          <button
+                            id={`btn-slide-down-${idx}`}
+                            type="button"
+                            title="Move slide down"
+                            disabled={idx === draft.slides.length - 1}
+                            onClick={() => handleReorder(idx, idx + 1)}
+                            className="rounded p-1 text-slate-400 hover:bg-white/10 hover:text-white disabled:opacity-30"
+                          >
+                            <ArrowDown className="h-3 w-3" />
+                          </button>
+                          <button
+                            id={`btn-slide-dup-${idx}`}
+                            type="button"
+                            title="Duplicate slide"
+                            onClick={() => handleDuplicateSlide(idx)}
+                            className="rounded p-1 text-slate-400 hover:bg-white/10 hover:text-white"
+                          >
+                            <Copy className="h-3 w-3" />
+                          </button>
+                          <button
+                            id={`btn-slide-del-${idx}`}
+                            type="button"
+                            title="Remove slide"
+                            onClick={() => handleDeleteSlide(idx)}
+                            className="rounded p-1 text-slate-400 hover:bg-red-500/20 hover:text-red-300"
+                          >
+                            <Trash2 className="h-3 w-3" />
+                          </button>
+                        </div>
+                      )}
                     </div>
                   );
                 })
@@ -962,8 +1153,17 @@ export function InstallsView({
                   16:9 Live Preview · 1920×1080
                 </span>
                 <span className="inline-flex items-center gap-1 rounded border border-sky-500/35 bg-sky-950/50 px-2 py-0.5 text-[11px] font-semibold text-sky-200">
-                  <MousePointerClick className="h-3 w-3" />
-                  <span>Click any text on slide to edit</span>
+                  {isViewingMasterInstall ? (
+                    <>
+                      <Eye className="h-3 w-3" />
+                      <span>Read-Only Master Preview</span>
+                    </>
+                  ) : (
+                    <>
+                      <MousePointerClick className="h-3 w-3" />
+                      <span>Click any text on slide to edit</span>
+                    </>
+                  )}
                 </span>
                 <span className="text-slate-400">
                   Brand: <strong className="text-white">{activeBrand.name}</strong>
@@ -1015,8 +1215,8 @@ export function InstallsView({
                     thumbnails={thumbnails}
                     slideNumber={selectedSlideIndex + 1}
                     totalSlides={draft.slides.length}
-                    interactive
-                    onUpdateSlide={handleUpdateSlide}
+                    interactive={!isViewingMasterInstall}
+                    onUpdateSlide={isViewingMasterInstall ? undefined : handleUpdateSlide}
                   />
                 </div>
               ) : (
@@ -1027,14 +1227,134 @@ export function InstallsView({
             </div>
           </main>
 
-          {/* Right Rail: Slide Inspector */}
-          <SlideInspector
-            slide={selectedSlide}
-            plays={plays}
-            thumbnails={thumbnails}
-            onUpdateSlide={handleUpdateSlide}
-            onOpenPlayInEditor={onOpenPlayInEditor}
-          />
+          {/* Right Rail: Slide Inspector (editable) or Read-Only Slide Details */}
+          {isViewingMasterInstall ? (
+            <aside className="flex w-full shrink-0 flex-col border-t border-[#253D63] bg-[#0F223D]/85 lg:w-80 lg:border-t-0 lg:border-l">
+              <div className="flex items-center justify-between border-b border-[#253D63] px-4 py-3">
+                <div className="flex items-center gap-2">
+                  <Lock className="h-3.5 w-3.5 text-sky-400" />
+                  <h2 className="text-xs font-bold tracking-wider text-slate-200 uppercase">
+                    Slide Details
+                  </h2>
+                </div>
+                {selectedSlide && (
+                  <span className="rounded bg-[#0B172A] px-2 py-0.5 font-mono text-[10px] font-semibold text-slate-300">
+                    #{selectedSlideIndex + 1} · {getSlideTypeLabel(selectedSlide)}
+                  </span>
+                )}
+              </div>
+
+              <div className="flex-1 space-y-4 overflow-y-auto p-4 text-xs">
+                {(draft.teamLabels?.length ?? 0) > 0 || (draft.topics?.length ?? 0) > 0 ? (
+                  <div className="space-y-2 rounded-xl border border-[#253D63] bg-[#0B172A]/60 p-3">
+                    <span className="block text-[10px] font-bold tracking-wider text-slate-400 uppercase">
+                      Deck Labels
+                    </span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {(draft.teamLabels ?? []).map((team) => (
+                        <span
+                          key={`ro-team-${team}`}
+                          className="rounded border border-sky-500/40 bg-sky-950/70 px-1.5 py-0.5 text-[10px] font-semibold text-sky-200"
+                        >
+                          {team}
+                        </span>
+                      ))}
+                      {(draft.topics ?? []).map((topic) => (
+                        <span
+                          key={`ro-topic-${topic}`}
+                          className="rounded border border-amber-500/40 bg-amber-950/60 px-1.5 py-0.5 text-[10px] font-semibold text-amber-200"
+                        >
+                          {topic}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                ) : null}
+
+                <div className="space-y-2">
+                  <span className="block text-[10px] font-bold tracking-wider text-slate-400 uppercase">
+                    Plays on This Slide
+                  </span>
+                  {referencedPlayIds.length === 0 ? (
+                    <p className="rounded-lg border border-dashed border-[#253D63] bg-[#0B172A]/40 px-3 py-3 text-[11px] text-slate-400">
+                      This slide does not reference any plays.
+                    </p>
+                  ) : (
+                    <div className="space-y-2">
+                      {referencedPlayIds.map((pid) => {
+                        const playDoc = playsById[pid];
+                        const thumb = thumbnails[pid];
+                        return (
+                          <div
+                            key={pid}
+                            className="flex items-center gap-2.5 rounded-lg border border-[#253D63] bg-[#0B172A]/70 p-2"
+                          >
+                            <div className="h-11 w-16 shrink-0 overflow-hidden rounded border border-[#253D63] bg-slate-900">
+                              {thumb ? (
+                                <img
+                                  src={thumb}
+                                  alt={playDoc?.metadata.name ?? 'Play preview'}
+                                  className="h-full w-full object-contain"
+                                />
+                              ) : (
+                                <div className="flex h-full w-full items-center justify-center text-[9px] text-slate-500">
+                                  No PNG
+                                </div>
+                              )}
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <p className="truncate font-semibold text-white">
+                                {playDoc?.metadata.name ?? 'Missing Play'}
+                              </p>
+                              {playDoc && (
+                                <button
+                                  type="button"
+                                  onClick={() => onOpenPlayInEditor(pid)}
+                                  className="mt-1 inline-flex items-center gap-1 text-[11px] font-semibold text-sky-300 hover:text-sky-200"
+                                >
+                                  <ExternalLink className="h-3 w-3" />
+                                  <span>View Play</span>
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                <div className="space-y-2.5 rounded-xl border border-sky-500/35 bg-sky-950/35 p-3.5">
+                  <p className="leading-relaxed text-[11px] text-sky-100">
+                    This is a read-only Master Install. Duplicating creates an
+                    independent local copy you can freely edit, reorder, rebrand, and
+                    export without affecting the Master deck.
+                  </p>
+                  <button
+                    type="button"
+                    disabled={duplicatingMaster}
+                    onClick={() => void handleDuplicateMasterToEdit()}
+                    className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-sky-600 px-3 py-2 text-xs font-semibold text-white shadow transition hover:bg-sky-500 disabled:opacity-60"
+                  >
+                    {duplicatingMaster ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Copy className="h-3.5 w-3.5" />
+                    )}
+                    <span>{duplicatingMaster ? 'Duplicating...' : 'Duplicate to Edit'}</span>
+                  </button>
+                </div>
+              </div>
+            </aside>
+          ) : (
+            <SlideInspector
+              slide={selectedSlide}
+              plays={plays}
+              thumbnails={thumbnails}
+              onUpdateSlide={handleUpdateSlide}
+              onOpenPlayInEditor={onOpenPlayInEditor}
+            />
+          )}
         </div>
       )}
 

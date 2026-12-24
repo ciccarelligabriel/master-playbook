@@ -6,10 +6,12 @@ import {
   Calendar,
   Copy,
   ExternalLink,
+  Eye,
   FileDown,
   Layers,
   LayoutGrid,
   Loader2,
+  Lock,
   Plus,
   Presentation,
   Save,
@@ -73,6 +75,10 @@ interface PlaybookBuilderViewProps {
   ) => Promise<InstallManifest>;
   onOpenInstall: (installId: string) => void;
   onOpenPlayInEditor: (playId: string) => void;
+  isCoachView?: boolean;
+  masterPlaybookIds?: Set<string>;
+  masterBrands?: BrandProfile[];
+  hasLocalWorkspaceFolder?: boolean;
   onNotify: (type: 'success' | 'error' | 'info', message: string) => void;
 }
 
@@ -90,10 +96,16 @@ export function PlaybookBuilderView({
   onSaveInstall,
   onOpenInstall,
   onOpenPlayInEditor,
+  isCoachView,
+  masterPlaybookIds,
+  masterBrands = [],
+  hasLocalWorkspaceFolder,
   onNotify,
 }: PlaybookBuilderViewProps) {
   const [selectedPlaybookId, setSelectedPlaybookId] = useState<string | null>(null);
   const [librarySearch, setLibrarySearch] = useState('');
+  const [sourceFilter, setSourceFilter] = useState<'all' | 'master' | 'local'>('all');
+  const [duplicatingMaster, setDuplicatingMaster] = useState(false);
   const [newModalOpen, setNewModalOpen] = useState(false);
   const [newTitle, setNewTitle] = useState('');
   const [newSeason, setNewSeason] = useState(() => `${new Date().getFullYear()} Season`);
@@ -158,25 +170,63 @@ export function PlaybookBuilderView({
   }, [plays]);
 
   const brands: BrandProfile[] = useMemo(() => config?.brands ?? [], [config?.brands]);
+  const lookupBrands: BrandProfile[] = useMemo(() => {
+    const seen = new Set(brands.map((b) => b.id));
+    const extras = masterBrands.filter((b) => !seen.has(b.id));
+    return extras.length > 0 ? [...brands, ...extras] : brands;
+  }, [brands, masterBrands]);
+
+  const resolveDisplayBrand = (brandId?: string): BrandProfile =>
+    resolveBrandForInstall(
+      config
+        ? { ...config, brands: lookupBrands }
+        : lookupBrands.length > 0
+          ? {
+              schemaVersion: 1,
+              activeBrandId: lookupBrands[0].id,
+              brands: lookupBrands,
+              editorDefaults: {
+                gridSnap: true,
+                snapStepYards: 0.5,
+                fieldView: 'open',
+                ballPlacement: 'middle',
+              },
+              updatedAt: '',
+            }
+          : null,
+      brandId,
+    );
+
+  const isViewingMasterPlaybook = Boolean(
+    isCoachView && sourcePlan && masterPlaybookIds?.has(sourcePlan.id),
+  );
 
   const filteredPlaybooks = useMemo(() => {
+    const bySource =
+      isCoachView && sourceFilter !== 'all'
+        ? playbooks.filter((pb) => {
+            const isMaster = Boolean(masterPlaybookIds?.has(pb.id));
+            return sourceFilter === 'master' ? isMaster : !isMaster;
+          })
+        : playbooks;
     const q = librarySearch.trim().toLowerCase();
-    if (!q) return playbooks;
-    return playbooks.filter(
+    if (!q) return bySource;
+    return bySource.filter(
       (pb) =>
         pb.title.toLowerCase().includes(q) ||
         pb.season.toLowerCase().includes(q) ||
         pb.teamLevel.toLowerCase().includes(q),
     );
-  }, [librarySearch, playbooks]);
+  }, [isCoachView, sourceFilter, masterPlaybookIds, librarySearch, playbooks]);
 
   const mutateDraft = (updater: (prev: PlaybookPlan) => PlaybookPlan) => {
+    if (isViewingMasterPlaybook) return;
     setDraft((prev) => (prev ? updater(prev) : null));
     setDirty(true);
   };
 
   const handleSave = async () => {
-    if (!draft) return;
+    if (!draft || isViewingMasterPlaybook) return;
     setSaving(true);
     try {
       const saved = await onSavePlaybook(draft);
@@ -186,6 +236,20 @@ export function PlaybookBuilderView({
       onNotify('error', err instanceof Error ? err.message : 'Failed to save playbook.');
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleDuplicateMasterToEdit = async () => {
+    if (!draft) return;
+    setDuplicatingMaster(true);
+    try {
+      const copy = await onDuplicatePlaybook(draft.id);
+      if (copy) {
+        setSelectedPlaybookId(copy.id);
+        setActivePhaseId(copy.phases[0]?.id ?? null);
+      }
+    } finally {
+      setDuplicatingMaster(false);
     }
   };
 
@@ -211,7 +275,7 @@ export function PlaybookBuilderView({
   };
 
   const handleGeneratePhaseDeck = async (phaseId: string, openAfter: boolean) => {
-    if (!draft) return;
+    if (!draft || isViewingMasterPlaybook) return;
     const phase = draft.phases.find((p) => p.id === phaseId);
     if (!phase) return;
     const existing = phase.linkedInstallId
@@ -255,7 +319,7 @@ export function PlaybookBuilderView({
   };
 
   const handleGenerateFullDeck = async () => {
-    if (!draft) return;
+    if (!draft || isViewingMasterPlaybook) return;
     const existing = draft.fullPlaybookInstallId
       ? installs.find((i) => i.id === draft.fullPlaybookInstallId)
       : undefined;
@@ -290,7 +354,7 @@ export function PlaybookBuilderView({
 
   const handleExportPdf = async (includePlayCards: boolean) => {
     if (!draft) return;
-    const brand = resolveBrandForInstall(config, draft.brandId);
+    const brand = resolveDisplayBrand(draft.brandId);
     setExportingPdf(true);
     setPdfProgress('Preparing PDF...');
     try {
@@ -344,21 +408,56 @@ export function PlaybookBuilderView({
             </button>
           </div>
 
-          <div className="relative max-w-md">
-            <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
-            <input
-              type="text"
-              value={librarySearch}
-              onChange={(e) => setLibrarySearch(e.target.value)}
-              placeholder="Search playbooks by title, season, or level..."
-              className="w-full rounded-xl border border-[#253D63] bg-[#0F223D] py-2 pr-3 pl-9 text-xs text-white placeholder-slate-400 outline-none focus:border-[#B91C1C]"
-            />
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="relative max-w-md flex-1">
+              <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <input
+                type="text"
+                value={librarySearch}
+                onChange={(e) => setLibrarySearch(e.target.value)}
+                placeholder="Search playbooks by title, season, or level..."
+                className="w-full rounded-xl border border-[#253D63] bg-[#0F223D] py-2 pr-3 pl-9 text-xs text-white placeholder-slate-400 outline-none focus:border-[#B91C1C]"
+              />
+            </div>
+
+            {isCoachView && playbooks.length > 0 && (
+              <div
+                role="group"
+                aria-label="Filter playbooks by source"
+                className="inline-flex items-center rounded-lg border border-[#253D63] bg-[#0F223D] p-0.5 text-[11px] font-semibold"
+              >
+                {(['all', 'master', 'local'] as const).map((option) => (
+                  <button
+                    key={option}
+                    id={`btn-playbook-source-${option}`}
+                    type="button"
+                    aria-pressed={sourceFilter === option}
+                    onClick={() => setSourceFilter(option)}
+                    className={`rounded-md px-2.5 py-1 capitalize transition ${
+                      sourceFilter === option
+                        ? option === 'master'
+                          ? 'bg-sky-600 text-white'
+                          : option === 'local'
+                            ? 'bg-emerald-600 text-white'
+                            : 'bg-[#162C4E] text-white'
+                        : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    {option}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
 
           {filteredPlaybooks.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-[#253D63] bg-[#0F223D]/50 px-6 py-16 text-center">
               <BookOpen className="mx-auto mb-3 h-10 w-10 text-slate-500" />
-              <p className="text-sm font-bold text-white">No playbooks created yet</p>
+              <p className="text-sm font-bold text-white">
+                {playbooks.length === 0
+                  ? 'No playbooks created yet'
+                  : 'No playbooks match your search or filter'}
+              </p>
               <p className="mx-auto mt-1 max-w-md text-xs text-slate-400">
                 Create a seasonal playbook to organize Master Library plays into Install 1,
                 Install 2, Install 3, Install 4, and sections like Formations, Motion, Run,
@@ -377,7 +476,10 @@ export function PlaybookBuilderView({
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {filteredPlaybooks.map((pb) => {
                 const stats = getPlaybookStats(pb, playsById);
-                const brand = resolveBrandForInstall(config, pb.brandId);
+                const brand = resolveDisplayBrand(pb.brandId);
+                const isReadOnlyMaster = Boolean(
+                  isCoachView && masterPlaybookIds?.has(pb.id),
+                );
                 return (
                   <div
                     key={pb.id}
@@ -385,13 +487,26 @@ export function PlaybookBuilderView({
                   >
                     <div>
                       <div className="mb-2 flex items-center justify-between gap-2">
-                        <span className="inline-flex items-center gap-1.5 rounded-full border border-[#253D63] bg-[#0B172A] px-2.5 py-0.5 text-[10px] font-bold text-slate-300">
-                          <span
-                            className="h-2.5 w-2.5 rounded-full"
-                            style={{ backgroundColor: brand.accentColor }}
-                          />
-                          {pb.teamLevel}
-                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <span className="inline-flex items-center gap-1.5 rounded-full border border-[#253D63] bg-[#0B172A] px-2.5 py-0.5 text-[10px] font-bold text-slate-300">
+                            <span
+                              className="h-2.5 w-2.5 rounded-full"
+                              style={{ backgroundColor: brand.accentColor }}
+                            />
+                            {pb.teamLevel}
+                          </span>
+                          {isCoachView && (
+                            <span
+                              className={`rounded border px-1.5 py-0.5 text-[10px] font-bold tracking-wide uppercase ${
+                                isReadOnlyMaster
+                                  ? 'border-sky-300 bg-sky-100 text-sky-900'
+                                  : 'border-emerald-300 bg-emerald-100 text-emerald-900'
+                              }`}
+                            >
+                              {isReadOnlyMaster ? 'Master' : 'Local'}
+                            </span>
+                          )}
+                        </div>
                         <span className="font-mono text-[10px] text-slate-400">
                           {pb.season}
                         </span>
@@ -415,28 +530,57 @@ export function PlaybookBuilderView({
                           setSelectedPlaybookId(pb.id);
                           setActivePhaseId(pb.phases[0]?.id ?? null);
                         }}
-                        className="flex-1 rounded-lg bg-[#B91C1C] py-1.5 text-xs font-bold text-white transition hover:bg-[#991B1B]"
+                        className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-bold text-white transition ${
+                          isReadOnlyMaster
+                            ? 'bg-[#162C4E] hover:bg-[#1E3A64]'
+                            : 'bg-[#B91C1C] hover:bg-[#991B1B]'
+                        }`}
                       >
-                        Open Builder
+                        {isReadOnlyMaster ? (
+                          <>
+                            <Eye className="h-3.5 w-3.5 text-sky-300" />
+                            <span>View Playbook</span>
+                          </>
+                        ) : (
+                          <span>Open Builder</span>
+                        )}
                       </button>
-                      <button
-                        type="button"
-                        title="Duplicate playbook"
-                        aria-label={`Duplicate ${pb.title}`}
-                        onClick={() => void onDuplicatePlaybook(pb.id)}
-                        className="rounded-lg border border-[#253D63] bg-[#0B172A] p-1.5 text-slate-300 hover:border-slate-400 hover:text-white"
-                      >
-                        <Copy className="h-3.5 w-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        title="Delete playbook"
-                        aria-label={`Delete ${pb.title}`}
-                        onClick={() => setConfirmDeleteId(pb.id)}
-                        className="rounded-lg border border-[#253D63] bg-[#0B172A] p-1.5 text-slate-300 hover:border-red-500/60 hover:text-red-300"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
+                      {isReadOnlyMaster ? (
+                        <button
+                          type="button"
+                          title="Duplicate to your local workspace to edit"
+                          aria-label={`Duplicate ${pb.title}`}
+                          onClick={() => void onDuplicatePlaybook(pb.id)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-sky-500/40 bg-sky-950/60 px-2.5 py-1.5 text-xs font-semibold text-sky-200 transition hover:border-sky-400 hover:bg-sky-900/60 hover:text-white"
+                        >
+                          <Copy className="h-3.5 w-3.5" />
+                          <span>Duplicate</span>
+                        </button>
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            title="Duplicate playbook"
+                            aria-label={`Duplicate ${pb.title}`}
+                            onClick={() => void onDuplicatePlaybook(pb.id)}
+                            className="rounded-lg border border-[#253D63] bg-[#0B172A] p-1.5 text-slate-300 hover:border-slate-400 hover:text-white"
+                          >
+                            <Copy className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            title="Delete playbook"
+                            aria-label={`Delete ${pb.title}`}
+                            onClick={() => {
+                              if (isCoachView && masterPlaybookIds?.has(pb.id)) return;
+                              setConfirmDeleteId(pb.id);
+                            }}
+                            className="rounded-lg border border-[#253D63] bg-[#0B172A] p-1.5 text-slate-300 hover:border-red-500/60 hover:text-red-300"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </>
+                      )}
                     </div>
                   </div>
                 );
@@ -608,6 +752,10 @@ export function PlaybookBuilderView({
   const activePhaseLinkedInstall = activePhase?.linkedInstallId
     ? installs.find((i) => i.id === activePhase.linkedInstallId)
     : undefined;
+  const fullPlaybookLinkedInstall = draft.fullPlaybookInstallId
+    ? installs.find((i) => i.id === draft.fullPlaybookInstallId)
+    : undefined;
+  const draftDisplayBrand = resolveDisplayBrand(draft.brandId);
 
   const pickerPhase = pickerTarget
     ? draft.phases.find((p) => p.id === pickerTarget.phaseId)
@@ -630,13 +778,28 @@ export function PlaybookBuilderView({
             <span>Playbooks</span>
           </button>
 
-          <input
-            type="text"
-            aria-label="Playbook title"
-            value={draft.title}
-            onChange={(e) => mutateDraft((prev) => ({ ...prev, title: e.target.value }))}
-            className="w-44 rounded-lg border border-[#253D63] bg-[#0B172A] px-2.5 py-1 text-xs font-bold text-white outline-none focus:border-[#B91C1C] sm:w-56"
-          />
+          {isViewingMasterPlaybook ? (
+            <div className="flex flex-wrap items-center gap-2 pl-1">
+              <span className="inline-flex items-center gap-1 rounded border border-sky-400/50 bg-sky-950/70 px-2 py-0.5 text-[10px] font-bold tracking-wide text-sky-200 uppercase">
+                <Lock className="h-3 w-3 text-sky-400" />
+                <span>Master · View Only</span>
+              </span>
+              <span className="text-xs font-bold text-white sm:text-sm">{draft.title}</span>
+              {(draft.teamLevel || draft.season) && (
+                <span className="text-[11px] text-slate-400">
+                  {[draft.teamLevel, draft.season].filter(Boolean).join(' · ')}
+                </span>
+              )}
+            </div>
+          ) : (
+            <input
+              type="text"
+              aria-label="Playbook title"
+              value={draft.title}
+              onChange={(e) => mutateDraft((prev) => ({ ...prev, title: e.target.value }))}
+              className="w-44 rounded-lg border border-[#253D63] bg-[#0B172A] px-2.5 py-1 text-xs font-bold text-white outline-none focus:border-[#B91C1C] sm:w-56"
+            />
+          )}
 
           <div className="flex items-center rounded-lg border border-[#253D63] bg-[#0B172A] p-0.5">
             <button
@@ -665,18 +828,34 @@ export function PlaybookBuilderView({
             </button>
           </div>
 
-          <select
-            aria-label="Playbook brand profile"
-            value={draft.brandId}
-            onChange={(e) => mutateDraft((prev) => ({ ...prev, brandId: e.target.value }))}
-            className="rounded-lg border border-[#253D63] bg-[#0B172A] px-2 py-1 text-[11px] font-semibold text-slate-200 outline-none focus:border-[#B91C1C]"
-          >
-            {brands.map((b) => (
-              <option key={b.id} value={b.id}>
-                {b.name}
-              </option>
-            ))}
-          </select>
+          {isViewingMasterPlaybook ? (
+            <div className="flex items-center gap-1.5 rounded-lg border border-[#253D63] bg-[#0B172A] px-2 py-1">
+              <span
+                className="h-2.5 w-2.5 rounded-xs border border-white/25"
+                style={{ backgroundColor: draftDisplayBrand.primaryColor }}
+              />
+              <span
+                className="h-2.5 w-2.5 rounded-xs border border-white/25"
+                style={{ backgroundColor: draftDisplayBrand.accentColor }}
+              />
+              <span className="text-[11px] font-semibold text-slate-200">
+                {draftDisplayBrand.name}
+              </span>
+            </div>
+          ) : (
+            <select
+              aria-label="Playbook brand profile"
+              value={draft.brandId}
+              onChange={(e) => mutateDraft((prev) => ({ ...prev, brandId: e.target.value }))}
+              className="rounded-lg border border-[#253D63] bg-[#0B172A] px-2 py-1 text-[11px] font-semibold text-slate-200 outline-none focus:border-[#B91C1C]"
+            >
+              {brands.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                </option>
+              ))}
+            </select>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
@@ -688,6 +867,7 @@ export function PlaybookBuilderView({
           )}
 
           <button
+            id="btn-export-playbook-schedule-pdf"
             type="button"
             disabled={exportingPdf}
             onClick={() => void handleExportPdf(false)}
@@ -698,6 +878,7 @@ export function PlaybookBuilderView({
           </button>
 
           <button
+            id="btn-export-playbook-full-pdf"
             type="button"
             disabled={exportingPdf}
             onClick={() => void handleExportPdf(true)}
@@ -707,27 +888,87 @@ export function PlaybookBuilderView({
             <span className="hidden sm:inline">Full PDF</span>
           </button>
 
-          <button
-            type="button"
-            onClick={() => void handleGenerateFullDeck()}
-            className="flex items-center gap-1 rounded-lg border border-sky-500/40 bg-sky-950/50 px-2.5 py-1.5 text-[11px] font-semibold text-sky-200 hover:bg-sky-900/60 hover:text-white"
-          >
-            <Presentation className="h-3.5 w-3.5" />
-            <span className="hidden md:inline">Full Deck</span>
-          </button>
+          {isViewingMasterPlaybook ? (
+            <>
+              {fullPlaybookLinkedInstall && (
+                <button
+                  type="button"
+                  onClick={() => onOpenInstall(fullPlaybookLinkedInstall.id)}
+                  className="flex items-center gap-1 rounded-lg border border-sky-500/40 bg-sky-950/50 px-2.5 py-1.5 text-[11px] font-semibold text-sky-200 hover:bg-sky-900/60 hover:text-white"
+                >
+                  <ExternalLink className="h-3.5 w-3.5" />
+                  <span className="hidden md:inline">Open Full Deck</span>
+                </button>
+              )}
+              <button
+                id="btn-duplicate-master-playbook"
+                type="button"
+                disabled={duplicatingMaster}
+                onClick={() => void handleDuplicateMasterToEdit()}
+                className="flex items-center gap-1.5 rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-bold text-white shadow transition hover:bg-sky-500 disabled:opacity-60"
+              >
+                {duplicatingMaster ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Copy className="h-3.5 w-3.5" />
+                )}
+                <span>{duplicatingMaster ? 'Duplicating...' : 'Duplicate to Edit'}</span>
+              </button>
+            </>
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={() => void handleGenerateFullDeck()}
+                className="flex items-center gap-1 rounded-lg border border-sky-500/40 bg-sky-950/50 px-2.5 py-1.5 text-[11px] font-semibold text-sky-200 hover:bg-sky-900/60 hover:text-white"
+              >
+                <Presentation className="h-3.5 w-3.5" />
+                <span className="hidden md:inline">Full Deck</span>
+              </button>
 
-          <button
-            id="btn-save-playbook"
-            type="button"
-            disabled={saving}
-            onClick={() => void handleSave()}
-            className="flex items-center gap-1.5 rounded-lg bg-[#B91C1C] px-3 py-1.5 text-xs font-bold text-white shadow transition hover:bg-[#991B1B] disabled:opacity-60"
-          >
-            <Save className="h-3.5 w-3.5" />
-            <span>{saving ? 'Saving...' : dirty ? 'Save *' : 'Save'}</span>
-          </button>
+              <button
+                id="btn-save-playbook"
+                type="button"
+                disabled={saving}
+                onClick={() => void handleSave()}
+                className="flex items-center gap-1.5 rounded-lg bg-[#B91C1C] px-3 py-1.5 text-xs font-bold text-white shadow transition hover:bg-[#991B1B] disabled:opacity-60"
+              >
+                <Save className="h-3.5 w-3.5" />
+                <span>{saving ? 'Saving...' : dirty ? 'Save *' : 'Save'}</span>
+              </button>
+            </>
+          )}
         </div>
       </div>
+
+      {/* Read-Only Master Playbook Banner */}
+      {isViewingMasterPlaybook && (
+        <div
+          data-testid="banner-readonly-master-playbook"
+          className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-sky-500/35 bg-sky-950/45 px-4 py-2 text-xs text-sky-100"
+        >
+          <div className="flex items-center gap-2">
+            <Eye className="h-4 w-4 shrink-0 text-sky-400" />
+            <span>
+              <strong className="text-white">Read-Only Master Playbook.</strong> Browse
+              phases and the Season Matrix, open linked plays/decks, or export PDFs.
+              Duplicate this playbook to edit your own independent copy
+              {!hasLocalWorkspaceFolder
+                ? ' (saved in this session until you select a Local Folder).'
+                : '.'}
+            </span>
+          </div>
+          <button
+            type="button"
+            disabled={duplicatingMaster}
+            onClick={() => void handleDuplicateMasterToEdit()}
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-sky-400/50 bg-sky-600 px-3 py-1 text-[11px] font-semibold text-white transition hover:bg-sky-500 disabled:opacity-60"
+          >
+            <Copy className="h-3 w-3" />
+            <span>Duplicate to Edit</span>
+          </button>
+        </div>
+      )}
 
       {/* Main Content */}
       {viewMode === 'matrix' ? (
@@ -814,24 +1055,33 @@ export function PlaybookBuilderView({
           {/* Left Rail: Phases */}
           <aside className="flex shrink-0 flex-col border-b border-[#253D63] bg-[#0F223D] p-2.5 lg:w-64 lg:border-r lg:border-b-0">
             <div className="mb-2 flex items-center justify-between px-1">
-              <span className="text-[10px] font-bold tracking-widest text-slate-400 uppercase">
-                Install Phases
-              </span>
-              <button
-                id="btn-add-playbook-phase"
-                type="button"
-                onClick={() => {
-                  const next = addPhaseToPlaybook(draft);
-                  setDraft(next);
-                  setDirty(true);
-                  const created = next.phases[next.phases.length - 1];
-                  if (created) setActivePhaseId(created.id);
-                }}
-                className="flex items-center gap-1 rounded bg-[#B91C1C] px-2 py-1 text-[10px] font-bold text-white hover:bg-[#991B1B]"
-              >
-                <Plus className="h-3 w-3" />
-                <span>Add Phase</span>
-              </button>
+              <div className="flex items-center gap-1.5">
+                <span className="text-[10px] font-bold tracking-widest text-slate-400 uppercase">
+                  Install Phases
+                </span>
+                {isViewingMasterPlaybook && (
+                  <span className="rounded border border-sky-500/40 bg-sky-950/70 px-1.5 py-0.5 text-[9px] font-semibold text-sky-200">
+                    Read-Only
+                  </span>
+                )}
+              </div>
+              {!isViewingMasterPlaybook && (
+                <button
+                  id="btn-add-playbook-phase"
+                  type="button"
+                  onClick={() => {
+                    const next = addPhaseToPlaybook(draft);
+                    setDraft(next);
+                    setDirty(true);
+                    const created = next.phases[next.phases.length - 1];
+                    if (created) setActivePhaseId(created.id);
+                  }}
+                  className="flex items-center gap-1 rounded bg-[#B91C1C] px-2 py-1 text-[10px] font-bold text-white hover:bg-[#991B1B]"
+                >
+                  <Plus className="h-3 w-3" />
+                  <span>Add Phase</span>
+                </button>
+              )}
             </div>
 
             <div className="no-scrollbar flex flex-row gap-1.5 overflow-x-auto lg:flex-1 lg:flex-col lg:overflow-y-auto">
@@ -858,30 +1108,32 @@ export function PlaybookBuilderView({
                         {phase.targetDate ? ` · ${phase.targetDate}` : ''}
                       </div>
                     </button>
-                    <div className="hidden flex-col gap-0.5 lg:flex">
-                      <button
-                        type="button"
-                        disabled={idx === 0}
-                        aria-label={`Move ${phase.name} up`}
-                        onClick={() =>
-                          mutateDraft((prev) => reorderPlaybookPhases(prev, idx, idx - 1))
-                        }
-                        className="rounded p-0.5 text-slate-400 hover:bg-white/10 hover:text-white disabled:opacity-25"
-                      >
-                        <ArrowUp className="h-3 w-3" />
-                      </button>
-                      <button
-                        type="button"
-                        disabled={idx === draft.phases.length - 1}
-                        aria-label={`Move ${phase.name} down`}
-                        onClick={() =>
-                          mutateDraft((prev) => reorderPlaybookPhases(prev, idx, idx + 1))
-                        }
-                        className="rounded p-0.5 text-slate-400 hover:bg-white/10 hover:text-white disabled:opacity-25"
-                      >
-                        <ArrowDown className="h-3 w-3" />
-                      </button>
-                    </div>
+                    {!isViewingMasterPlaybook && (
+                      <div className="hidden flex-col gap-0.5 lg:flex">
+                        <button
+                          type="button"
+                          disabled={idx === 0}
+                          aria-label={`Move ${phase.name} up`}
+                          onClick={() =>
+                            mutateDraft((prev) => reorderPlaybookPhases(prev, idx, idx - 1))
+                          }
+                          className="rounded p-0.5 text-slate-400 hover:bg-white/10 hover:text-white disabled:opacity-25"
+                        >
+                          <ArrowUp className="h-3 w-3" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={idx === draft.phases.length - 1}
+                          aria-label={`Move ${phase.name} down`}
+                          onClick={() =>
+                            mutateDraft((prev) => reorderPlaybookPhases(prev, idx, idx + 1))
+                          }
+                          className="rounded p-0.5 text-slate-400 hover:bg-white/10 hover:text-white disabled:opacity-25"
+                        >
+                          <ArrowDown className="h-3 w-3" />
+                        </button>
+                      </div>
+                    )}
                   </div>
                 );
               })}
@@ -898,121 +1150,159 @@ export function PlaybookBuilderView({
               <div className="mx-auto max-w-4xl space-y-4">
                 {/* Phase Header Card */}
                 <div className="space-y-3 rounded-2xl border border-[#253D63] bg-[#0F223D] p-4 shadow-lg">
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div className="grid min-w-0 flex-1 grid-cols-1 gap-2 sm:grid-cols-3">
-                      <input
-                        type="text"
-                        aria-label="Phase name"
-                        value={activePhase.name}
-                        onChange={(e) =>
-                          mutateDraft((prev) => ({
-                            ...prev,
-                            phases: prev.phases.map((p) =>
-                              p.id === activePhase.id
-                                ? { ...p, name: e.target.value }
-                                : p,
-                            ),
-                          }))
-                        }
-                        className="rounded-lg border border-[#253D63] bg-[#0B172A] px-3 py-1.5 text-sm font-bold text-white outline-none focus:border-[#B91C1C]"
-                      />
-                      <input
-                        type="text"
-                        aria-label="Phase subtitle"
-                        value={activePhase.subtitle ?? ''}
-                        onChange={(e) =>
-                          mutateDraft((prev) => ({
-                            ...prev,
-                            phases: prev.phases.map((p) =>
-                              p.id === activePhase.id
-                                ? { ...p, subtitle: e.target.value }
-                                : p,
-                            ),
-                          }))
-                        }
-                        placeholder="Focus / Subtitle (optional)"
-                        className="rounded-lg border border-[#253D63] bg-[#0B172A] px-3 py-1.5 text-xs text-white outline-none focus:border-[#B91C1C]"
-                      />
-                      <div className="relative">
-                        <Calendar className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-                        <input
-                          type="text"
-                          aria-label="Target date"
-                          value={activePhase.targetDate ?? ''}
-                          onChange={(e) =>
-                            mutateDraft((prev) => ({
-                              ...prev,
-                              phases: prev.phases.map((p) =>
-                                p.id === activePhase.id
-                                  ? { ...p, targetDate: e.target.value }
-                                  : p,
-                              ),
-                            }))
-                          }
-                          placeholder="Target week / date"
-                          className="w-full rounded-lg border border-[#253D63] bg-[#0B172A] py-1.5 pr-2.5 pl-8 text-xs text-white outline-none focus:border-[#B91C1C]"
-                        />
+                  {isViewingMasterPlaybook ? (
+                    <>
+                      <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <h3 className="text-base font-bold text-white">{activePhase.name}</h3>
+                          {(activePhase.subtitle || activePhase.targetDate) && (
+                            <div className="flex flex-wrap items-center gap-3 text-xs text-slate-300">
+                              {activePhase.subtitle && <span>{activePhase.subtitle}</span>}
+                              {activePhase.targetDate && (
+                                <span className="inline-flex items-center gap-1 text-slate-400">
+                                  <Calendar className="h-3 w-3" />
+                                  <span>{activePhase.targetDate}</span>
+                                </span>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                        {activePhaseLinkedInstall && (
+                          <button
+                            type="button"
+                            onClick={() => onOpenInstall(activePhaseLinkedInstall.id)}
+                            className="flex items-center gap-1 rounded-lg border border-sky-500/40 bg-sky-950/50 px-2.5 py-1.5 text-[11px] font-semibold text-sky-200 hover:bg-sky-900/60"
+                          >
+                            <ExternalLink className="h-3 w-3" />
+                            <span>Open Deck</span>
+                          </button>
+                        )}
                       </div>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => void handleGeneratePhaseDeck(activePhase.id, true)}
-                        className="flex items-center gap-1.5 rounded-lg bg-[#B91C1C] px-3 py-1.5 text-[11px] font-bold text-white hover:bg-[#991B1B]"
-                      >
-                        <Presentation className="h-3.5 w-3.5" />
-                        <span>
-                          {activePhaseLinkedInstall
-                            ? 'Sync Install Deck'
-                            : 'Generate Install Deck'}
-                        </span>
-                      </button>
-
-                      {activePhaseLinkedInstall && (
-                        <button
-                          type="button"
-                          onClick={() => onOpenInstall(activePhaseLinkedInstall.id)}
-                          className="flex items-center gap-1 rounded-lg border border-sky-500/40 bg-sky-950/50 px-2.5 py-1.5 text-[11px] font-semibold text-sky-200 hover:bg-sky-900/60"
-                        >
-                          <ExternalLink className="h-3 w-3" />
-                          <span>Open Deck</span>
-                        </button>
+                      {activePhase.notes && (
+                        <p className="rounded-lg border border-[#253D63]/70 bg-[#0B172A]/60 px-3 py-2 text-xs whitespace-pre-wrap text-slate-300">
+                          {activePhase.notes}
+                        </p>
                       )}
+                    </>
+                  ) : (
+                    <>
+                      <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div className="grid min-w-0 flex-1 grid-cols-1 gap-2 sm:grid-cols-3">
+                          <input
+                            type="text"
+                            aria-label="Phase name"
+                            value={activePhase.name}
+                            onChange={(e) =>
+                              mutateDraft((prev) => ({
+                                ...prev,
+                                phases: prev.phases.map((p) =>
+                                  p.id === activePhase.id
+                                    ? { ...p, name: e.target.value }
+                                    : p,
+                                ),
+                              }))
+                            }
+                            className="rounded-lg border border-[#253D63] bg-[#0B172A] px-3 py-1.5 text-sm font-bold text-white outline-none focus:border-[#B91C1C]"
+                          />
+                          <input
+                            type="text"
+                            aria-label="Phase subtitle"
+                            value={activePhase.subtitle ?? ''}
+                            onChange={(e) =>
+                              mutateDraft((prev) => ({
+                                ...prev,
+                                phases: prev.phases.map((p) =>
+                                  p.id === activePhase.id
+                                    ? { ...p, subtitle: e.target.value }
+                                    : p,
+                                ),
+                              }))
+                            }
+                            placeholder="Focus / Subtitle (optional)"
+                            className="rounded-lg border border-[#253D63] bg-[#0B172A] px-3 py-1.5 text-xs text-white outline-none focus:border-[#B91C1C]"
+                          />
+                          <div className="relative">
+                            <Calendar className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                            <input
+                              type="text"
+                              aria-label="Target date"
+                              value={activePhase.targetDate ?? ''}
+                              onChange={(e) =>
+                                mutateDraft((prev) => ({
+                                  ...prev,
+                                  phases: prev.phases.map((p) =>
+                                    p.id === activePhase.id
+                                      ? { ...p, targetDate: e.target.value }
+                                      : p,
+                                  ),
+                                }))
+                              }
+                              placeholder="Target week / date"
+                              className="w-full rounded-lg border border-[#253D63] bg-[#0B172A] py-1.5 pr-2.5 pl-8 text-xs text-white outline-none focus:border-[#B91C1C]"
+                            />
+                          </div>
+                        </div>
 
-                      {draft.phases.length > 1 && (
-                        <button
-                          type="button"
-                          title="Delete phase"
-                          aria-label={`Delete ${activePhase.name}`}
-                          onClick={() => {
-                            const next = removePhaseFromPlaybook(draft, activePhase.id);
-                            setDraft(next);
-                            setDirty(true);
-                            setActivePhaseId(next.phases[0]?.id ?? null);
-                          }}
-                          className="rounded-lg border border-[#253D63] bg-[#0B172A] p-1.5 text-slate-400 hover:border-red-500/50 hover:text-red-300"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      )}
-                    </div>
-                  </div>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => void handleGeneratePhaseDeck(activePhase.id, true)}
+                            className="flex items-center gap-1.5 rounded-lg bg-[#B91C1C] px-3 py-1.5 text-[11px] font-bold text-white hover:bg-[#991B1B]"
+                          >
+                            <Presentation className="h-3.5 w-3.5" />
+                            <span>
+                              {activePhaseLinkedInstall
+                                ? 'Sync Install Deck'
+                                : 'Generate Install Deck'}
+                            </span>
+                          </button>
 
-                  <textarea
-                    rows={2}
-                    value={activePhase.notes ?? ''}
-                    onChange={(e) =>
-                      mutateDraft((prev) => ({
-                        ...prev,
-                        phases: prev.phases.map((p) =>
-                          p.id === activePhase.id ? { ...p, notes: e.target.value } : p,
-                        ),
-                      }))
-                    }
-                    placeholder="Phase coaching goals, practice schedule notes, or emphasis..."
-                    className="w-full rounded-lg border border-[#253D63] bg-[#0B172A] px-3 py-1.5 text-xs text-white placeholder-slate-500 outline-none focus:border-[#B91C1C]"
-                  />
+                          {activePhaseLinkedInstall && (
+                            <button
+                              type="button"
+                              onClick={() => onOpenInstall(activePhaseLinkedInstall.id)}
+                              className="flex items-center gap-1 rounded-lg border border-sky-500/40 bg-sky-950/50 px-2.5 py-1.5 text-[11px] font-semibold text-sky-200 hover:bg-sky-900/60"
+                            >
+                              <ExternalLink className="h-3 w-3" />
+                              <span>Open Deck</span>
+                            </button>
+                          )}
+
+                          {draft.phases.length > 1 && (
+                            <button
+                              type="button"
+                              title="Delete phase"
+                              aria-label={`Delete ${activePhase.name}`}
+                              onClick={() => {
+                                const next = removePhaseFromPlaybook(draft, activePhase.id);
+                                setDraft(next);
+                                setDirty(true);
+                                setActivePhaseId(next.phases[0]?.id ?? null);
+                              }}
+                              className="rounded-lg border border-[#253D63] bg-[#0B172A] p-1.5 text-slate-400 hover:border-red-500/50 hover:text-red-300"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      <textarea
+                        rows={2}
+                        value={activePhase.notes ?? ''}
+                        onChange={(e) =>
+                          mutateDraft((prev) => ({
+                            ...prev,
+                            phases: prev.phases.map((p) =>
+                              p.id === activePhase.id ? { ...p, notes: e.target.value } : p,
+                            ),
+                          }))
+                        }
+                        placeholder="Phase coaching goals, practice schedule notes, or emphasis..."
+                        className="w-full rounded-lg border border-[#253D63] bg-[#0B172A] px-3 py-1.5 text-xs text-white placeholder-slate-500 outline-none focus:border-[#B91C1C]"
+                      />
+                    </>
+                  )}
                 </div>
 
                 {/* Sections */}
@@ -1029,106 +1319,120 @@ export function PlaybookBuilderView({
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#253D63] bg-[#162C4E]/80 px-3.5 py-2.5">
                           <div className="flex min-w-0 items-center gap-2">
-                            <input
-                              type="text"
-                              aria-label="Section name"
-                              value={section.name}
-                              onChange={(e) =>
-                                mutateDraft((prev) => ({
-                                  ...prev,
-                                  phases: prev.phases.map((p) =>
-                                    p.id === activePhase.id
-                                      ? {
-                                          ...p,
-                                          sections: p.sections.map((s) =>
-                                            s.id === section.id
-                                              ? { ...s, name: e.target.value }
-                                              : s,
-                                          ),
-                                        }
-                                      : p,
-                                  ),
-                                }))
-                              }
-                              className="w-40 rounded border border-transparent bg-transparent px-1.5 py-0.5 text-sm font-bold text-white outline-none hover:border-[#253D63] focus:border-[#B91C1C] focus:bg-[#0B172A]"
-                            />
+                            {isViewingMasterPlaybook ? (
+                              <h4 className="px-1 py-0.5 text-sm font-bold text-white">
+                                {section.name}
+                              </h4>
+                            ) : (
+                              <input
+                                type="text"
+                                aria-label="Section name"
+                                value={section.name}
+                                onChange={(e) =>
+                                  mutateDraft((prev) => ({
+                                    ...prev,
+                                    phases: prev.phases.map((p) =>
+                                      p.id === activePhase.id
+                                        ? {
+                                            ...p,
+                                            sections: p.sections.map((s) =>
+                                              s.id === section.id
+                                                ? { ...s, name: e.target.value }
+                                                : s,
+                                            ),
+                                          }
+                                        : p,
+                                    ),
+                                  }))
+                                }
+                                className="w-40 rounded border border-transparent bg-transparent px-1.5 py-0.5 text-sm font-bold text-white outline-none hover:border-[#253D63] focus:border-[#B91C1C] focus:bg-[#0B172A]"
+                              />
+                            )}
                             <span className="rounded-full bg-[#0B172A] px-2 py-0.5 font-mono text-[10px] font-bold text-slate-300">
                               {validPlays.length}
                             </span>
                           </div>
 
-                          <div className="flex items-center gap-1">
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setPickerTarget({
-                                  phaseId: activePhase.id,
-                                  sectionId: section.id,
-                                  sectionName: section.name,
-                                })
-                              }
-                              className="flex items-center gap-1 rounded-lg bg-[#B91C1C] px-2.5 py-1 text-[11px] font-bold text-white hover:bg-[#991B1B]"
-                            >
-                              <Plus className="h-3 w-3" />
-                              <span>Add Plays</span>
-                            </button>
-                            <button
-                              type="button"
-                              disabled={sIdx === 0}
-                              aria-label={`Move ${section.name} up`}
-                              onClick={() =>
-                                mutateDraft((prev) =>
-                                  reorderPhaseSections(
-                                    prev,
-                                    activePhase.id,
-                                    sIdx,
-                                    sIdx - 1,
-                                  ),
-                                )
-                              }
-                              className="rounded p-1 text-slate-400 hover:bg-white/10 hover:text-white disabled:opacity-25"
-                            >
-                              <ArrowUp className="h-3.5 w-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              disabled={sIdx === activePhase.sections.length - 1}
-                              aria-label={`Move ${section.name} down`}
-                              onClick={() =>
-                                mutateDraft((prev) =>
-                                  reorderPhaseSections(
-                                    prev,
-                                    activePhase.id,
-                                    sIdx,
-                                    sIdx + 1,
-                                  ),
-                                )
-                              }
-                              className="rounded p-1 text-slate-400 hover:bg-white/10 hover:text-white disabled:opacity-25"
-                            >
-                              <ArrowDown className="h-3.5 w-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              aria-label={`Remove section ${section.name}`}
-                              onClick={() =>
-                                mutateDraft((prev) =>
-                                  removeSectionFromPhase(prev, activePhase.id, section.id),
-                                )
-                              }
-                              className="rounded p-1 text-slate-400 hover:bg-red-500/20 hover:text-red-300"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
-                          </div>
+                          {!isViewingMasterPlaybook && (
+                            <div className="flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setPickerTarget({
+                                    phaseId: activePhase.id,
+                                    sectionId: section.id,
+                                    sectionName: section.name,
+                                  })
+                                }
+                                className="flex items-center gap-1 rounded-lg bg-[#B91C1C] px-2.5 py-1 text-[11px] font-bold text-white hover:bg-[#991B1B]"
+                              >
+                                <Plus className="h-3 w-3" />
+                                <span>Add Plays</span>
+                              </button>
+                              <button
+                                type="button"
+                                disabled={sIdx === 0}
+                                aria-label={`Move ${section.name} up`}
+                                onClick={() =>
+                                  mutateDraft((prev) =>
+                                    reorderPhaseSections(
+                                      prev,
+                                      activePhase.id,
+                                      sIdx,
+                                      sIdx - 1,
+                                    ),
+                                  )
+                                }
+                                className="rounded p-1 text-slate-400 hover:bg-white/10 hover:text-white disabled:opacity-25"
+                              >
+                                <ArrowUp className="h-3.5 w-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                disabled={sIdx === activePhase.sections.length - 1}
+                                aria-label={`Move ${section.name} down`}
+                                onClick={() =>
+                                  mutateDraft((prev) =>
+                                    reorderPhaseSections(
+                                      prev,
+                                      activePhase.id,
+                                      sIdx,
+                                      sIdx + 1,
+                                    ),
+                                  )
+                                }
+                                className="rounded p-1 text-slate-400 hover:bg-white/10 hover:text-white disabled:opacity-25"
+                              >
+                                <ArrowDown className="h-3.5 w-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                aria-label={`Remove section ${section.name}`}
+                                onClick={() =>
+                                  mutateDraft((prev) =>
+                                    removeSectionFromPhase(prev, activePhase.id, section.id),
+                                  )
+                                }
+                                className="rounded p-1 text-slate-400 hover:bg-red-500/20 hover:text-red-300"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          )}
                         </div>
 
                         <div className="p-3">
                           {validPlays.length === 0 ? (
                             <p className="py-3 text-center text-[11px] text-slate-400">
-                              No plays scheduled in {section.name}. Click{' '}
-                              <strong className="text-slate-200">+ Add Plays</strong> to pick
-                              from the Master Library.
+                              {isViewingMasterPlaybook ? (
+                                <>No plays scheduled in {section.name}.</>
+                              ) : (
+                                <>
+                                  No plays scheduled in {section.name}. Click{' '}
+                                  <strong className="text-slate-200">+ Add Plays</strong> to pick
+                                  from the Master Library.
+                                </>
+                              )}
                             </p>
                           ) : (
                             <div className="space-y-2">
@@ -1161,105 +1465,116 @@ export function PlaybookBuilderView({
                                     </div>
                                   </div>
 
-                                  <div className="flex items-center gap-1">
-                                    <select
-                                      aria-label={`Move ${play.metadata.name} to phase or section`}
-                                      value={`${activePhase.id}::${section.id}`}
-                                      onChange={(e) => {
-                                        const [toPhaseId, toSectionId] =
-                                          e.target.value.split('::');
-                                        if (!toPhaseId || !toSectionId) return;
-                                        mutateDraft((prev) =>
-                                          movePlayBetweenSections(prev, {
-                                            playId: play.id,
-                                            fromPhaseId: activePhase.id,
-                                            fromSectionId: section.id,
-                                            toPhaseId,
-                                            toSectionId,
-                                          }),
-                                        );
-                                      }}
-                                      className="max-w-[140px] rounded border border-[#253D63] bg-[#0F223D] px-1.5 py-1 text-[10px] text-slate-200 outline-none"
-                                    >
-                                      {draft.phases.map((ph) => (
-                                        <optgroup key={ph.id} label={ph.name}>
-                                          {ph.sections.map((sec) => (
-                                            <option
-                                              key={sec.id}
-                                              value={`${ph.id}::${sec.id}`}
-                                            >
-                                              {ph.name} → {sec.name}
-                                            </option>
-                                          ))}
-                                        </optgroup>
-                                      ))}
-                                    </select>
-
+                                  {isViewingMasterPlaybook ? (
                                     <button
                                       type="button"
-                                      disabled={pIdx === 0}
-                                      aria-label={`Move ${play.metadata.name} up`}
-                                      onClick={() =>
-                                        mutateDraft((prev) =>
-                                          reorderPlaysInSection(
-                                            prev,
-                                            activePhase.id,
-                                            section.id,
-                                            pIdx,
-                                            pIdx - 1,
-                                          ),
-                                        )
-                                      }
-                                      className="rounded p-1 text-slate-400 hover:bg-white/10 hover:text-white disabled:opacity-25"
-                                    >
-                                      <ArrowUp className="h-3 w-3" />
-                                    </button>
-                                    <button
-                                      type="button"
-                                      disabled={pIdx === validPlays.length - 1}
-                                      aria-label={`Move ${play.metadata.name} down`}
-                                      onClick={() =>
-                                        mutateDraft((prev) =>
-                                          reorderPlaysInSection(
-                                            prev,
-                                            activePhase.id,
-                                            section.id,
-                                            pIdx,
-                                            pIdx + 1,
-                                          ),
-                                        )
-                                      }
-                                      className="rounded p-1 text-slate-400 hover:bg-white/10 hover:text-white disabled:opacity-25"
-                                    >
-                                      <ArrowDown className="h-3 w-3" />
-                                    </button>
-                                    <button
-                                      type="button"
-                                      title="Open in Play Editor"
-                                      aria-label={`Edit ${play.metadata.name}`}
                                       onClick={() => onOpenPlayInEditor(play.id)}
-                                      className="rounded p-1 text-sky-300 hover:bg-sky-950/60"
+                                      className="inline-flex items-center gap-1 rounded-lg border border-[#253D63] bg-[#0F223D] px-2.5 py-1 text-[11px] font-semibold text-sky-300 transition hover:border-sky-400/60 hover:text-sky-200"
                                     >
                                       <ExternalLink className="h-3 w-3" />
+                                      <span>View Play</span>
                                     </button>
-                                    <button
-                                      type="button"
-                                      aria-label={`Remove ${play.metadata.name} from ${section.name}`}
-                                      onClick={() =>
-                                        mutateDraft((prev) =>
-                                          removePlayFromPlaybookSection(
-                                            prev,
-                                            activePhase.id,
-                                            section.id,
-                                            play.id,
-                                          ),
-                                        )
-                                      }
-                                      className="rounded p-1 text-slate-400 hover:bg-red-500/20 hover:text-red-300"
-                                    >
-                                      <X className="h-3 w-3" />
-                                    </button>
-                                  </div>
+                                  ) : (
+                                    <div className="flex items-center gap-1">
+                                      <select
+                                        aria-label={`Move ${play.metadata.name} to phase or section`}
+                                        value={`${activePhase.id}::${section.id}`}
+                                        onChange={(e) => {
+                                          const [toPhaseId, toSectionId] =
+                                            e.target.value.split('::');
+                                          if (!toPhaseId || !toSectionId) return;
+                                          mutateDraft((prev) =>
+                                            movePlayBetweenSections(prev, {
+                                              playId: play.id,
+                                              fromPhaseId: activePhase.id,
+                                              fromSectionId: section.id,
+                                              toPhaseId,
+                                              toSectionId,
+                                            }),
+                                          );
+                                        }}
+                                        className="max-w-[140px] rounded border border-[#253D63] bg-[#0F223D] px-1.5 py-1 text-[10px] text-slate-200 outline-none"
+                                      >
+                                        {draft.phases.map((ph) => (
+                                          <optgroup key={ph.id} label={ph.name}>
+                                            {ph.sections.map((sec) => (
+                                              <option
+                                                key={sec.id}
+                                                value={`${ph.id}::${sec.id}`}
+                                              >
+                                                {ph.name} → {sec.name}
+                                              </option>
+                                            ))}
+                                          </optgroup>
+                                        ))}
+                                      </select>
+
+                                      <button
+                                        type="button"
+                                        disabled={pIdx === 0}
+                                        aria-label={`Move ${play.metadata.name} up`}
+                                        onClick={() =>
+                                          mutateDraft((prev) =>
+                                            reorderPlaysInSection(
+                                              prev,
+                                              activePhase.id,
+                                              section.id,
+                                              pIdx,
+                                              pIdx - 1,
+                                            ),
+                                          )
+                                        }
+                                        className="rounded p-1 text-slate-400 hover:bg-white/10 hover:text-white disabled:opacity-25"
+                                      >
+                                        <ArrowUp className="h-3 w-3" />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={pIdx === validPlays.length - 1}
+                                        aria-label={`Move ${play.metadata.name} down`}
+                                        onClick={() =>
+                                          mutateDraft((prev) =>
+                                            reorderPlaysInSection(
+                                              prev,
+                                              activePhase.id,
+                                              section.id,
+                                              pIdx,
+                                              pIdx + 1,
+                                            ),
+                                          )
+                                        }
+                                        className="rounded p-1 text-slate-400 hover:bg-white/10 hover:text-white disabled:opacity-25"
+                                      >
+                                        <ArrowDown className="h-3 w-3" />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        title="Open in Play Editor"
+                                        aria-label={`Edit ${play.metadata.name}`}
+                                        onClick={() => onOpenPlayInEditor(play.id)}
+                                        className="rounded p-1 text-sky-300 hover:bg-sky-950/60"
+                                      >
+                                        <ExternalLink className="h-3 w-3" />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        aria-label={`Remove ${play.metadata.name} from ${section.name}`}
+                                        onClick={() =>
+                                          mutateDraft((prev) =>
+                                            removePlayFromPlaybookSection(
+                                              prev,
+                                              activePhase.id,
+                                              section.id,
+                                              play.id,
+                                            ),
+                                          )
+                                        }
+                                        className="rounded p-1 text-slate-400 hover:bg-red-500/20 hover:text-red-300"
+                                      >
+                                        <X className="h-3 w-3" />
+                                      </button>
+                                    </div>
+                                  )}
                                 </div>
                               ))}
                             </div>
@@ -1270,7 +1585,7 @@ export function PlaybookBuilderView({
                   })}
 
                   {/* Add Section */}
-                  {addingSection ? (
+                  {!isViewingMasterPlaybook && (addingSection ? (
                     <form
                       onSubmit={(e) => {
                         e.preventDefault();
@@ -1316,7 +1631,7 @@ export function PlaybookBuilderView({
                       <Plus className="h-3.5 w-3.5" />
                       <span>Add Section to {activePhase.name}</span>
                     </button>
-                  )}
+                  ))}
                 </div>
               </div>
             )}
@@ -1325,7 +1640,7 @@ export function PlaybookBuilderView({
       )}
 
       {/* Multi-Select Play Picker Modal */}
-      {pickerTarget && pickerSection && (
+      {!isViewingMasterPlaybook && pickerTarget && pickerSection && (
         <InstallPlayPicker
           mode="multi"
           variant="modal"

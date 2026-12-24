@@ -71,7 +71,11 @@ export function App() {
     const currentInstall = selectedInstallId
       ? store.installs.find((i) => i.id === selectedInstallId)
       : undefined;
-    if (currentInstall && currentInstall.brandId !== brandId) {
+    const isMasterInstall =
+      Boolean(currentInstall) &&
+      store.isCoachView &&
+      store.masterInstallIds.has(currentInstall!.id);
+    if (currentInstall && !isMasterInstall && currentInstall.brandId !== brandId) {
       await store.saveInstall({ ...currentInstall, brandId }, { silent: true });
     }
   };
@@ -85,7 +89,11 @@ export function App() {
       const currentInstall = selectedInstallId
         ? store.installs.find((i) => i.id === selectedInstallId)
         : undefined;
-      if (currentInstall && currentInstall.brandId !== saved.id) {
+      const isMasterInstall =
+        Boolean(currentInstall) &&
+        store.isCoachView &&
+        store.masterInstallIds.has(currentInstall!.id);
+      if (currentInstall && !isMasterInstall && currentInstall.brandId !== saved.id) {
         await store.saveInstall({ ...currentInstall, brandId: saved.id }, { silent: true });
       }
     }
@@ -165,6 +173,7 @@ export function App() {
           filterOptions={filterOptions}
           isCoachView={store.isCoachView}
           masterPlayIds={store.masterPlayIds}
+          masterInstallIds={store.masterInstallIds}
           hasLocalWorkspaceFolder={store.hasLocalWorkspaceFolder}
           fsSupported={store.fsSupported}
           onSelectLocalFolder={() => void store.attachCoachLocalFolder()}
@@ -236,6 +245,10 @@ export function App() {
             onSaveInstall={store.saveInstall}
             onOpenInstall={handleOpenInstall}
             onOpenPlayInEditor={handleOpenPlayInEditor}
+            isCoachView={store.isCoachView}
+            masterPlaybookIds={store.masterPlaybookIds}
+            masterBrands={store.masterBrands}
+            hasLocalWorkspaceFolder={store.hasLocalWorkspaceFolder}
             onNotify={store.pushToast}
           />
         </Suspense>
@@ -261,6 +274,8 @@ export function App() {
             onOpenBrandsModal={() => setIsBrandModalOpen(true)}
             onOpenPlayInEditor={handleOpenPlayInEditor}
             isCoachView={store.isCoachView}
+            masterInstallIds={store.masterInstallIds}
+            masterBrands={store.masterBrands}
             hasLocalWorkspaceFolder={store.hasLocalWorkspaceFolder}
             ownerAccessToken={store.ownerAccessToken}
             googleOAuthClientId={store.googleSettings.clientId}

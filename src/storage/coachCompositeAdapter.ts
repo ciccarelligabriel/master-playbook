@@ -1,4 +1,5 @@
 import type {
+  BrandProfile,
   DefenseTemplate,
   FormationTemplate,
   InstallManifest,
@@ -24,8 +25,8 @@ function mergeById<T extends { id: string }>(master: T[], local: T[]): T[] {
 
 /**
  * Composite storage adapter for Coach View:
- * - Reads Master plays, formations, defenses, templates, and filter options from Google Drive (read-only)
- * - Reads/writes coach-owned installs, brands, custom play copies, and exports to the coach's local workspace
+ * - Reads Master plays, formations, defenses, templates, installs, playbooks, and filter options from Google Drive (read-only)
+ * - Reads/writes coach-owned installs, playbooks, brands, custom play copies, and exports to the coach's local workspace
  * - Refuses any attempt to overwrite or delete Master-owned items
  */
 export class CoachCompositeStorageAdapter implements PlaybookStorageAdapter {
@@ -38,6 +39,8 @@ export class CoachCompositeStorageAdapter implements PlaybookStorageAdapter {
   masterFormationIds = new Set<string>();
   masterDefenseIds = new Set<string>();
   masterTemplateIds = new Set<string>();
+  masterInstallIds = new Set<string>();
+  masterPlaybookIds = new Set<string>();
 
   constructor(
     masterReader: GoogleDriveMasterReader,
@@ -70,6 +73,14 @@ export class CoachCompositeStorageAdapter implements PlaybookStorageAdapter {
     return this.masterSnapshot;
   }
 
+  getMasterBrands(): BrandProfile[] {
+    return this.masterSnapshot?.config?.brands ?? [];
+  }
+
+  getMasterBrandLogoBlobs(): Record<string, Blob> {
+    return this.masterSnapshot?.brandLogos ?? {};
+  }
+
   async refreshMaster(): Promise<MasterDriveSnapshot> {
     const snap = await this.masterReader.loadMasterSnapshot();
     this.masterSnapshot = snap;
@@ -77,6 +88,8 @@ export class CoachCompositeStorageAdapter implements PlaybookStorageAdapter {
     this.masterFormationIds = new Set(snap.formations.map((f) => f.id));
     this.masterDefenseIds = new Set(snap.defenses.map((d) => d.id));
     this.masterTemplateIds = new Set(snap.templates.map((t) => t.id));
+    this.masterInstallIds = new Set(snap.installs.map((i) => i.id));
+    this.masterPlaybookIds = new Set(snap.playbooks.map((p) => p.id));
     return snap;
   }
 
@@ -230,26 +243,50 @@ export class CoachCompositeStorageAdapter implements PlaybookStorageAdapter {
   }
 
   async listInstalls(): Promise<InstallManifest[]> {
-    return this.localAdapter.listInstalls();
+    const local = await this.localAdapter.listInstalls();
+    const master = this.masterSnapshot?.installs ?? [];
+    return mergeById(master, local).sort(
+      (a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime(),
+    );
   }
 
   async saveInstall(install: InstallManifest): Promise<void> {
+    if (this.masterInstallIds.has(install.id)) {
+      throw new Error(
+        'Master installs are read-only in Coach View. Duplicate the install to edit a local copy.',
+      );
+    }
     await this.localAdapter.saveInstall(install);
   }
 
   async deleteInstall(installId: string): Promise<void> {
+    if (this.masterInstallIds.has(installId)) {
+      throw new Error('Master installs are read-only in Coach View and cannot be deleted.');
+    }
     await this.localAdapter.deleteInstall(installId);
   }
 
   async listPlaybooks(): Promise<PlaybookPlan[]> {
-    return this.localAdapter.listPlaybooks();
+    const local = await this.localAdapter.listPlaybooks();
+    const master = this.masterSnapshot?.playbooks ?? [];
+    return mergeById(master, local).sort(
+      (a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime(),
+    );
   }
 
   async savePlaybook(playbook: PlaybookPlan): Promise<void> {
+    if (this.masterPlaybookIds.has(playbook.id)) {
+      throw new Error(
+        'Master playbooks are read-only in Coach View. Duplicate the playbook to edit a local copy.',
+      );
+    }
     await this.localAdapter.savePlaybook(playbook);
   }
 
   async deletePlaybook(playbookId: string): Promise<void> {
+    if (this.masterPlaybookIds.has(playbookId)) {
+      throw new Error('Master playbooks are read-only in Coach View and cannot be deleted.');
+    }
     await this.localAdapter.deletePlaybook(playbookId);
   }
 
