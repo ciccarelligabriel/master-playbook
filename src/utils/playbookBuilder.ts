@@ -5,6 +5,7 @@ import type {
   PlayDocument,
   PlaybookBucketCategory,
   PlaybookConfig,
+  PlaybookGroupSlideTemplate,
   PlaybookPhase,
   PlaybookPlan,
   PlaybookSection,
@@ -12,9 +13,241 @@ import type {
 import { getPlayCategory } from './defaults';
 import {
   createCoverSlide,
+  createDiagramNotesSlide,
+  createDiagramSpotlightSlide,
+  createDualDiagramNotesSlide,
   createPlayCardSlide,
+  createPlayComparisonSlide,
+  createPlayGridSlide,
   createSectionDividerSlide,
+  createTripleDiagramNotesSlide,
 } from './installDeck';
+
+export const SUPPORTED_GROUP_TEMPLATE_SIZES = [1, 2, 3, 4, 6] as const;
+export type SupportedGroupTemplateSize = (typeof SUPPORTED_GROUP_TEMPLATE_SIZES)[number];
+
+export interface PlaybookSlideTemplateMeta {
+  id: Exclude<PlaybookGroupSlideTemplate, 'auto'>;
+  label: string;
+  shortLabel: string;
+  slotCount: SupportedGroupTemplateSize;
+  description: string;
+}
+
+export const PLAYBOOK_SLIDE_TEMPLATES: readonly PlaybookSlideTemplateMeta[] = [
+  {
+    id: 'play-card',
+    label: '1-Play Card',
+    shortLabel: '1-Play Card',
+    slotCount: 1,
+    description: 'Full-width play diagram with assignments and coaching points.',
+  },
+  {
+    id: 'diagram-notes',
+    label: '1-Diagram + Notes',
+    shortLabel: '1-Diag + Notes',
+    slotCount: 1,
+    description: 'Split diagram paired with teaching notes and emphasis box.',
+  },
+  {
+    id: 'diagram-spotlight',
+    label: '1-Diagram Spotlight',
+    shortLabel: 'Spotlight',
+    slotCount: 1,
+    description: 'Hero diagram with overview, landmarks, and alert cards.',
+  },
+  {
+    id: 'play-comparison',
+    label: '2-Play Comparison',
+    shortLabel: '2-Play Compare',
+    slotCount: 2,
+    description: 'Two plays side-by-side with formation captions and notes.',
+  },
+  {
+    id: 'dual-diagram-notes',
+    label: '2-Diagram + Notes',
+    shortLabel: '2-Diag + Notes',
+    slotCount: 2,
+    description: 'Two stacked diagrams paired with a teaching notes column.',
+  },
+  {
+    id: 'triple-diagram-notes',
+    label: '3-Diagram + Notes',
+    shortLabel: '3-Diag + Notes',
+    slotCount: 3,
+    description: 'Three diagrams across the top with progression notes & coach tip.',
+  },
+  {
+    id: 'play-grid-2x2',
+    label: '4-Play Grid (2×2)',
+    shortLabel: '2×2 Grid (4)',
+    slotCount: 4,
+    description: 'Four-play 2×2 grid with formation badges and side notes.',
+  },
+  {
+    id: 'play-grid-3x2',
+    label: '6-Play Grid (3×2)',
+    shortLabel: '3×2 Grid (6)',
+    slotCount: 6,
+    description: 'Six-play 3×2 grid with formation badges and footer summary.',
+  },
+] as const;
+
+export function getSlideTemplateMeta(
+  template?: PlaybookGroupSlideTemplate,
+): PlaybookSlideTemplateMeta | null {
+  if (!template || template === 'auto') return null;
+  return PLAYBOOK_SLIDE_TEMPLATES.find((t) => t.id === template) ?? null;
+}
+
+export function getDefaultTemplateForPlayCount(
+  count: number,
+): Exclude<PlaybookGroupSlideTemplate, 'auto'> {
+  if (count <= 1) return 'play-card';
+  if (count === 2) return 'play-comparison';
+  if (count === 3) return 'triple-diagram-notes';
+  if (count === 4) return 'play-grid-2x2';
+  return 'play-grid-3x2';
+}
+
+function partitionCountIntoSupportedSizes(n: number): SupportedGroupTemplateSize[] {
+  if (n <= 0) return [];
+  if (n === 1) return [1];
+  if (n === 2) return [2];
+  if (n === 3) return [3];
+  if (n === 4) return [4];
+  if (n === 5) return [3, 2];
+  if (n === 6) return [6];
+  if (n === 7) return [4, 3];
+  if (n === 8) return [4, 4];
+  if (n === 9) return [6, 3];
+  if (n === 10) return [6, 4];
+  return [6, ...partitionCountIntoSupportedSizes(n - 6)];
+}
+
+export function chunkPlayIdsForSlideSizes(
+  playIds: readonly string[],
+  fixedSlotCount?: SupportedGroupTemplateSize,
+): string[][] {
+  if (playIds.length === 0) return [];
+  if (fixedSlotCount) {
+    const out: string[][] = [];
+    for (let i = 0; i < playIds.length; i += fixedSlotCount) {
+      out.push(playIds.slice(i, i + fixedSlotCount));
+    }
+    return out;
+  }
+  const sizes = partitionCountIntoSupportedSizes(playIds.length);
+  const out: string[][] = [];
+  let cursor = 0;
+  for (const size of sizes) {
+    out.push(playIds.slice(cursor, cursor + size));
+    cursor += size;
+  }
+  return out;
+}
+
+export interface GroupSlidePlanSummary {
+  template: PlaybookGroupSlideTemplate;
+  templateMeta: PlaybookSlideTemplateMeta | null;
+  maxCapacity: SupportedGroupTemplateSize | null;
+  slideChunks: number[];
+  slideCount: number;
+  status: 'empty' | 'exact' | 'under' | 'splits';
+  badgeLabel: string;
+  canSplitGroup: boolean;
+}
+
+export function describeGroupSlidePlan(
+  section: PlaybookSection,
+  validPlayCount: number,
+): GroupSlidePlanSummary {
+  const template: PlaybookGroupSlideTemplate = section.slideTemplate ?? 'auto';
+  const templateMeta = getSlideTemplateMeta(template);
+  const maxCapacity = templateMeta?.slotCount ?? null;
+
+  if (validPlayCount === 0) {
+    return {
+      template,
+      templateMeta,
+      maxCapacity,
+      slideChunks: [],
+      slideCount: 0,
+      status: 'empty',
+      badgeLabel: templateMeta ? `0/${templateMeta.slotCount} slots` : '0 plays',
+      canSplitGroup: false,
+    };
+  }
+
+  const sizes = maxCapacity
+    ? chunkPlayIdsForSlideSizes(
+        Array.from({ length: validPlayCount }, (_, i) => String(i)),
+        maxCapacity,
+      ).map((c) => c.length)
+    : partitionCountIntoSupportedSizes(validPlayCount);
+
+  if (sizes.length > 1) {
+    return {
+      template,
+      templateMeta,
+      maxCapacity,
+      slideChunks: sizes,
+      slideCount: sizes.length,
+      status: 'splits',
+      badgeLabel: `Splits: ${sizes.join(' + ')} (${sizes.length} slides)`,
+      canSplitGroup: true,
+    };
+  }
+
+  if (templateMeta) {
+    const isExact = validPlayCount === templateMeta.slotCount;
+    return {
+      template,
+      templateMeta,
+      maxCapacity,
+      slideChunks: sizes,
+      slideCount: 1,
+      status: isExact ? 'exact' : 'under',
+      badgeLabel: `${validPlayCount}/${templateMeta.slotCount} · ${templateMeta.shortLabel}`,
+      canSplitGroup: false,
+    };
+  }
+
+  const autoId = getDefaultTemplateForPlayCount(validPlayCount);
+  const autoMeta = getSlideTemplateMeta(autoId)!;
+  return {
+    template,
+    templateMeta: null,
+    maxCapacity: null,
+    slideChunks: sizes,
+    slideCount: 1,
+    status: 'exact',
+    badgeLabel: autoMeta.shortLabel,
+    canSplitGroup: false,
+  };
+}
+
+function stripChunkSuffix(name: string): string {
+  return name.replace(/\s*\(\d+\/\d+\)\s*$/, '').trim() || name.trim();
+}
+
+function resolveTemplateForChunk(
+  requested: PlaybookGroupSlideTemplate | undefined,
+  chunkLength: number,
+): Exclude<PlaybookGroupSlideTemplate, 'auto'> {
+  const meta = getSlideTemplateMeta(requested);
+  if (meta) {
+    if (
+      chunkLength === meta.slotCount ||
+      meta.slotCount === 1 ||
+      (meta.id === 'play-grid-2x2' && chunkLength <= 4) ||
+      (meta.id === 'play-grid-3x2' && chunkLength <= 6)
+    ) {
+      return meta.id;
+    }
+  }
+  return getDefaultTemplateForPlayCount(chunkLength);
+}
 
 export type PlaybookStarterPreset = 'concept-starter' | 'single-bucket' | 'empty';
 
@@ -250,6 +483,7 @@ export function addSectionToPhase(
   phaseId: string,
   sectionName: string,
   conceptFilter?: string,
+  slideTemplate?: PlaybookGroupSlideTemplate,
 ): PlaybookPlan {
   const trimmed = sectionName.trim();
   if (!trimmed) return plan;
@@ -265,12 +499,97 @@ export function addSectionToPhase(
                 id: crypto.randomUUID(),
                 name: trimmed,
                 ...(conceptFilter?.trim() ? { conceptFilter: conceptFilter.trim() } : {}),
+                ...(slideTemplate && slideTemplate !== 'auto'
+                  ? { slideTemplate }
+                  : {}),
                 playIds: [],
               },
             ],
           }
         : phase,
     ),
+  };
+}
+
+export function setSectionSlideTemplate(
+  plan: PlaybookPlan,
+  phaseId: string,
+  sectionId: string,
+  slideTemplate: PlaybookGroupSlideTemplate,
+): PlaybookPlan {
+  return {
+    ...plan,
+    phases: plan.phases.map((phase) =>
+      phase.id === phaseId
+        ? {
+            ...phase,
+            sections: phase.sections.map((section) =>
+              section.id === sectionId
+                ? {
+                    ...section,
+                    slideTemplate: slideTemplate === 'auto' ? undefined : slideTemplate,
+                  }
+                : section,
+            ),
+          }
+        : phase,
+    ),
+  };
+}
+
+export function setSectionNotes(
+  plan: PlaybookPlan,
+  phaseId: string,
+  sectionId: string,
+  notes: string,
+): PlaybookPlan {
+  return {
+    ...plan,
+    phases: plan.phases.map((phase) =>
+      phase.id === phaseId
+        ? {
+            ...phase,
+            sections: phase.sections.map((section) =>
+              section.id === sectionId ? { ...section, notes } : section,
+            ),
+          }
+        : phase,
+    ),
+  };
+}
+
+export function splitSectionToMatchSlideTemplate(
+  plan: PlaybookPlan,
+  phaseId: string,
+  sectionId: string,
+): PlaybookPlan {
+  return {
+    ...plan,
+    phases: plan.phases.map((phase) => {
+      if (phase.id !== phaseId) return phase;
+      const idx = phase.sections.findIndex((s) => s.id === sectionId);
+      if (idx < 0) return phase;
+      const section = phase.sections[idx];
+      const meta = getSlideTemplateMeta(section.slideTemplate);
+      const chunks = chunkPlayIdsForSlideSizes(section.playIds, meta?.slotCount);
+      if (chunks.length <= 1) return phase;
+
+      const baseName = stripChunkSuffix(section.name);
+      const replacement: PlaybookSection[] = chunks.map((chunk, i) => ({
+        id: i === 0 ? section.id : crypto.randomUUID(),
+        name: `${baseName} (${i + 1}/${chunks.length})`,
+        ...(i === 0 && section.conceptFilter
+          ? { conceptFilter: section.conceptFilter }
+          : {}),
+        ...(i === 0 && section.notes ? { notes: section.notes } : {}),
+        slideTemplate: resolveTemplateForChunk(section.slideTemplate, chunk.length),
+        playIds: chunk,
+      }));
+
+      const nextSections = [...phase.sections];
+      nextSections.splice(idx, 1, ...replacement);
+      return { ...phase, sections: nextSections };
+    }),
   };
 }
 
@@ -798,12 +1117,16 @@ export type ApplyGatheredConceptsOptions =
   | {
       mode: 'into-bucket-grouped';
       targetBucketId: string;
+      slideTemplate?: PlaybookGroupSlideTemplate;
+      autoSplitToTemplates?: boolean;
       groups: Array<{ concept: string; playIds: string[] }>;
     }
   | {
       mode: 'into-bucket-combined';
       targetBucketId: string;
       combinedGroupName: string;
+      slideTemplate?: PlaybookGroupSlideTemplate;
+      autoSplitToTemplates?: boolean;
       groups: Array<{ concept: string; playIds: string[] }>;
     }
   | {
@@ -812,12 +1135,16 @@ export type ApplyGatheredConceptsOptions =
       bucketCategory?: PlaybookBucketCategory;
       targetDate?: string;
       combineIntoSingleGroup?: boolean;
+      slideTemplate?: PlaybookGroupSlideTemplate;
+      autoSplitToTemplates?: boolean;
       groups: Array<{ concept: string; playIds: string[] }>;
     }
   | {
       mode: 'new-buckets-per-concept';
       bucketCategory?: PlaybookBucketCategory;
       targetDate?: string;
+      slideTemplate?: PlaybookGroupSlideTemplate;
+      autoSplitToTemplates?: boolean;
       groups: Array<{ concept: string; playIds: string[] }>;
     };
 
@@ -835,6 +1162,52 @@ function mergeIds(existing: string[], incoming: string[]): { next: string[]; add
   return { next, added };
 }
 
+function expandGroupForTemplates(
+  concept: string,
+  playIds: string[],
+  slideTemplate?: PlaybookGroupSlideTemplate,
+  autoSplitToTemplates = true,
+  rememberConceptFilter = true,
+): PlaybookSection[] {
+  const explicitTemplate =
+    slideTemplate && slideTemplate !== 'auto' ? slideTemplate : undefined;
+
+  if (!autoSplitToTemplates) {
+    return [
+      {
+        id: crypto.randomUUID(),
+        name: concept,
+        ...(rememberConceptFilter ? { conceptFilter: concept } : {}),
+        ...(explicitTemplate ? { slideTemplate: explicitTemplate } : {}),
+        playIds,
+      },
+    ];
+  }
+
+  const meta = getSlideTemplateMeta(slideTemplate);
+  const chunks = chunkPlayIdsForSlideSizes(playIds, meta?.slotCount);
+  if (chunks.length <= 1) {
+    const resolved = explicitTemplate ?? getDefaultTemplateForPlayCount(playIds.length);
+    return [
+      {
+        id: crypto.randomUUID(),
+        name: concept,
+        ...(rememberConceptFilter ? { conceptFilter: concept } : {}),
+        ...(resolved ? { slideTemplate: resolved } : {}),
+        playIds,
+      },
+    ];
+  }
+
+  return chunks.map((chunk, idx) => ({
+    id: crypto.randomUUID(),
+    name: `${concept} (${idx + 1}/${chunks.length})`,
+    ...(rememberConceptFilter && idx === 0 ? { conceptFilter: concept } : {}),
+    slideTemplate: resolveTemplateForChunk(slideTemplate, chunk.length),
+    playIds: chunk,
+  }));
+}
+
 export function applyGatheredConceptsToPlaybook(
   plan: PlaybookPlan,
   opts: ApplyGatheredConceptsOptions,
@@ -850,6 +1223,7 @@ export function applyGatheredConceptsToPlaybook(
     return { plan, createdBucketIds: [], addedPlayCount: 0 };
   }
 
+  const autoSplit = opts.autoSplitToTemplates !== false;
   let addedPlayCount = 0;
   const createdBucketIds: string[] = [];
 
@@ -868,19 +1242,27 @@ export function applyGatheredConceptsToPlaybook(
           const existing = nextSections[existingIdx];
           const merged = mergeIds(existing.playIds, group.playIds);
           addedPlayCount += merged.added;
+          const updatedTemplate =
+            opts.slideTemplate && opts.slideTemplate !== 'auto'
+              ? opts.slideTemplate
+              : existing.slideTemplate;
           nextSections[existingIdx] = {
             ...existing,
             conceptFilter: existing.conceptFilter ?? group.concept,
+            ...(updatedTemplate ? { slideTemplate: updatedTemplate } : {}),
             playIds: merged.next,
           };
         } else {
           addedPlayCount += group.playIds.length;
-          nextSections.push({
-            id: crypto.randomUUID(),
-            name: group.concept,
-            conceptFilter: group.concept,
-            playIds: group.playIds,
-          });
+          nextSections.push(
+            ...expandGroupForTemplates(
+              group.concept,
+              group.playIds,
+              opts.slideTemplate,
+              autoSplit,
+              true,
+            ),
+          );
         }
       }
       return { ...bucket, sections: nextSections };
@@ -916,11 +1298,13 @@ export function applyGatheredConceptsToPlaybook(
         ...bucket,
         sections: [
           ...bucket.sections,
-          {
-            id: crypto.randomUUID(),
-            name: groupName,
-            playIds: combinedIds,
-          },
+          ...expandGroupForTemplates(
+            groupName,
+            combinedIds,
+            opts.slideTemplate,
+            autoSplit,
+            false,
+          ),
         ],
       };
     });
@@ -935,19 +1319,16 @@ export function applyGatheredConceptsToPlaybook(
     const bucketName =
       opts.bucketName.trim() || nonEmptyGroups.map((g) => g.concept).join(' / ');
     const sections: PlaybookSection[] = opts.combineIntoSingleGroup
-      ? [
-          {
-            id: crypto.randomUUID(),
-            name: bucketName,
-            playIds: Array.from(new Set(nonEmptyGroups.flatMap((g) => g.playIds))),
-          },
-        ]
-      : nonEmptyGroups.map((g) => ({
-          id: crypto.randomUUID(),
-          name: g.concept,
-          conceptFilter: g.concept,
-          playIds: g.playIds,
-        }));
+      ? expandGroupForTemplates(
+          bucketName,
+          Array.from(new Set(nonEmptyGroups.flatMap((g) => g.playIds))),
+          opts.slideTemplate,
+          autoSplit,
+          false,
+        )
+      : nonEmptyGroups.flatMap((g) =>
+          expandGroupForTemplates(g.concept, g.playIds, opts.slideTemplate, autoSplit, true),
+        );
 
     addedPlayCount = sections.reduce((sum, s) => sum + s.playIds.length, 0);
     const newBucket: PlaybookPhase = {
@@ -977,14 +1358,13 @@ export function applyGatheredConceptsToPlaybook(
       subtitle: '',
       targetDate: opts.targetDate ?? '',
       notes: '',
-      sections: [
-        {
-          id: crypto.randomUUID(),
-          name: g.concept,
-          conceptFilter: g.concept,
-          playIds: g.playIds,
-        },
-      ],
+      sections: expandGroupForTemplates(
+        g.concept,
+        g.playIds,
+        opts.slideTemplate,
+        autoSplit,
+        true,
+      ),
     };
     createdBucketIds.push(bucket.id);
     return bucket;
@@ -1068,6 +1448,8 @@ export interface MatrixGroupColumn {
   sectionId: string;
   sectionName: string;
   conceptFilter?: string;
+  slideTemplate?: PlaybookGroupSlideTemplate;
+  slidePlan: GroupSlidePlanSummary;
   playIds: string[];
 }
 
@@ -1077,18 +1459,21 @@ export interface MatrixBucketColumn {
   bucketCategory?: PlaybookBucketCategory;
   targetDate?: string;
   totalPlays: number;
+  slideCount: number;
   groups: MatrixGroupColumn[];
 }
 
 export interface FormationConceptMatrix {
   formations: string[];
   buckets: MatrixBucketColumn[];
+  totalSlides: number;
   getPlaysForBucketCell: (formation: string, bucketId: string) => PlayDocument[];
   getPlaysForGroupCell: (
     formation: string,
     bucketId: string,
     sectionId: string,
   ) => PlayDocument[];
+  getFormationPlayCount: (formation: string) => number;
 }
 
 export function buildFormationConceptMatrix(
@@ -1099,10 +1484,12 @@ export function buildFormationConceptMatrix(
 
   const bucketPlayLookup = new Map<string, PlayDocument[]>();
   const groupPlayLookup = new Map<string, PlayDocument[]>();
+  const allUniquePlays = new Map<string, PlayDocument>();
 
   const buckets: MatrixBucketColumn[] = plan.phases.map((phase) => {
     const bucketSeen = new Set<string>();
     const bucketPlays: PlayDocument[] = [];
+    let slideCount = 0;
 
     const groups: MatrixGroupColumn[] = phase.sections.map((section) => {
       const validPlays = section.playIds
@@ -1112,6 +1499,7 @@ export function buildFormationConceptMatrix(
       groupPlayLookup.set(`${phase.id}::${section.id}`, validPlays);
 
       for (const play of validPlays) {
+        allUniquePlays.set(play.id, play);
         if (!bucketSeen.has(play.id)) {
           bucketSeen.add(play.id);
           bucketPlays.push(play);
@@ -1125,10 +1513,15 @@ export function buildFormationConceptMatrix(
         }
       }
 
+      const slidePlan = describeGroupSlidePlan(section, validPlays.length);
+      slideCount += slidePlan.slideCount;
+
       return {
         sectionId: section.id,
         sectionName: section.name,
         conceptFilter: section.conceptFilter,
+        slideTemplate: section.slideTemplate,
+        slidePlan,
         playIds: validPlays.map((p) => p.id),
       };
     });
@@ -1141,9 +1534,13 @@ export function buildFormationConceptMatrix(
       bucketCategory: phase.bucketCategory,
       targetDate: phase.targetDate,
       totalPlays: bucketPlays.length,
+      slideCount,
       groups,
     };
   });
+
+  const totalSlides = buckets.reduce((sum, b) => sum + b.slideCount, 0);
+  const allUniquePlayList = Array.from(allUniquePlays.values());
 
   const getPlaysForBucketCell = (formation: string, bucketId: string): PlayDocument[] => {
     const list = bucketPlayLookup.get(bucketId) ?? [];
@@ -1159,11 +1556,16 @@ export function buildFormationConceptMatrix(
     return list.filter((play) => playMatchesFormation(play, formation));
   };
 
+  const getFormationPlayCount = (formation: string): number =>
+    allUniquePlayList.filter((play) => playMatchesFormation(play, formation)).length;
+
   return {
     formations,
     buckets,
+    totalSlides,
     getPlaysForBucketCell,
     getPlaysForGroupCell,
+    getFormationPlayCount,
   };
 }
 
@@ -1214,6 +1616,147 @@ export function getPlaybookStats(
   };
 }
 
+export function buildSlidesForPlaybookSection(opts: {
+  bucket: PlaybookPhase;
+  section: PlaybookSection;
+  playsById: Record<string, PlayDocument>;
+}): InstallSlide[] {
+  const { bucket, section, playsById } = opts;
+  const validIds = section.playIds.filter((id) => Boolean(playsById[id]));
+  if (validIds.length === 0) return [];
+
+  const meta = getSlideTemplateMeta(section.slideTemplate);
+  const chunks = chunkPlayIdsForSlideSizes(validIds, meta?.slotCount);
+  const notes = section.notes?.trim() ?? '';
+  const badge = bucket.bucketCategory ?? bucket.name;
+
+  return chunks.map((chunkIds, idx) => {
+    const slideTitle =
+      chunks.length > 1 ? `${section.name} (${idx + 1}/${chunks.length})` : section.name;
+    const effectiveTemplate = resolveTemplateForChunk(
+      section.slideTemplate,
+      chunkIds.length,
+    );
+    const captionFor = (playId: string) => {
+      const p = playsById[playId];
+      return p ? getPrimaryFormationLabel(p) : '';
+    };
+    const badgeOverrides: Record<string, string> = {};
+    for (const id of chunkIds) {
+      const label = captionFor(id);
+      if (label && label !== 'Unassigned') badgeOverrides[id] = label;
+    }
+
+    if (effectiveTemplate === 'play-card') {
+      const card = createPlayCardSlide(chunkIds[0]);
+      if (notes) {
+        card.coachingPointsOverride = notes;
+      }
+      return card;
+    }
+
+    if (effectiveTemplate === 'diagram-notes') {
+      const play = playsById[chunkIds[0]];
+      const fallbackNotes = play?.metadata.coachingPoints?.trim() ?? '';
+      return {
+        ...createDiagramNotesSlide(chunkIds[0], slideTitle),
+        subtitle: bucket.name,
+        badge,
+        bodyText: notes || fallbackNotes,
+      };
+    }
+
+    if (effectiveTemplate === 'diagram-spotlight') {
+      const play = playsById[chunkIds[0]];
+      const fallbackSummary = play?.metadata.coachingPoints?.trim() ?? '';
+      return {
+        ...createDiagramSpotlightSlide(chunkIds[0], slideTitle),
+        subtitle: bucket.name,
+        badge,
+        summaryText: notes || fallbackSummary,
+      };
+    }
+
+    if (effectiveTemplate === 'play-comparison') {
+      const leftId = chunkIds[0] ?? '';
+      const rightId = chunkIds[1] ?? '';
+      return {
+        ...createPlayComparisonSlide(leftId, rightId, slideTitle),
+        subtitle: bucket.name,
+        badge,
+        leftCaption: captionFor(leftId),
+        leftBadgeOverride: badgeOverrides[leftId],
+        rightCaption: captionFor(rightId),
+        rightBadgeOverride: badgeOverrides[rightId],
+        comparisonNotes: notes,
+      };
+    }
+
+    if (effectiveTemplate === 'dual-diagram-notes') {
+      const topId = chunkIds[0] ?? '';
+      const bottomId = chunkIds[1] ?? '';
+      return {
+        ...createDualDiagramNotesSlide(topId, bottomId, slideTitle),
+        subtitle: bucket.name,
+        badge,
+        topCaption: captionFor(topId),
+        bottomCaption: captionFor(bottomId),
+        bodyText: notes,
+      };
+    }
+
+    if (effectiveTemplate === 'triple-diagram-notes') {
+      const id0 = chunkIds[0] ?? '';
+      const id1 = chunkIds[1] ?? '';
+      const id2 = chunkIds[2] ?? '';
+      const base = createTripleDiagramNotesSlide(id0, id1, id2, slideTitle);
+      return {
+        ...base,
+        subtitle: bucket.name,
+        badge,
+        slots: [
+          { playId: id0, caption: captionFor(id0) },
+          { playId: id1, caption: captionFor(id1) },
+          { playId: id2, caption: captionFor(id2) },
+        ],
+        bodyText: notes,
+      };
+    }
+
+    const gridLayout = effectiveTemplate === 'play-grid-3x2' ? '3x2' : '2x2';
+    return {
+      ...createPlayGridSlide(gridLayout, slideTitle, chunkIds),
+      subtitle: bucket.name,
+      badge,
+      cardBadgeOverrides: badgeOverrides,
+      ...(notes ? { notesHeading: 'Concept Notes', notesText: notes } : {}),
+    };
+  });
+}
+
+export function generatePreviewSlidesForSection(opts: {
+  plan: PlaybookPlan;
+  bucket: PlaybookPhase;
+  section: PlaybookSection;
+  playsById: Record<string, PlayDocument>;
+}): { manifest: InstallManifest; slides: InstallSlide[] } {
+  const { plan, bucket, section, playsById } = opts;
+  const now = new Date().toISOString();
+  const slides = buildSlidesForPlaybookSection({ bucket, section, playsById });
+  const manifest: InstallManifest = {
+    schemaVersion: 1,
+    id: `preview-${bucket.id}-${section.id}`,
+    title: `${plan.title} — ${bucket.name}`,
+    teamLevel: plan.teamLevel,
+    brandId: plan.brandId,
+    seasonDate: plan.season,
+    slides,
+    createdAt: now,
+    updatedAt: now,
+  };
+  return { manifest, slides };
+}
+
 export function generateInstallManifestFromPhase(opts: {
   plan: PlaybookPlan;
   phase: PlaybookPhase;
@@ -1244,9 +1787,7 @@ export function generateInstallManifestFromPhase(opts: {
       badge: phase.name,
     });
 
-    for (const playId of validIds) {
-      slides.push(createPlayCardSlide(playId));
-    }
+    slides.push(...buildSlidesForPlaybookSection({ bucket: phase, section, playsById }));
   }
 
   return {
@@ -1312,9 +1853,7 @@ export function generateInstallManifestFromPlaybook(opts: {
         badge: phase.name,
       });
 
-      for (const playId of validIds) {
-        slides.push(createPlayCardSlide(playId));
-      }
+      slides.push(...buildSlidesForPlaybookSection({ bucket: phase, section, playsById }));
     }
   }
 

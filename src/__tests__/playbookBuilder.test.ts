@@ -8,8 +8,11 @@ import {
   addSectionToPhase,
   applyGatheredConceptsToPlaybook,
   buildFormationConceptMatrix,
+  buildSlidesForPlaybookSection,
+  chunkPlayIdsForSlideSizes,
   countUnsyncedPlaysForGroup,
   createNewPlaybookPlan,
+  describeGroupSlidePlan,
   gatherConceptVariations,
   generateInstallManifestFromPhase,
   generateInstallManifestFromPlaybook,
@@ -20,6 +23,9 @@ import {
   playMatchesFormation,
   reorderPlaybookPhases,
   reorderPlaysInSection,
+  setSectionNotes,
+  setSectionSlideTemplate,
+  splitSectionToMatchSlideTemplate,
   syncConceptGroupFromLibrary,
 } from '../utils/playbookBuilder';
 
@@ -302,6 +308,13 @@ describe('playbookBuilder', () => {
     );
     const matrix = buildFormationConceptMatrix(synced.plan, playsById);
     expect(matrix.formations).toEqual(['Trips', 'Twins', 'Bunch']);
+    // Stretch originally got play-comparison (2 slots); syncing a 3rd play splits it into 2+1 slides
+    expect(matrix.totalSlides).toBe(4);
+    expect(matrix.buckets[0].slideCount).toBe(4);
+    expect(matrix.buckets[0].groups[0].slidePlan.status).toBe('splits');
+    expect(matrix.buckets[0].groups[0].slidePlan.slideChunks).toEqual([2, 1]);
+    expect(matrix.getFormationPlayCount('Trips')).toBe(2);
+    expect(matrix.getFormationPlayCount('Twins')).toBe(1);
     const tripsStretchCell = matrix.getPlaysForGroupCell(
       'Trips',
       bucketId,
@@ -365,5 +378,238 @@ describe('playbookBuilder', () => {
 
     const fullManifest = generateInstallManifestFromPlaybook({ plan, playsById });
     expect(fullManifest.slides).toHaveLength(7);
+  });
+
+  it('partitions play counts into supported slide template sizes (1, 2, 3, 4, 6) and describes group plans', () => {
+    const ids = (n: number) => Array.from({ length: n }, (_, i) => `p${i + 1}`);
+    expect(chunkPlayIdsForSlideSizes(ids(0)).map((c) => c.length)).toEqual([]);
+    expect(chunkPlayIdsForSlideSizes(ids(1)).map((c) => c.length)).toEqual([1]);
+    expect(chunkPlayIdsForSlideSizes(ids(2)).map((c) => c.length)).toEqual([2]);
+    expect(chunkPlayIdsForSlideSizes(ids(3)).map((c) => c.length)).toEqual([3]);
+    expect(chunkPlayIdsForSlideSizes(ids(4)).map((c) => c.length)).toEqual([4]);
+    expect(chunkPlayIdsForSlideSizes(ids(5)).map((c) => c.length)).toEqual([3, 2]);
+    expect(chunkPlayIdsForSlideSizes(ids(6)).map((c) => c.length)).toEqual([6]);
+    expect(chunkPlayIdsForSlideSizes(ids(7)).map((c) => c.length)).toEqual([4, 3]);
+    expect(chunkPlayIdsForSlideSizes(ids(8)).map((c) => c.length)).toEqual([4, 4]);
+    expect(chunkPlayIdsForSlideSizes(ids(9)).map((c) => c.length)).toEqual([6, 3]);
+    expect(chunkPlayIdsForSlideSizes(ids(10)).map((c) => c.length)).toEqual([6, 4]);
+    expect(chunkPlayIdsForSlideSizes(ids(11)).map((c) => c.length)).toEqual([6, 3, 2]);
+    expect(chunkPlayIdsForSlideSizes(ids(12)).map((c) => c.length)).toEqual([6, 6]);
+
+    // Fixed capacity chunking
+    expect(chunkPlayIdsForSlideSizes(ids(6), 3).map((c) => c.length)).toEqual([3, 3]);
+    expect(chunkPlayIdsForSlideSizes(ids(5), 4).map((c) => c.length)).toEqual([4, 1]);
+
+    expect(
+      describeGroupSlidePlan({ id: 's1', name: 'Stretch', playIds: [] }, 0).status,
+    ).toBe('empty');
+    expect(
+      describeGroupSlidePlan(
+        { id: 's2', name: 'Stretch', slideTemplate: 'triple-diagram-notes', playIds: ids(3) },
+        3,
+      ).status,
+    ).toBe('exact');
+    expect(
+      describeGroupSlidePlan(
+        { id: 's3', name: 'Stretch', slideTemplate: 'triple-diagram-notes', playIds: ids(2) },
+        2,
+      ).status,
+    ).toBe('under');
+    const fivePlan = describeGroupSlidePlan(
+      { id: 's4', name: 'Stretch', playIds: ids(5) },
+      5,
+    );
+    expect(fivePlan.status).toBe('splits');
+    expect(fivePlan.canSplitGroup).toBe(true);
+    expect(fivePlan.slideChunks).toEqual([3, 2]);
+  });
+
+  it('splits oversized groups and auto-splits gathered concepts to match slide capacities', () => {
+    let plan = createNewPlaybookPlan({ title: 'Templates', starterPreset: 'single-bucket' });
+    const bucketId = plan.phases[0].id;
+    plan = addSectionToPhase(plan, bucketId, 'Stretch', 'Stretch');
+    const secId = plan.phases[0].sections[0].id;
+    plan = addPlaysToPlaybookSection(plan, bucketId, secId, [
+      'p1',
+      'p2',
+      'p3',
+      'p4',
+      'p5',
+    ]);
+
+    // Auto split 5 -> 3 (triple-diagram-notes) + 2 (play-comparison)
+    const splitAuto = splitSectionToMatchSlideTemplate(plan, bucketId, secId);
+    expect(splitAuto.phases[0].sections.map((s) => s.name)).toEqual([
+      'Stretch (1/2)',
+      'Stretch (2/2)',
+    ]);
+    expect(splitAuto.phases[0].sections.map((s) => s.slideTemplate)).toEqual([
+      'triple-diagram-notes',
+      'play-comparison',
+    ]);
+    expect(splitAuto.phases[0].sections.map((s) => s.playIds.length)).toEqual([3, 2]);
+
+    // Re-split does not double-append suffix; fixed 3-diagram template splits 6 -> 3 + 3
+    let sixPlan = setSectionSlideTemplate(plan, bucketId, secId, 'triple-diagram-notes');
+    sixPlan = addPlaysToPlaybookSection(sixPlan, bucketId, secId, ['p6']);
+    const splitSix = splitSectionToMatchSlideTemplate(sixPlan, bucketId, secId);
+    expect(splitSix.phases[0].sections.map((s) => s.playIds.length)).toEqual([3, 3]);
+    expect(splitSix.phases[0].sections.map((s) => s.slideTemplate)).toEqual([
+      'triple-diagram-notes',
+      'triple-diagram-notes',
+    ]);
+
+    // Gather concepts with auto-split enabled
+    const gathered5 = applyGatheredConceptsToPlaybook(
+      createNewPlaybookPlan({ title: 'Gather Split', starterPreset: 'empty' }),
+      {
+        mode: 'new-combined-bucket',
+        bucketName: 'Run Series',
+        autoSplitToTemplates: true,
+        groups: [{ concept: 'Stretch', playIds: ['p1', 'p2', 'p3', 'p4', 'p5'] }],
+      },
+    );
+    expect(gathered5.plan.phases[0].sections.map((s) => s.name)).toEqual([
+      'Stretch (1/2)',
+      'Stretch (2/2)',
+    ]);
+    expect(gathered5.plan.phases[0].sections.map((s) => s.playIds.length)).toEqual([3, 2]);
+
+    // Gather concepts with fixed triple-diagram-notes on 6 plays -> 3 + 3
+    const gathered6 = applyGatheredConceptsToPlaybook(
+      createNewPlaybookPlan({ title: 'Gather Fixed', starterPreset: 'empty' }),
+      {
+        mode: 'new-combined-bucket',
+        bucketName: 'Run Series',
+        slideTemplate: 'triple-diagram-notes',
+        autoSplitToTemplates: true,
+        groups: [{ concept: 'Jet', playIds: ['p1', 'p2', 'p3', 'p4', 'p5', 'p6'] }],
+      },
+    );
+    expect(gathered6.plan.phases[0].sections.map((s) => s.playIds.length)).toEqual([3, 3]);
+    expect(gathered6.plan.phases[0].sections.every((s) => s.slideTemplate === 'triple-diagram-notes')).toBe(true);
+  });
+
+  it('emits unified slide templates (1, 2, 3, 4, 6) with formation captions and notes', () => {
+    const plays = ['Trips', 'Twins', 'Bunch', 'Empty', 'Ace', 'Pistol'].map((fmt, idx) =>
+      makePlay({
+        id: `u${idx + 1}`,
+        name: `${fmt} Stretch`,
+        formationName: fmt,
+        conceptTags: ['Stretch'],
+      }),
+    );
+    const playsById = Object.fromEntries(plays.map((p) => [p.id, p]));
+    let plan = createNewPlaybookPlan({ title: 'Unified Slides', starterPreset: 'single-bucket' });
+    const bucket = plan.phases[0];
+
+    // 1 play -> play-card, diagram-notes, diagram-spotlight
+    const s1Card = buildSlidesForPlaybookSection({
+      bucket,
+      section: { id: 's1', name: 'Single', playIds: ['u1'], notes: 'Edge track' },
+      playsById,
+    });
+    expect(s1Card).toHaveLength(1);
+    expect(s1Card[0].type).toBe('play-card');
+
+    const s1Notes = buildSlidesForPlaybookSection({
+      bucket,
+      section: { id: 's1n', name: 'Single Notes', slideTemplate: 'diagram-notes', playIds: ['u1'], notes: 'Hit C gap' },
+      playsById,
+    });
+    expect(s1Notes[0].type).toBe('diagram-notes');
+    if (s1Notes[0].type === 'diagram-notes') {
+      expect(s1Notes[0].bodyText).toBe('Hit C gap');
+    }
+
+    const s1Spot = buildSlidesForPlaybookSection({
+      bucket,
+      section: { id: 's1s', name: 'Spotlight', slideTemplate: 'diagram-spotlight', playIds: ['u1'], notes: 'Key rule' },
+      playsById,
+    });
+    expect(s1Spot[0].type).toBe('diagram-spotlight');
+
+    // 2 plays -> play-comparison & dual-diagram-notes
+    const s2Comp = buildSlidesForPlaybookSection({
+      bucket,
+      section: { id: 's2', name: 'Compare', playIds: ['u1', 'u2'], notes: 'Same block rule' },
+      playsById,
+    });
+    expect(s2Comp[0].type).toBe('play-comparison');
+    if (s2Comp[0].type === 'play-comparison') {
+      expect(s2Comp[0].leftCaption).toBe('Trips');
+      expect(s2Comp[0].rightCaption).toBe('Twins');
+      expect(s2Comp[0].comparisonNotes).toBe('Same block rule');
+    }
+
+    const s2Dual = buildSlidesForPlaybookSection({
+      bucket,
+      section: { id: 's2d', name: 'Dual', slideTemplate: 'dual-diagram-notes', playIds: ['u1', 'u2'], notes: 'Stacked notes' },
+      playsById,
+    });
+    expect(s2Dual[0].type).toBe('dual-diagram-notes');
+
+    // 3 plays -> triple-diagram-notes
+    plan = addSectionToPhase(plan, bucket.id, 'Triple Stretch');
+    const sec3Id = plan.phases[0].sections[0].id;
+    plan = addPlaysToPlaybookSection(plan, bucket.id, sec3Id, ['u1', 'u2', 'u3']);
+    plan = setSectionNotes(plan, bucket.id, sec3Id, 'All 3 run outside zone');
+    const s3 = buildSlidesForPlaybookSection({
+      bucket: plan.phases[0],
+      section: plan.phases[0].sections[0],
+      playsById,
+    });
+    expect(s3).toHaveLength(1);
+    expect(s3[0].type).toBe('triple-diagram-notes');
+    if (s3[0].type === 'triple-diagram-notes') {
+      expect(s3[0].slots.map((slot) => slot.caption)).toEqual(['Trips', 'Twins', 'Bunch']);
+      expect(s3[0].bodyText).toBe('All 3 run outside zone');
+    }
+
+    // 4 plays -> play-grid 2x2
+    const s4 = buildSlidesForPlaybookSection({
+      bucket,
+      section: { id: 's4', name: 'Four Pack', playIds: ['u1', 'u2', 'u3', 'u4'], notes: '2x2 notes' },
+      playsById,
+    });
+    expect(s4[0].type).toBe('play-grid');
+    if (s4[0].type === 'play-grid') {
+      expect(s4[0].gridLayout).toBe('2x2');
+      expect(s4[0].cardBadgeOverrides).toEqual({
+        u1: 'Trips',
+        u2: 'Twins',
+        u3: 'Bunch',
+        u4: 'Empty',
+      });
+      expect(s4[0].notesText).toBe('2x2 notes');
+    }
+
+    // 6 plays -> play-grid 3x2
+    const s6 = buildSlidesForPlaybookSection({
+      bucket,
+      section: {
+        id: 's6',
+        name: 'Six Pack',
+        playIds: ['u1', 'u2', 'u3', 'u4', 'u5', 'u6'],
+      },
+      playsById,
+    });
+    expect(s6[0].type).toBe('play-grid');
+    if (s6[0].type === 'play-grid') {
+      expect(s6[0].gridLayout).toBe('3x2');
+      expect(Object.keys(s6[0].cardBadgeOverrides ?? {})).toHaveLength(6);
+    }
+
+    // Verify manifest uses unified slide template instead of flat 1-play cards
+    const manifest = generateInstallManifestFromPhase({
+      plan,
+      phase: plan.phases[0],
+      playsById,
+    });
+    expect(manifest.slides.map((s) => s.type)).toEqual([
+      'cover',
+      'section-divider',
+      'triple-diagram-notes',
+    ]);
   });
 });

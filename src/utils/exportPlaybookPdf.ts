@@ -3,6 +3,7 @@ import { getPlayCategory } from './defaults';
 import { sanitizePdfFileName } from './exportInstallPdf';
 import {
   buildFormationConceptMatrix,
+  describeGroupSlidePlan,
   generateInstallManifestFromPlaybook,
   getPlaybookStats,
   getPrimaryFormationLabel,
@@ -68,6 +69,11 @@ export async function exportPlaybookToPdf(
       `${plan.phases.length} Bucket${plan.phases.length === 1 ? '' : 's'}`,
       `${stats.uniquePlayCount} Unique Play${stats.uniquePlayCount === 1 ? '' : 's'}`,
     ];
+    if (matrix.totalSlides > 0) {
+      metricParts.push(
+        `${matrix.totalSlides} Slide${matrix.totalSlides === 1 ? '' : 's'}`,
+      );
+    }
     if (plan.selectedFormations && plan.selectedFormations.length > 0) {
       metricParts.unshift(
         `${plan.selectedFormations.length} Formation${plan.selectedFormations.length === 1 ? '' : 's'}`,
@@ -91,7 +97,7 @@ export async function exportPlaybookToPdf(
     ? nonEmptyGroups.map((entry) => ({
         key: `${entry.bucket.bucketId}::${entry.group.sectionId}`,
         title: entry.group.sectionName,
-        subtitle: entry.bucket.bucketName,
+        subtitle: `${entry.bucket.bucketName} · ${entry.group.slidePlan.badgeLabel}`,
         getPlays: (formation: string) =>
           matrix.getPlaysForGroupCell(
             formation,
@@ -102,7 +108,7 @@ export async function exportPlaybookToPdf(
     : matrix.buckets.map((b) => ({
         key: b.bucketId,
         title: b.bucketName,
-        subtitle: b.bucketCategory ?? '',
+        subtitle: `${b.bucketCategory ?? 'Bucket'} · ${b.slideCount}s`,
         getPlays: (formation: string) => matrix.getPlaysForBucketCell(formation, b.bucketId),
       }));
 
@@ -297,6 +303,7 @@ export async function exportPlaybookToPdf(
         const validPlays = section.playIds
           .map((id) => playsById[id])
           .filter((p): p is PlayDocument => Boolean(p));
+        const sectionPlan = describeGroupSlidePlan(section, validPlays.length);
 
         if (y + 0.28 > maxY) break;
 
@@ -304,12 +311,9 @@ export async function exportPlaybookToPdf(
         pdf.rect(x, y, colW, 0.21, 'F');
         pdf.setTextColor(pr, pg, pb);
         pdf.setFont('helvetica', 'bold');
-        pdf.setFontSize(7.6);
-        pdf.text(
-          `${section.name.toUpperCase()} (${validPlays.length})`,
-          x + 0.07,
-          y + 0.14,
-        );
+        pdf.setFontSize(7.2);
+        const headerText = `${section.name.toUpperCase()} (${validPlays.length}) · ${sectionPlan.badgeLabel}`;
+        pdf.text(headerText.slice(0, 40), x + 0.07, y + 0.14);
         y += 0.25;
 
         if (validPlays.length === 0) {
@@ -349,6 +353,14 @@ export async function exportPlaybookToPdf(
             );
             y += 0.175;
           }
+        }
+        const trimmedNotes = section.notes?.trim();
+        if (trimmedNotes && y + 0.14 <= maxY) {
+          pdf.setTextColor(100, 116, 139);
+          pdf.setFont('helvetica', 'italic');
+          pdf.setFontSize(6.2);
+          pdf.text(`Note: ${trimmedNotes.slice(0, 46)}`, x + 0.08, y + 0.09);
+          y += 0.14;
         }
         y += 0.07;
       }

@@ -214,5 +214,145 @@ describe('PlaybookBuilderView Concept Buckets & Gather workflow', () => {
     expect(bodyText).toContain('Trips Stretch');
     expect(bodyText).toContain('Trips Jet');
     expect(bodyText).toContain('Bunch Toss');
+
+    // Verify slide template badges render in Matrix column headers
+    const matrixBadges = Array.from(
+      table!.querySelectorAll('[data-testid="matrix-col-slide-badge"]'),
+    ).map((el) => el.textContent);
+    expect(matrixBadges.some((t) => t?.includes('2-Play Compare'))).toBe(true);
+    expect(matrixBadges.some((t) => t?.includes('1-Play Card'))).toBe(true);
+
+    // Clicking Preview Slide directly from a Matrix column header opens the modal
+    const matrixPreviewBtn = table!.querySelector(
+      'button[aria-label="Preview slide for Stretch"]',
+    ) as HTMLButtonElement;
+    expect(matrixPreviewBtn).not.toBeNull();
+    await act(async () => {
+      matrixPreviewBtn.click();
+    });
+    const previewDialog = container.querySelector(
+      '[role="dialog"][aria-label="Slide preview for Stretch"]',
+    );
+    expect(previewDialog).not.toBeNull();
+    expect(previewDialog!.textContent).toContain('play-comparison');
+  });
+
+  it('constrains group picker to selected slide template, splits a 5-play group, and previews slides', async () => {
+    const config = createDefaultConfig();
+    const plays: PlayDocument[] = [
+      'Trips',
+      'Twins',
+      'Bunch',
+      'Ace',
+      'Pistol',
+    ].map((fmt, idx) =>
+      makeSamplePlay({
+        id: `p-${idx + 1}`,
+        name: `${fmt} Stretch`,
+        formationName: fmt,
+        conceptTags: ['Stretch'],
+      }),
+    );
+
+    const plan: PlaybookPlan = createNewPlaybookPlan({
+      title: 'Unified Templates Playbook',
+      starterPreset: 'single-bucket',
+    });
+    plan.phases[0].sections = [
+      {
+        id: 'sec-stretch',
+        name: 'Stretch',
+        playIds: plays.map((p) => p.id),
+      },
+    ];
+
+    await act(async () => {
+      root.render(
+        React.createElement(PlaybookBuilderView, {
+          playbooks: [plan],
+          plays,
+          thumbnails: {},
+          installs: [],
+          config,
+          brandLogos: {},
+          onSavePlaybook: vi.fn(async (p: PlaybookPlan) => p),
+          onCreatePlaybook: vi.fn(async () => plan),
+          onDuplicatePlaybook: vi.fn(async () => null),
+          onDeletePlaybook: vi.fn(async () => undefined),
+          onSaveInstall: vi.fn(async (m) => m),
+          onOpenInstall: () => undefined,
+          onOpenPlayInEditor: () => undefined,
+          onNotify: () => undefined,
+        }),
+      );
+    });
+
+    const openBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Open Playbook'),
+    );
+    await act(async () => {
+      openBtn!.click();
+    });
+
+    // 5 plays in auto mode shows split badge and Split button
+    const badge = container.querySelector('[data-testid="group-slide-plan-badge"]');
+    expect(badge?.textContent).toContain('3 + 2');
+
+    // Change template selector to triple-diagram-notes -> picker enforces 3 max
+    const tplSelect = container.querySelector(
+      'select[aria-label="Slide template for Stretch"]',
+    ) as HTMLSelectElement;
+    expect(tplSelect).not.toBeNull();
+    await act(async () => {
+      tplSelect.value = 'triple-diagram-notes';
+      tplSelect.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+
+    const addPlaysBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Add Plays'),
+    );
+    await act(async () => {
+      addPlaysBtn!.click();
+    });
+    const pickerDialog = container.querySelector('[role="dialog"]');
+    expect(pickerDialog?.textContent).toContain('3 max');
+    const closePickerBtn = container.querySelector(
+      'button[aria-label="Close play selector"]',
+    ) as HTMLButtonElement;
+    await act(async () => {
+      closePickerBtn.click();
+    });
+
+    // Reset to auto and click Split -> produces 2 slide-sized groups (3 + 2)
+    await act(async () => {
+      tplSelect.value = 'auto';
+      tplSelect.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    const splitBtn = container.querySelector(
+      'button[aria-label="Split Stretch into slide-sized groups"]',
+    ) as HTMLButtonElement;
+    expect(splitBtn).not.toBeNull();
+    await act(async () => {
+      splitBtn.click();
+    });
+
+    const groupInputs = Array.from(
+      container.querySelectorAll('input[aria-label="Concept group name"]'),
+    ) as HTMLInputElement[];
+    expect(groupInputs.map((i) => i.value)).toEqual(['Stretch (1/2)', 'Stretch (2/2)']);
+
+    // Preview Slide opens live modal for the 3-play group
+    const previewBtn = container.querySelector(
+      'button[aria-label="Preview slide for Stretch (1/2)"]',
+    ) as HTMLButtonElement;
+    expect(previewBtn).not.toBeNull();
+    await act(async () => {
+      previewBtn.click();
+    });
+    const previewDialog = container.querySelector(
+      '[role="dialog"][aria-label="Slide preview for Stretch (1/2)"]',
+    );
+    expect(previewDialog).not.toBeNull();
+    expect(previewDialog!.textContent).toContain('triple-diagram-notes');
   });
 });

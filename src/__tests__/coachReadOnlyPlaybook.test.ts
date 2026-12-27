@@ -3,7 +3,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PlaybookBuilderView } from '../components/playbooks/PlaybookBuilderView';
 import type { PlaybookPlan } from '../types/playbook';
-import { createDefaultConfig } from '../utils/defaults';
+import { createDefaultConfig, createNewPlay } from '../utils/defaults';
 import { createNewPlaybookPlan } from '../utils/playbookBuilder';
 
 declare global {
@@ -30,6 +30,11 @@ describe('PlaybookBuilderView read-only Master playbook in Coach View', () => {
 
   it('shows Master badge, hides edit controls, keeps PDF export enabled, and duplicates to an editable local copy', async () => {
     const config = createDefaultConfig();
+    const masterPlay = createNewPlay();
+    masterPlay.id = 'master-play-1';
+    masterPlay.metadata.name = 'Trips Stretch';
+    masterPlay.metadata.formationName = 'Trips';
+
     const masterPlaybook = createNewPlaybookPlan({
       title: '2026 Master Offensive Plan',
       season: '2026 Fall',
@@ -38,6 +43,8 @@ describe('PlaybookBuilderView read-only Master playbook in Coach View', () => {
       phaseCount: 2,
     });
     masterPlaybook.id = 'master-pb-1';
+    masterPlaybook.phases[0].sections[0].playIds = [masterPlay.id];
+    masterPlaybook.phases[0].sections[0].slideTemplate = 'diagram-notes';
 
     const duplicated: PlaybookPlan = {
       ...structuredClone(masterPlaybook),
@@ -58,7 +65,7 @@ describe('PlaybookBuilderView read-only Master playbook in Coach View', () => {
         root.render(
           React.createElement(PlaybookBuilderView, {
             playbooks: playbooksList,
-            plays: [],
+            plays: [masterPlay],
             thumbnails: {},
             installs: [],
             config,
@@ -100,6 +107,9 @@ describe('PlaybookBuilderView read-only Master playbook in Coach View', () => {
     expect(container.querySelector('#btn-save-playbook')).toBeNull();
     expect(container.querySelector('#btn-add-playbook-phase')).toBeNull();
     expect(container.querySelector('#btn-gather-concepts')).toBeNull();
+    expect(container.querySelector('select[aria-label^="Slide template for "]')).toBeNull();
+    expect(container.querySelector('button[aria-label*="into slide-sized groups"]')).toBeNull();
+    expect(container.querySelector('button[aria-label="Preview slide for Formations"]')).not.toBeNull();
     expect(
       container.querySelector('[data-testid="banner-readonly-master-playbook"]'),
     ).not.toBeNull();

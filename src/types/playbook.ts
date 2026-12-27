@@ -743,11 +743,26 @@ export const PLAYBOOK_BUCKET_CATEGORIES: readonly PlaybookBucketCategory[] = [
   'Situational',
 ] as const;
 
+export type PlaybookGroupSlideTemplate =
+  | 'auto'
+  | 'play-card'
+  | 'diagram-notes'
+  | 'diagram-spotlight'
+  | 'play-comparison'
+  | 'dual-diagram-notes'
+  | 'triple-diagram-notes'
+  | 'play-grid-2x2'
+  | 'play-grid-3x2';
+
 export interface PlaybookSection {
   id: string;
   name: string;
   /** Optional remembered concept tag/keyword for 1-click re-sync from Master Library */
   conceptFilter?: string;
+  /** Slide template bound to this concept group (undefined/'auto' auto-fits 1, 2, 3, 4, 6 plays) */
+  slideTemplate?: PlaybookGroupSlideTemplate;
+  /** Optional slide teaching notes / coach tip emitted into generated slides & previews */
+  notes?: string;
   playIds: string[];
 }
 

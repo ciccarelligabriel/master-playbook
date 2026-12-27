@@ -5,14 +5,19 @@ import {
   type PlayDocument,
   type PlaybookBucketCategory,
   type PlaybookConfig,
+  type PlaybookGroupSlideTemplate,
   type PlaybookPhase,
 } from '../../types/playbook';
 import { getPlayCategory } from '../../utils/defaults';
 import {
+  PLAYBOOK_SLIDE_TEMPLATES,
+  chunkPlayIdsForSlideSizes,
   collectAvailableConcepts,
   collectAvailableFormations,
   gatherConceptVariations,
+  getDefaultTemplateForPlayCount,
   getPrimaryFormationLabel,
+  getSlideTemplateMeta,
   type ApplyGatheredConceptsOptions,
 } from '../../utils/playbookBuilder';
 
@@ -66,6 +71,8 @@ export function GatherConceptsModal({
   const [bucketNameTouched, setBucketNameTouched] = useState(false);
   const [bucketCategory, setBucketCategory] = useState<PlaybookBucketCategory>('Package');
   const [targetDate, setTargetDate] = useState('');
+  const [slideTemplate, setSlideTemplate] = useState<PlaybookGroupSlideTemplate>('auto');
+  const [autoSplitToTemplates, setAutoSplitToTemplates] = useState(true);
 
   const availableFormations = useMemo(
     () => collectAvailableFormations(plays, config),
@@ -213,6 +220,8 @@ export function GatherConceptsModal({
           {
             mode: 'into-bucket-grouped',
             targetBucketId,
+            slideTemplate,
+            autoSplitToTemplates,
             groups: selectedGroups,
           },
           nextFormations,
@@ -223,6 +232,8 @@ export function GatherConceptsModal({
             mode: 'into-bucket-combined',
             targetBucketId,
             combinedGroupName: selectedConcepts.join(' / ') || 'Gathered Concepts',
+            slideTemplate,
+            autoSplitToTemplates,
             groups: selectedGroups,
           },
           nextFormations,
@@ -234,6 +245,8 @@ export function GatherConceptsModal({
           mode: 'new-buckets-per-concept',
           bucketCategory,
           targetDate: targetDate.trim() || undefined,
+          slideTemplate,
+          autoSplitToTemplates,
           groups: selectedGroups,
         },
         nextFormations,
@@ -246,6 +259,8 @@ export function GatherConceptsModal({
           bucketCategory,
           targetDate: targetDate.trim() || undefined,
           combineIntoSingleGroup: !groupAsSeparateSections,
+          slideTemplate,
+          autoSplitToTemplates,
           groups: selectedGroups,
         },
         nextFormations,
@@ -514,24 +529,53 @@ export function GatherConceptsModal({
               <div className="space-y-3">
                 {gathered.groups.map((group) => {
                   const groupIds = group.plays.map((p) => p.id);
-                  const checkedCount = group.plays.filter(
-                    (p) =>
-                      !excludedPlayKeys.has(`${group.concept.toLowerCase()}::${p.id}`),
-                  ).length;
+                  const checkedIds = group.plays
+                    .filter(
+                      (p) =>
+                        !excludedPlayKeys.has(`${group.concept.toLowerCase()}::${p.id}`),
+                    )
+                    .map((p) => p.id);
+                  const checkedCount = checkedIds.length;
+                  const fixedMeta = getSlideTemplateMeta(slideTemplate);
+                  const fitChunks = chunkPlayIdsForSlideSizes(
+                    checkedIds,
+                    fixedMeta?.slotCount,
+                  );
+                  const fitLabel =
+                    checkedCount === 0
+                      ? null
+                      : fitChunks.length > 1
+                        ? `Splits: ${fitChunks.map((c) => c.length).join(' + ')} slides`
+                        : (fixedMeta?.shortLabel ??
+                          getSlideTemplateMeta(getDefaultTemplateForPlayCount(checkedCount))
+                            ?.shortLabel ??
+                          null);
+                  const fitIsSplit = fitChunks.length > 1;
 
                   return (
                     <div
                       key={group.concept}
                       className="overflow-hidden rounded-xl border border-[#253D63] bg-[#0B172A]/80"
                     >
-                      <div className="flex items-center justify-between border-b border-[#253D63] bg-[#162C4E]/70 px-3 py-2">
-                        <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#253D63] bg-[#162C4E]/70 px-3 py-2">
+                        <div className="flex flex-wrap items-center gap-2">
                           <span className="text-xs font-bold text-white">
                             {group.concept}
                           </span>
                           <span className="rounded-full bg-[#0B172A] px-2 py-0.5 font-mono text-[10px] font-bold text-slate-300">
                             {checkedCount} / {group.plays.length}
                           </span>
+                          {fitLabel && (
+                            <span
+                              className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                                fitIsSplit
+                                  ? 'bg-amber-500/20 text-amber-200 ring-1 ring-amber-400/40'
+                                  : 'bg-emerald-500/20 text-emerald-200 ring-1 ring-emerald-400/40'
+                              }`}
+                            >
+                              {fitLabel}
+                            </span>
+                          )}
                         </div>
                         {group.plays.length > 0 && (
                           <div className="flex items-center gap-2 text-[10px] font-semibold">
@@ -812,6 +856,41 @@ export function GatherConceptsModal({
                 </div>
               </div>
             )}
+
+            {/* Slide Template Constraint */}
+            <div className="grid grid-cols-1 gap-2.5 border-t border-[#253D63]/70 pt-3 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-[11px] font-semibold text-slate-300">
+                  Slide Template Alignment
+                </label>
+                <select
+                  aria-label="Slide template for gathered groups"
+                  value={slideTemplate}
+                  onChange={(e) =>
+                    setSlideTemplate(e.target.value as PlaybookGroupSlideTemplate)
+                  }
+                  className="w-full rounded-lg border border-[#253D63] bg-[#0F223D] px-2.5 py-1.5 text-xs text-white outline-none focus:border-[#B91C1C]"
+                >
+                  <option value="auto">Auto-fit (1, 2, 3, 4, 6 plays)</option>
+                  {PLAYBOOK_SLIDE_TEMPLATES.map((tpl) => (
+                    <option key={tpl.id} value={tpl.id}>
+                      {tpl.label} ({tpl.slotCount} play{tpl.slotCount === 1 ? '' : 's'})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="flex flex-col justify-end">
+                <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-[#253D63] bg-[#0F223D] px-3 py-1.5 text-[11px] text-slate-200">
+                  <input
+                    type="checkbox"
+                    checked={autoSplitToTemplates}
+                    onChange={(e) => setAutoSplitToTemplates(e.target.checked)}
+                    className="accent-[#B91C1C]"
+                  />
+                  <span>Auto-split groups to match slide capacities (1, 2, 3, 4, 6)</span>
+                </label>
+              </div>
+            </div>
           </section>
         </div>
 
