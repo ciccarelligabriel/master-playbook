@@ -602,6 +602,38 @@ export interface InstallSlideDualDiagramNotes {
   style?: SlideStyleOptions;
 }
 
+export type TripleDiagramLayout =
+  | 'top-row'
+  | 'bottom-row'
+  | 'left-stack'
+  | 'right-stack';
+
+export interface InstallSlideTripleDiagramSlot {
+  playId: string;
+  titleOverride?: string;
+  caption: string;
+}
+
+export interface InstallSlideTripleDiagramNotes {
+  id: string;
+  type: 'triple-diagram-notes';
+  title: string;
+  subtitle: string;
+  badge?: string;
+  layout?: TripleDiagramLayout;
+  slots: [
+    InstallSlideTripleDiagramSlot,
+    InstallSlideTripleDiagramSlot,
+    InstallSlideTripleDiagramSlot,
+  ];
+  notesHeading: string;
+  introText?: string;
+  bodyText: string;
+  highlightHeading?: string;
+  highlightBox?: string;
+  style?: SlideStyleOptions;
+}
+
 export interface InstallSlidePlayCard {
   id: string;
   type: 'play-card';
@@ -633,7 +665,9 @@ export interface InstallSlidePlayComparison {
   rightCaption: string;
   notesHeading?: string;
   comparisonNotes: string;
-  style?: Pick<SlideStyleOptions, 'themeVariant' | 'textScale' | 'showBadge'>;
+  coachTipHeading?: string;
+  coachTip?: string;
+  style?: SlideStyleOptions;
 }
 
 export type PlayGridLayout = '2x2' | '3x2';
@@ -647,7 +681,9 @@ export interface InstallSlidePlayGrid {
   gridLayout: PlayGridLayout;
   playIds: string[];
   cardBadgeOverrides?: Record<string, string>;
-  style?: Pick<SlideStyleOptions, 'themeVariant' | 'showBadge'>;
+  notesHeading?: string;
+  notesText?: string;
+  style?: SlideStyleOptions;
 }
 
 export type InstallSlide =
@@ -660,6 +696,7 @@ export type InstallSlide =
   | InstallSlideDiagramNotes
   | InstallSlideDiagramSpotlight
   | InstallSlideDualDiagramNotes
+  | InstallSlideTripleDiagramNotes
   | InstallSlidePlayCard
   | InstallSlidePlayComparison
   | InstallSlidePlayGrid;

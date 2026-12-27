@@ -5,7 +5,15 @@ import {
   resolveAssignmentRoleLabel,
 } from '../utils/defaults';
 import {
+  DIAGRAM_ASPECT_RATIO,
   collectInstallFilterOptions,
+  computeDiagramNotesLayout,
+  computeDiagramSpotlightLayout,
+  computeDualDiagramLayout,
+  computePlayCardLayout,
+  computePlayComparisonLayout,
+  computePlayGridLayout,
+  computeTripleDiagramLayout,
   countActiveInstallFilters,
   createAgendaChecklistSlide,
   createBrandProfile,
@@ -21,6 +29,7 @@ import {
   createPlayGridSlide,
   createSectionDividerSlide,
   createThreeColumnCardsSlide,
+  createTripleDiagramNotesSlide,
   createTwoColumnNotesSlide,
   filterInstalls,
   getContrastTextColor,
@@ -37,7 +46,7 @@ import {
 } from '../utils/installDeck';
 
 describe('installDeck utilities', () => {
-  it('creates all 12 slide layouts and install manifests cleanly', () => {
+  it('creates all 13 slide layouts and install manifests cleanly', () => {
     const cover = createCoverSlide('Week 1 Install', 'Varsity', 'Base Offense');
     const divider = createSectionDividerSlide('Quick Game', 'Half-Slide');
     const agenda = createAgendaChecklistSlide('Day 1 Agenda', 'Roadmap');
@@ -47,6 +56,7 @@ describe('installDeck utilities', () => {
     const diagNotes = createDiagramNotesSlide('play-1', '3x2 Spread Breakdown');
     const spotlight = createDiagramSpotlightSlide('play-1', 'Hero Look');
     const dualDiag = createDualDiagramNotesSlide('play-1', 'play-2', 'Look vs Adj');
+    const tripleDiag = createTripleDiagramNotesSlide('play-1', 'play-2', 'play-3', '3-Look Progression');
     const card = createPlayCardSlide('play-1', '64 Stick (Alert)');
     const compare = createPlayComparisonSlide('play-1', 'play-2', 'Base vs Adjustment');
     const grid = createPlayGridSlide('3x2', 'Pass Concepts', [
@@ -76,6 +86,9 @@ describe('installDeck utilities', () => {
     expect(dualDiag.type).toBe('dual-diagram-notes');
     expect(dualDiag.topPlayId).toBe('play-1');
     expect(dualDiag.bottomPlayId).toBe('play-2');
+    expect(tripleDiag.type).toBe('triple-diagram-notes');
+    expect(tripleDiag.layout).toBe('top-row');
+    expect(tripleDiag.slots.map((s) => s.playId)).toEqual(['play-1', 'play-2', 'play-3']);
     expect(card.type).toBe('play-card');
     expect(card.titleOverride).toBe('64 Stick (Alert)');
     expect(compare.type).toBe('play-comparison');
@@ -93,6 +106,7 @@ describe('installDeck utilities', () => {
     expect(getSlideTypeLabel(diagNotes)).toBe('Diagram + Notes');
     expect(getSlideTypeLabel(spotlight)).toBe('Hero Diag + Txt');
     expect(getSlideTypeLabel(dualDiag)).toBe('2 Diag + Notes');
+    expect(getSlideTypeLabel(tripleDiag)).toBe('3 Diag + Notes');
     expect(getSlideTypeLabel(card)).toBe('1-Play Card');
     expect(getSlideTypeLabel(compare)).toBe('2-Play Compare');
     expect(getSlideTypeLabel(grid)).toBe('3×2 Grid');
@@ -334,5 +348,110 @@ describe('installDeck utilities', () => {
         brands,
       ),
     ).toHaveLength(0);
+  });
+
+  it('sizes every diagram slot within <=3% of 1300x720 aspect ratio and inside 1920x956 bounds', () => {
+    const assertAspectFit = (innerW: number, innerH: number, label: string) => {
+      const boxRatio = innerW / innerH;
+      const waste = Math.abs(boxRatio - DIAGRAM_ASPECT_RATIO) / DIAGRAM_ASPECT_RATIO;
+      expect(waste, `${label} waste (${innerW}x${innerH})`).toBeLessThanOrEqual(0.03);
+    };
+
+    // 1. diagram-notes
+    for (const ratio of ['diagram-wide', 'balanced', 'notes-wide'] as const) {
+      const g = computeDiagramNotesLayout(ratio);
+      expect(g.pad * 2 + g.diagW + g.gap + g.notesW).toBeLessThanOrEqual(1920);
+      expect(g.pad * 2 + g.diagCardH + g.bottomGap + g.bottomBoxH).toBeLessThanOrEqual(956);
+      assertAspectFit(
+        g.diagW - g.diagCardPad * 2,
+        g.diagCardH - g.diagCardPad * 2,
+        `diagram-notes:${ratio}`,
+      );
+    }
+
+    // 2. diagram-spotlight
+    for (const size of ['compact', 'balanced', 'tall'] as const) {
+      const g = computeDiagramSpotlightLayout(size);
+      expect(g.pad * 2 + g.diagW + g.gap + g.summaryW).toBeLessThanOrEqual(1920);
+      expect(g.pad * 2 + g.heroH + g.gap + g.bottomH).toBeLessThanOrEqual(956);
+      assertAspectFit(
+        g.diagW - g.diagCardPad * 2,
+        g.heroH - g.diagCardPad * 2,
+        `diagram-spotlight:${size}`,
+      );
+    }
+
+    // 3. dual-diagram-notes
+    for (const ratio of ['diagram-wide', 'balanced', 'notes-wide'] as const) {
+      const g = computeDualDiagramLayout(ratio);
+      expect(g.pad * 2 + g.diagW + g.gap + g.notesW).toBeLessThanOrEqual(1920);
+      expect(g.pad * 2 + g.slotH * 2 + g.slotGap).toBeLessThanOrEqual(956);
+      assertAspectFit(
+        g.diagW - g.imgPad * 2,
+        g.slotH - g.titleH - g.captionH - g.imgPad * 2,
+        `dual-diagram-notes:${ratio}`,
+      );
+    }
+
+    // 4. triple-diagram-notes (row + stack)
+    for (const mode of ['top-row', 'bottom-row'] as const) {
+      const g = computeTripleDiagramLayout(mode);
+      if (g.mode !== 'row') throw new Error('Expected row mode');
+      expect(g.pad * 2 + g.cardW * 3 + g.gap * 2).toBeLessThanOrEqual(1920);
+      expect(g.pad * 2 + g.diagRowH + g.gap + g.notesRowH).toBeLessThanOrEqual(956);
+      assertAspectFit(
+        g.cardW - g.imgPad * 2,
+        g.diagRowH - g.titleH - g.captionH - g.imgPad * 2,
+        `triple-diagram-notes:${mode}`,
+      );
+    }
+    for (const mode of ['left-stack', 'right-stack'] as const) {
+      const g = computeTripleDiagramLayout(mode);
+      if (g.mode !== 'stack') throw new Error('Expected stack mode');
+      expect(g.pad * 2 + g.diagColW + g.colGap + g.notesColW).toBeLessThanOrEqual(1920);
+      expect(g.pad * 2 + g.slotH * 3 + g.slotGap * 2).toBeLessThanOrEqual(956);
+      assertAspectFit(
+        g.diagColW - g.imgPad * 2,
+        g.slotH - g.titleH - g.captionH - g.imgPad * 2,
+        `triple-diagram-notes:${mode}`,
+      );
+    }
+
+    // 5. play-card
+    const pc = computePlayCardLayout();
+    expect(pc.pad * 2 + pc.leftW + pc.gap + pc.rightW).toBeLessThanOrEqual(1920);
+    expect(pc.pad * 2 + pc.diagH + pc.notesGap + pc.notesH).toBeLessThanOrEqual(956);
+    assertAspectFit(pc.leftW - pc.diagPad * 2, pc.diagH - pc.diagPad * 2, 'play-card');
+
+    // 6. play-comparison
+    const cmp = computePlayComparisonLayout();
+    expect(cmp.pad * 2 + cmp.cardW * 2 + cmp.gap).toBeLessThanOrEqual(1920);
+    expect(cmp.pad * 2 + cmp.cardH + cmp.notesGap + cmp.notesH).toBeLessThanOrEqual(956);
+    assertAspectFit(
+      cmp.cardW - cmp.imgPad * 2,
+      cmp.cardH - cmp.headerH - cmp.footerH - cmp.imgPad * 2,
+      'play-comparison',
+    );
+
+    // 7. play-grid
+    const g2 = computePlayGridLayout('2x2');
+    if (g2.gridLayout !== '2x2') throw new Error('Expected 2x2');
+    expect(g2.pad * 2 + g2.gridW + g2.notesGap + g2.notesW).toBeLessThanOrEqual(1920);
+    expect(g2.pad * 2 + g2.cellH * 2 + g2.gap).toBeLessThanOrEqual(956);
+    assertAspectFit(
+      g2.cellW - g2.imgPad * 2,
+      g2.cellH - g2.headerH - g2.imgPad * 2,
+      'play-grid:2x2',
+    );
+
+    const g3 = computePlayGridLayout('3x2');
+    if (g3.gridLayout !== '3x2') throw new Error('Expected 3x2');
+    expect(g3.pad * 2 + g3.cellW * 3 + g3.gap * 2).toBeLessThanOrEqual(1920);
+    expect(g3.pad * 2 + g3.gridH + g3.footerGap + g3.footerH).toBeLessThanOrEqual(956);
+    assertAspectFit(
+      g3.cellW - g3.imgPad * 2,
+      g3.cellH - g3.headerH - g3.imgPad * 2,
+      'play-grid:3x2',
+    );
   });
 });

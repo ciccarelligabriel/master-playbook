@@ -14,11 +14,11 @@ import type {
   InstallSlidePlayGrid,
   InstallSlideSectionDivider,
   InstallSlideThreeColumnCards,
+  InstallSlideTripleDiagramNotes,
   InstallSlideTwoColumnNotes,
   PlayAssignments,
   PlayDocument,
   SlideListStyle,
-  SlideSplitRatio,
 } from '../../types/playbook';
 import {
   getPlayCategory,
@@ -28,6 +28,13 @@ import {
   resolveAssignmentRoleLabel,
 } from '../../utils/defaults';
 import {
+  computeDiagramNotesLayout,
+  computeDiagramSpotlightLayout,
+  computeDualDiagramLayout,
+  computePlayCardLayout,
+  computePlayComparisonLayout,
+  computePlayGridLayout,
+  computeTripleDiagramLayout,
   getContrastTextColor,
   getGridSlotCapacity,
   getPlayCardTitle,
@@ -69,19 +76,6 @@ const ASSIGNMENT_ROWS: Array<{ key: keyof PlayAssignments; label: string }> = [
   { key: 'H', label: 'H' },
   { key: 'F', label: 'F' },
 ];
-
-function splitColumnsForRatio(
-  ratio: SlideSplitRatio | undefined,
-  diagramsSide: 'left' | 'right',
-): string {
-  const pair: [string, string] =
-    ratio === 'diagram-wide'
-      ? ['1.4fr', '1fr']
-      : ratio === 'notes-wide'
-        ? ['0.78fr', '1fr']
-        : ['1.05fr', '1fr'];
-  return diagramsSide === 'right' ? `${pair[1]} ${pair[0]}` : `${pair[0]} ${pair[1]}`;
-}
 
 function BrandShieldMonogram({
   name,
@@ -2410,238 +2404,253 @@ function DiagramNotesSlide({
   const hasHighlight = Boolean(slide.highlightBox?.trim());
   const hasIntro = Boolean(slide.introText?.trim());
   const diagramPos = slide.diagramPosition ?? 'left';
-  const gridTemplateColumns = splitColumnsForRatio(slide.splitRatio, diagramPos);
+  const layout = computeDiagramNotesLayout(slide.splitRatio);
+  const showHighlight = hasHighlight || editCtx.interactive;
+  const gridTemplateColumns =
+    diagramPos === 'right'
+      ? `${layout.notesW}px ${layout.diagW}px`
+      : `${layout.diagW}px ${layout.notesW}px`;
 
-  const diagramCard = (
+  const highlightCard = showHighlight ? (
     <div
       style={{
+        flex: 1,
         backgroundColor: palette.cardBg,
-        borderRadius: 18,
-        border: `2px solid ${palette.cardBorder}`,
-        padding: 18,
+        borderRadius: 16,
+        borderTop: `2px solid ${palette.cardBorder}`,
+        borderRight: `2px solid ${palette.cardBorder}`,
+        borderBottom: `2px solid ${palette.cardBorder}`,
+        borderLeft: `10px solid ${brand.accentColor}`,
+        padding: '16px 24px',
+        boxShadow: '0 4px 14px rgba(15,23,42,0.06)',
         display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
+        flexDirection: 'column',
+        gap: 8,
+        minHeight: 0,
         overflow: 'hidden',
-        boxShadow: '0 4px 16px rgba(15,23,42,0.06)',
+        opacity: hasHighlight ? 1 : 0.72,
+      }}
+    >
+      <EditableSlideText
+        fieldKey="diag-highlight-heading"
+        label="Emphasis Heading"
+        value={slide.highlightHeading ?? 'Coaching Emphasis'}
+        interactive={editCtx.interactive && Boolean(onUpdate)}
+        activeFieldKey={editCtx.activeFieldKey}
+        onActivateField={editCtx.onActivateField}
+        onChangeValue={
+          onUpdate ? (v) => onUpdate({ ...slide, highlightHeading: v }) : undefined
+        }
+        darkSurface={palette.isDark}
+        inputStyle={{ fontSize: 16, fontWeight: 800 }}
+      >
+        <div
+          style={{
+            fontSize: 16,
+            fontWeight: 800,
+            letterSpacing: '0.09em',
+            textTransform: 'uppercase',
+            color: brand.accentColor,
+          }}
+        >
+          {slide.highlightHeading?.trim() || 'Coaching Emphasis'}
+        </div>
+      </EditableSlideText>
+
+      <EditableSlideText
+        fieldKey="diag-highlight-box"
+        label="Emphasis Box"
+        value={slide.highlightBox ?? ''}
+        multiline
+        interactive={editCtx.interactive && Boolean(onUpdate)}
+        activeFieldKey={editCtx.activeFieldKey}
+        onActivateField={editCtx.onActivateField}
+        onChangeValue={onUpdate ? (v) => onUpdate({ ...slide, highlightBox: v }) : undefined}
+        darkSurface={palette.isDark}
+        style={{ flex: 1, minHeight: 0 }}
+        inputStyle={{ fontSize: Math.round(21 * scale), fontWeight: 600, lineHeight: 1.35 }}
+      >
+        <SlideBodyContent
+          text={slide.highlightBox ?? ''}
+          listStyle={listStyle}
+          bulletColor={brand.accentColor}
+          accentTextColor={accentText}
+          palette={palette}
+          baseFontSize={Math.round(22 * scale)}
+          maxItems={6}
+          emptyLabel="Click to add coach tip, check, or key emphasis..."
+        />
+      </EditableSlideText>
+    </div>
+  ) : null;
+
+  const diagramColumn = (
+    <div
+      style={{
+        display: 'flex',
+        flexDirection: 'column',
+        justifyContent: showHighlight ? 'flex-start' : 'center',
+        gap: layout.bottomGap,
         minHeight: 0,
       }}
     >
-      {thumbnailUrl ? (
-        <img
-          src={thumbnailUrl}
-          alt={headerTitle}
-          style={{ width: '100%', height: '100%', objectFit: 'contain' }}
-        />
-      ) : (
-        <div style={{ color: palette.placeholderText, fontSize: 26, fontWeight: 600 }}>
-          {play
-            ? 'No diagram PNG rendered yet — save play in Editor'
-            : 'Select a diagram in the Slide Inspector'}
-        </div>
-      )}
+      <div
+        style={{
+          height: layout.diagCardH,
+          flexShrink: 0,
+          backgroundColor: palette.cardBg,
+          borderRadius: 18,
+          border: `2px solid ${palette.cardBorder}`,
+          padding: layout.diagCardPad,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          overflow: 'hidden',
+          boxShadow: '0 4px 16px rgba(15,23,42,0.06)',
+        }}
+      >
+        {thumbnailUrl ? (
+          <img
+            src={thumbnailUrl}
+            alt={headerTitle}
+            style={{ width: '100%', height: '100%', objectFit: 'contain' }}
+          />
+        ) : (
+          <div style={{ color: palette.placeholderText, fontSize: 26, fontWeight: 600 }}>
+            {play
+              ? 'No diagram PNG rendered yet — save play in Editor'
+              : 'Select a diagram in the Slide Inspector'}
+          </div>
+        )}
+      </div>
+
+      {highlightCard}
     </div>
   );
 
   const notesColumn = (
     <div
       style={{
+        backgroundColor: palette.cardBg,
+        borderRadius: 18,
+        border: `2px solid ${palette.cardBorder}`,
+        overflow: 'hidden',
         display: 'flex',
         flexDirection: 'column',
-        gap: 20,
         minHeight: 0,
+        boxShadow: '0 4px 16px rgba(15,23,42,0.06)',
       }}
     >
       <div
         style={{
-          flex: 1,
-          backgroundColor: palette.cardBg,
-          borderRadius: 18,
-          border: `2px solid ${palette.cardBorder}`,
-          overflow: 'hidden',
-          display: 'flex',
-          flexDirection: 'column',
-          minHeight: 0,
-          boxShadow: '0 4px 16px rgba(15,23,42,0.06)',
+          backgroundColor: brand.primaryColor,
+          color: primaryText,
+          padding: '16px 26px',
+          flexShrink: 0,
         }}
       >
-        <div
-          style={{
-            backgroundColor: brand.primaryColor,
-            color: primaryText,
-            padding: '16px 26px',
-            flexShrink: 0,
+        <EditableSlideText
+          fieldKey="diag-notes-heading"
+          label="Notes Heading"
+          value={slide.notesHeading}
+          interactive={editCtx.interactive && Boolean(onUpdate)}
+          activeFieldKey={editCtx.activeFieldKey}
+          onActivateField={editCtx.onActivateField}
+          onChangeValue={onUpdate ? (v) => onUpdate({ ...slide, notesHeading: v }) : undefined}
+          darkSurface={primaryText !== '#0F172A'}
+          inputStyle={{
+            fontFamily: 'var(--font-display)',
+            fontSize: 30,
+            fontWeight: 800,
           }}
         >
-          <EditableSlideText
-            fieldKey="diag-notes-heading"
-            label="Notes Heading"
-            value={slide.notesHeading}
-            interactive={editCtx.interactive && Boolean(onUpdate)}
-            activeFieldKey={editCtx.activeFieldKey}
-            onActivateField={editCtx.onActivateField}
-            onChangeValue={onUpdate ? (v) => onUpdate({ ...slide, notesHeading: v }) : undefined}
-            darkSurface={primaryText !== '#0F172A'}
-            inputStyle={{
+          <div
+            style={{
               fontFamily: 'var(--font-display)',
-              fontSize: 30,
+              fontSize: 32,
               fontWeight: 800,
+              letterSpacing: '0.05em',
+              textTransform: 'uppercase',
             }}
           >
-            <div
-              style={{
-                fontFamily: 'var(--font-display)',
-                fontSize: 32,
-                fontWeight: 800,
-                letterSpacing: '0.05em',
-                textTransform: 'uppercase',
-              }}
-            >
-              {slide.notesHeading.trim() || 'Teaching Points'}
-            </div>
-          </EditableSlideText>
-        </div>
-
-        <div
-          style={{
-            flex: 1,
-            padding: '22px 28px',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 16,
-            overflow: 'hidden',
-            minHeight: 0,
-          }}
-        >
-          {hasIntro && (
-            <div
-              style={{
-                paddingBottom: 14,
-                borderBottom: `1.5px solid ${palette.dividerColor}`,
-              }}
-            >
-              <EditableSlideText
-                fieldKey="diag-intro-text"
-                label="Intro Paragraph"
-                value={slide.introText ?? ''}
-                multiline
-                interactive={editCtx.interactive && Boolean(onUpdate)}
-                activeFieldKey={editCtx.activeFieldKey}
-                onActivateField={editCtx.onActivateField}
-                onChangeValue={onUpdate ? (v) => onUpdate({ ...slide, introText: v }) : undefined}
-                darkSurface={palette.isDark}
-                inputStyle={{ fontSize: Math.round(21 * scale), fontWeight: 500 }}
-              >
-                <div
-                  style={{
-                    fontSize: Math.round(22 * scale),
-                    lineHeight: 1.38,
-                    fontWeight: 500,
-                    color: palette.textSecondary,
-                  }}
-                >
-                  {slide.introText}
-                </div>
-              </EditableSlideText>
-            </div>
-          )}
-
-          <EditableSlideText
-            fieldKey="diag-body-text"
-            label="Teaching Notes"
-            value={slide.bodyText}
-            multiline
-            interactive={editCtx.interactive && Boolean(onUpdate)}
-            activeFieldKey={editCtx.activeFieldKey}
-            onActivateField={editCtx.onActivateField}
-            onChangeValue={onUpdate ? (v) => onUpdate({ ...slide, bodyText: v }) : undefined}
-            darkSurface={palette.isDark}
-            style={{ flex: 1, minHeight: 0 }}
-            inputStyle={{
-              fontSize: Math.round(22 * scale),
-              lineHeight: 1.4,
-              fontWeight: 600,
-            }}
-          >
-            <SlideBodyContent
-              text={slide.bodyText}
-              listStyle={listStyle}
-              bulletColor={brand.accentColor}
-              accentTextColor={accentText}
-              palette={palette}
-              baseFontSize={Math.round(24 * scale)}
-              maxItems={9}
-              emptyLabel="Enter coaching points (one per line) to walk players through this diagram."
-            />
-          </EditableSlideText>
-        </div>
+            {slide.notesHeading.trim() || 'Teaching Points'}
+          </div>
+        </EditableSlideText>
       </div>
 
-      {hasHighlight && (
-        <div
-          style={{
-            backgroundColor: palette.cardBg,
-            borderRadius: 16,
-            borderTop: `2px solid ${palette.cardBorder}`,
-            borderRight: `2px solid ${palette.cardBorder}`,
-            borderBottom: `2px solid ${palette.cardBorder}`,
-            borderLeft: `10px solid ${brand.accentColor}`,
-            padding: '18px 24px',
-            boxShadow: '0 4px 14px rgba(15,23,42,0.06)',
+      <div
+        style={{
+          flex: 1,
+          padding: '22px 28px',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 16,
+          overflow: 'hidden',
+          minHeight: 0,
+        }}
+      >
+        {hasIntro && (
+          <div
+            style={{
+              paddingBottom: 14,
+              borderBottom: `1.5px solid ${palette.dividerColor}`,
+            }}
+          >
+            <EditableSlideText
+              fieldKey="diag-intro-text"
+              label="Intro Paragraph"
+              value={slide.introText ?? ''}
+              multiline
+              interactive={editCtx.interactive && Boolean(onUpdate)}
+              activeFieldKey={editCtx.activeFieldKey}
+              onActivateField={editCtx.onActivateField}
+              onChangeValue={onUpdate ? (v) => onUpdate({ ...slide, introText: v }) : undefined}
+              darkSurface={palette.isDark}
+              inputStyle={{ fontSize: Math.round(21 * scale), fontWeight: 500 }}
+            >
+              <div
+                style={{
+                  fontSize: Math.round(22 * scale),
+                  lineHeight: 1.38,
+                  fontWeight: 500,
+                  color: palette.textSecondary,
+                }}
+              >
+                {slide.introText}
+              </div>
+            </EditableSlideText>
+          </div>
+        )}
+
+        <EditableSlideText
+          fieldKey="diag-body-text"
+          label="Teaching Notes"
+          value={slide.bodyText}
+          multiline
+          interactive={editCtx.interactive && Boolean(onUpdate)}
+          activeFieldKey={editCtx.activeFieldKey}
+          onActivateField={editCtx.onActivateField}
+          onChangeValue={onUpdate ? (v) => onUpdate({ ...slide, bodyText: v }) : undefined}
+          darkSurface={palette.isDark}
+          style={{ flex: 1, minHeight: 0 }}
+          inputStyle={{
+            fontSize: Math.round(22 * scale),
+            lineHeight: 1.4,
+            fontWeight: 600,
           }}
         >
-          <EditableSlideText
-            fieldKey="diag-highlight-heading"
-            label="Emphasis Heading"
-            value={slide.highlightHeading ?? 'Coaching Emphasis'}
-            interactive={editCtx.interactive && Boolean(onUpdate)}
-            activeFieldKey={editCtx.activeFieldKey}
-            onActivateField={editCtx.onActivateField}
-            onChangeValue={
-              onUpdate ? (v) => onUpdate({ ...slide, highlightHeading: v }) : undefined
-            }
-            darkSurface={palette.isDark}
-            style={{ marginBottom: 4 }}
-            inputStyle={{ fontSize: 16, fontWeight: 800 }}
-          >
-            <div
-              style={{
-                fontSize: 15,
-                fontWeight: 800,
-                letterSpacing: '0.09em',
-                textTransform: 'uppercase',
-                color: brand.accentColor,
-              }}
-            >
-              {slide.highlightHeading?.trim() || 'Coaching Emphasis'}
-            </div>
-          </EditableSlideText>
-
-          <EditableSlideText
-            fieldKey="diag-highlight-box"
-            label="Emphasis Box"
-            value={slide.highlightBox ?? ''}
-            multiline
-            interactive={editCtx.interactive && Boolean(onUpdate)}
-            activeFieldKey={editCtx.activeFieldKey}
-            onActivateField={editCtx.onActivateField}
-            onChangeValue={onUpdate ? (v) => onUpdate({ ...slide, highlightBox: v }) : undefined}
-            darkSurface={palette.isDark}
-            inputStyle={{ fontSize: Math.round(21 * scale), fontWeight: 600 }}
-          >
-            <div
-              style={{
-                fontSize: Math.round(22 * scale),
-                lineHeight: 1.35,
-                fontWeight: 600,
-                color: palette.textPrimary,
-              }}
-            >
-              {slide.highlightBox}
-            </div>
-          </EditableSlideText>
-        </div>
-      )}
+          <SlideBodyContent
+            text={slide.bodyText}
+            listStyle={listStyle}
+            bulletColor={brand.accentColor}
+            accentTextColor={accentText}
+            palette={palette}
+            baseFontSize={Math.round(24 * scale)}
+            maxItems={11}
+            emptyLabel="Enter coaching points (one per line) to walk players through this diagram."
+          />
+        </EditableSlideText>
+      </div>
     </div>
   );
 
@@ -2679,19 +2688,19 @@ function DiagramNotesSlide({
           flex: 1,
           display: 'grid',
           gridTemplateColumns,
-          gap: 28,
-          padding: 34,
+          gap: layout.gap,
+          padding: layout.pad,
           minHeight: 0,
         }}
       >
         {diagramPos === 'right' ? (
           <>
             {notesColumn}
-            {diagramCard}
+            {diagramColumn}
           </>
         ) : (
           <>
-            {diagramCard}
+            {diagramColumn}
             {notesColumn}
           </>
         )}
@@ -2737,47 +2746,9 @@ function DiagramSpotlightSlide({
           .join('  •  ')
       : 'Assign a diagram in the Slide Inspector');
   const diagramPos = slide.diagramPosition ?? 'top';
-  const diagramFlex =
-    slide.diagramSize === 'compact'
-      ? '0 0 38%'
-      : slide.diagramSize === 'tall'
-        ? '0 0 60%'
-        : '0 0 50%';
-  const showAlertCard = Boolean(
-    slide.alertText?.trim() || slide.alertHeading?.trim(),
-  );
-
-  const diagramPanel = (
-    <div
-      style={{
-        flex: diagramFlex,
-        backgroundColor: palette.cardBg,
-        borderRadius: 18,
-        border: `2px solid ${palette.cardBorder}`,
-        padding: 16,
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        overflow: 'hidden',
-        minHeight: 0,
-        boxShadow: '0 4px 16px rgba(15,23,42,0.06)',
-      }}
-    >
-      {thumbnailUrl ? (
-        <img
-          src={thumbnailUrl}
-          alt={headerTitle}
-          style={{ width: '100%', height: '100%', objectFit: 'contain' }}
-        />
-      ) : (
-        <div style={{ color: palette.placeholderText, fontSize: 26, fontWeight: 600 }}>
-          {play
-            ? 'No diagram PNG rendered yet — save play in Editor'
-            : 'Select a diagram in the Slide Inspector'}
-        </div>
-      )}
-    </div>
-  );
+  const layout = computeDiagramSpotlightLayout(slide.diagramSize);
+  const showAlertCard =
+    Boolean(slide.alertText?.trim() || slide.alertHeading?.trim()) || editCtx.interactive;
 
   const renderInfoCard = (
     key: 'summary' | 'keys' | 'alert',
@@ -2790,6 +2761,7 @@ function DiagramSpotlightSlide({
     placeholder: string,
     onChangeHeading?: (v: string) => void,
     onChangeBody?: (v: string) => void,
+    cardStyle?: CSSProperties,
   ) => (
     <div
       key={key}
@@ -2807,6 +2779,7 @@ function DiagramSpotlightSlide({
         minHeight: 0,
         overflow: 'hidden',
         boxShadow: '0 4px 14px rgba(15,23,42,0.05)',
+        ...cardStyle,
       }}
     >
       <EditableSlideText
@@ -2862,25 +2835,53 @@ function DiagramSpotlightSlide({
           accentTextColor={accentText}
           palette={palette}
           baseFontSize={Math.round(22 * scale)}
-          maxItems={6}
+          maxItems={8}
           emptyLabel={placeholder}
         />
       </EditableSlideText>
     </div>
   );
 
-  const cardsRow = (
+  const heroRow = (
     <div
       style={{
-        flex: 1,
+        height: layout.heroH,
+        flexShrink: 0,
         display: 'grid',
-        gridTemplateColumns: showAlertCard
-          ? 'repeat(3, minmax(0, 1fr))'
-          : 'repeat(2, minmax(0, 1fr))',
-        gap: 22,
+        gridTemplateColumns: `${layout.diagW}px ${layout.summaryW}px`,
+        gap: layout.gap,
         minHeight: 0,
       }}
     >
+      <div
+        style={{
+          backgroundColor: palette.cardBg,
+          borderRadius: 18,
+          border: `2px solid ${palette.cardBorder}`,
+          padding: layout.diagCardPad,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          overflow: 'hidden',
+          minHeight: 0,
+          boxShadow: '0 4px 16px rgba(15,23,42,0.06)',
+        }}
+      >
+        {thumbnailUrl ? (
+          <img
+            src={thumbnailUrl}
+            alt={headerTitle}
+            style={{ width: '100%', height: '100%', objectFit: 'contain' }}
+          />
+        ) : (
+          <div style={{ color: palette.placeholderText, fontSize: 24, fontWeight: 600, textAlign: 'center' }}>
+            {play
+              ? 'No diagram PNG rendered yet — save play in Editor'
+              : 'Select a diagram in the Slide Inspector'}
+          </div>
+        )}
+      </div>
+
       {renderInfoCard(
         'summary',
         slide.summaryHeading,
@@ -2893,6 +2894,19 @@ function DiagramSpotlightSlide({
         onUpdate ? (v) => onUpdate({ ...slide, summaryHeading: v }) : undefined,
         onUpdate ? (v) => onUpdate({ ...slide, summaryText: v }) : undefined,
       )}
+    </div>
+  );
+
+  const cardsRow = (
+    <div
+      style={{
+        flex: 1,
+        display: 'grid',
+        gridTemplateColumns: showAlertCard ? 'repeat(2, minmax(0, 1fr))' : '1fr',
+        gap: layout.gap,
+        minHeight: 0,
+      }}
+    >
       {renderInfoCard(
         'keys',
         slide.keysHeading,
@@ -2914,9 +2928,10 @@ function DiagramSpotlightSlide({
           'Alerts Heading',
           'Alerts Text',
           'Alerts & Checks',
-          'Add blitz checks, motion answers, or hash alerts.',
+          'Add blitz checks, motion answers, or coach tips.',
           onUpdate ? (v) => onUpdate({ ...slide, alertHeading: v }) : undefined,
           onUpdate ? (v) => onUpdate({ ...slide, alertText: v }) : undefined,
+          { opacity: slide.alertText?.trim() || slide.alertHeading?.trim() ? 1 : 0.72 },
         )}
     </div>
   );
@@ -2955,19 +2970,19 @@ function DiagramSpotlightSlide({
           flex: 1,
           display: 'flex',
           flexDirection: 'column',
-          gap: 24,
-          padding: 32,
+          gap: layout.gap,
+          padding: layout.pad,
           minHeight: 0,
         }}
       >
         {diagramPos === 'bottom' ? (
           <>
             {cardsRow}
-            {diagramPanel}
+            {heroRow}
           </>
         ) : (
           <>
-            {diagramPanel}
+            {heroRow}
             {cardsRow}
           </>
         )}
@@ -3004,7 +3019,11 @@ function DualDiagramNotesSlide({
   const primaryText = getContrastTextColor(brand.primaryColor);
   const accentText = getContrastTextColor(brand.accentColor);
   const diagramsSide = slide.diagramsSide ?? 'left';
-  const gridTemplateColumns = splitColumnsForRatio(slide.splitRatio, diagramsSide);
+  const layout = computeDualDiagramLayout(slide.splitRatio);
+  const gridTemplateColumns =
+    diagramsSide === 'right'
+      ? `${layout.notesW}px ${layout.diagW}px`
+      : `${layout.diagW}px ${layout.notesW}px`;
   const hasIntro = Boolean(slide.introText?.trim());
   const hasHighlight = Boolean(slide.highlightBox?.trim());
 
@@ -3026,7 +3045,8 @@ function DualDiagramNotesSlide({
     return (
       <div
         style={{
-          flex: 1,
+          height: layout.slotH,
+          flexShrink: 0,
           backgroundColor: palette.cardBg,
           borderRadius: 16,
           border: `2px solid ${palette.cardBorder}`,
@@ -3039,9 +3059,12 @@ function DualDiagramNotesSlide({
       >
         <div
           style={{
+            height: layout.titleH,
             backgroundColor: palette.cardSubBg,
             borderBottom: `1.5px solid ${palette.dividerColor}`,
-            padding: '10px 18px',
+            padding: '0 14px',
+            display: 'flex',
+            alignItems: 'center',
             flexShrink: 0,
           }}
         >
@@ -3063,16 +3086,17 @@ function DualDiagramNotesSlide({
                 : undefined
             }
             darkSurface={palette.isDark}
+            style={{ width: '100%' }}
             inputStyle={{
               fontFamily: 'var(--font-display)',
-              fontSize: 25,
+              fontSize: 22,
               fontWeight: 800,
             }}
           >
             <div
               style={{
                 fontFamily: 'var(--font-display)',
-                fontSize: 28,
+                fontSize: layout.titleH <= 36 ? 22 : 25,
                 fontWeight: 800,
                 color: palette.textPrimary,
                 lineHeight: 1.05,
@@ -3089,7 +3113,7 @@ function DualDiagramNotesSlide({
         <div
           style={{
             flex: 1,
-            padding: 12,
+            padding: layout.imgPad,
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
@@ -3104,7 +3128,7 @@ function DualDiagramNotesSlide({
               style={{ width: '100%', height: '100%', objectFit: 'contain' }}
             />
           ) : (
-            <span style={{ color: palette.placeholderText, fontSize: 20, fontWeight: 600 }}>
+            <span style={{ color: palette.placeholderText, fontSize: 18, fontWeight: 600 }}>
               {play ? 'No PNG Preview' : `Select ${fallbackLabel} in Inspector`}
             </span>
           )}
@@ -3112,9 +3136,12 @@ function DualDiagramNotesSlide({
 
         <div
           style={{
+            height: layout.captionH,
             backgroundColor: palette.cardSubBg,
             borderTop: `1px solid ${palette.dividerColor}`,
-            padding: '8px 18px',
+            padding: '0 14px',
+            display: 'flex',
+            alignItems: 'center',
             flexShrink: 0,
           }}
         >
@@ -3136,11 +3163,12 @@ function DualDiagramNotesSlide({
                 : undefined
             }
             darkSurface={palette.isDark}
-            inputStyle={{ fontSize: 18, fontWeight: 600 }}
+            style={{ width: '100%' }}
+            inputStyle={{ fontSize: 16, fontWeight: 600 }}
           >
             <div
               style={{
-                fontSize: 18,
+                fontSize: layout.captionH <= 28 ? 15 : 17,
                 fontWeight: 600,
                 color: palette.textSecondary,
                 whiteSpace: 'nowrap',
@@ -3157,7 +3185,15 @@ function DualDiagramNotesSlide({
   };
 
   const diagramsColumn = (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 20, minHeight: 0 }}>
+    <div
+      style={{
+        display: 'flex',
+        flexDirection: 'column',
+        justifyContent: 'center',
+        gap: layout.slotGap,
+        minHeight: 0,
+      }}
+    >
       {renderDiagramSlot(
         'top',
         slide.topPlayId,
@@ -3404,8 +3440,8 @@ function DualDiagramNotesSlide({
           flex: 1,
           display: 'grid',
           gridTemplateColumns,
-          gap: 28,
-          padding: 32,
+          gap: layout.gap,
+          padding: layout.pad,
           minHeight: 0,
         }}
       >
@@ -3421,6 +3457,560 @@ function DualDiagramNotesSlide({
           </>
         )}
       </div>
+    </div>
+  );
+}
+
+function TripleDiagramNotesSlide({
+  slide,
+  brand,
+  brandLogoUrl,
+  playsById,
+  thumbnails,
+  slideNumber,
+  totalSlides,
+  editCtx,
+  onUpdate,
+}: {
+  slide: InstallSlideTripleDiagramNotes;
+  brand: BrandProfile;
+  brandLogoUrl?: string;
+  playsById: Record<string, PlayDocument>;
+  thumbnails: Record<string, string>;
+  slideNumber: number;
+  totalSlides: number;
+  editCtx: InlineEditContext;
+  onUpdate?: (next: InstallSlideTripleDiagramNotes) => void;
+}) {
+  const palette = resolveSlideSurfacePalette(brand, slide.style?.themeVariant);
+  const scale = getSlideTextScaleMultiplier(slide.style?.textScale);
+  const listStyle = slide.style?.listStyle ?? 'bullets';
+  const showBadge = slide.style?.showBadge !== false;
+  const primaryText = getContrastTextColor(brand.primaryColor);
+  const accentText = getContrastTextColor(brand.accentColor);
+  const layoutMode = slide.layout ?? 'top-row';
+  const geo = computeTripleDiagramLayout(layoutMode);
+  const hasIntro = Boolean(slide.introText?.trim());
+  const hasHighlight = Boolean(slide.highlightBox?.trim());
+  const showHighlight = hasHighlight || editCtx.interactive;
+
+  const updateSlot = (
+    idx: 0 | 1 | 2,
+    patch: Partial<InstallSlideTripleDiagramNotes['slots'][number]>,
+  ) => {
+    if (!onUpdate) return;
+    const nextSlots: InstallSlideTripleDiagramNotes['slots'] = [
+      { ...slide.slots[0] },
+      { ...slide.slots[1] },
+      { ...slide.slots[2] },
+    ];
+    nextSlots[idx] = { ...nextSlots[idx], ...patch };
+    onUpdate({ ...slide, slots: nextSlots });
+  };
+
+  const renderSlotCard = (idx: 0 | 1 | 2, cardHeight: number) => {
+    const slot = slide.slots[idx];
+    const play = slot.playId ? playsById[slot.playId] : undefined;
+    const thumbUrl = slot.playId ? thumbnails[slot.playId] : undefined;
+    const displayedTitle =
+      slot.titleOverride?.trim() || play?.metadata.name || `Diagram ${idx + 1}`;
+    const cat = play ? getPlayCategory(play.metadata) : undefined;
+    const defaultCaption = play
+      ? [play.metadata.formationName, cat, play.metadata.personnel].filter(Boolean).join(' • ')
+      : '';
+    const compact = geo.mode === 'stack';
+
+    return (
+      <div
+        key={`triple-slot-${idx}`}
+        style={{
+          height: cardHeight,
+          flexShrink: 0,
+          backgroundColor: palette.cardBg,
+          borderRadius: compact ? 14 : 16,
+          border: `2px solid ${palette.cardBorder}`,
+          overflow: 'hidden',
+          display: 'flex',
+          flexDirection: 'column',
+          minHeight: 0,
+          boxShadow: '0 4px 14px rgba(15,23,42,0.06)',
+        }}
+      >
+        <div
+          style={{
+            height: geo.titleH,
+            backgroundColor: palette.cardSubBg,
+            borderBottom: `1.5px solid ${palette.dividerColor}`,
+            padding: compact ? '0 10px' : '0 14px',
+            display: 'flex',
+            alignItems: 'center',
+            gap: compact ? 8 : 10,
+            flexShrink: 0,
+          }}
+        >
+          <span
+            style={{
+              backgroundColor: brand.accentColor,
+              color: accentText,
+              borderRadius: 6,
+              padding: compact ? '1px 7px' : '2px 9px',
+              fontFamily: 'var(--font-display)',
+              fontSize: compact ? 16 : 19,
+              fontWeight: 800,
+              flexShrink: 0,
+            }}
+          >
+            {String(idx + 1).padStart(2, '0')}
+          </span>
+          <EditableSlideText
+            fieldKey={`triple-${idx}-title`}
+            label={`Diagram ${idx + 1} Title`}
+            value={displayedTitle}
+            interactive={editCtx.interactive && Boolean(onUpdate)}
+            activeFieldKey={editCtx.activeFieldKey}
+            onActivateField={editCtx.onActivateField}
+            onChangeValue={onUpdate ? (v) => updateSlot(idx, { titleOverride: v }) : undefined}
+            darkSurface={palette.isDark}
+            style={{ minWidth: 0, flex: 1 }}
+            inputStyle={{
+              fontFamily: 'var(--font-display)',
+              fontSize: compact ? 18 : 22,
+              fontWeight: 800,
+            }}
+          >
+            <div
+              style={{
+                fontFamily: 'var(--font-display)',
+                fontSize: compact ? 20 : 24,
+                fontWeight: 800,
+                color: palette.textPrimary,
+                lineHeight: 1.05,
+                whiteSpace: 'nowrap',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+              }}
+            >
+              {displayedTitle}
+            </div>
+          </EditableSlideText>
+        </div>
+
+        <div
+          style={{
+            flex: 1,
+            padding: geo.imgPad,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            minHeight: 0,
+            backgroundColor: palette.cardBg,
+          }}
+        >
+          {thumbUrl ? (
+            <img
+              src={thumbUrl}
+              alt={displayedTitle}
+              style={{ width: '100%', height: '100%', objectFit: 'contain' }}
+            />
+          ) : (
+            <span
+              style={{
+                color: palette.placeholderText,
+                fontSize: compact ? 15 : 18,
+                fontWeight: 600,
+                textAlign: 'center',
+              }}
+            >
+              {play ? 'No PNG Preview' : `Select Diagram ${idx + 1}`}
+            </span>
+          )}
+        </div>
+
+        <div
+          style={{
+            height: geo.captionH,
+            backgroundColor: palette.cardSubBg,
+            borderTop: `1px solid ${palette.dividerColor}`,
+            padding: compact ? '0 10px' : '0 14px',
+            display: 'flex',
+            alignItems: 'center',
+            flexShrink: 0,
+          }}
+        >
+          <EditableSlideText
+            fieldKey={`triple-${idx}-caption`}
+            label={`Diagram ${idx + 1} Caption`}
+            value={slot.caption || defaultCaption}
+            interactive={editCtx.interactive && Boolean(onUpdate)}
+            activeFieldKey={editCtx.activeFieldKey}
+            onActivateField={editCtx.onActivateField}
+            onChangeValue={onUpdate ? (v) => updateSlot(idx, { caption: v }) : undefined}
+            darkSurface={palette.isDark}
+            style={{ width: '100%' }}
+            inputStyle={{ fontSize: compact ? 13 : 16, fontWeight: 600 }}
+          >
+            <div
+              style={{
+                fontSize: compact ? 13 : 16,
+                fontWeight: 600,
+                color: palette.textSecondary,
+                whiteSpace: 'nowrap',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+              }}
+            >
+              {slot.caption.trim() || defaultCaption || '—'}
+            </div>
+          </EditableSlideText>
+        </div>
+      </div>
+    );
+  };
+
+  const notesCard = (
+    <div
+      style={{
+        flex: 1,
+        backgroundColor: palette.cardBg,
+        borderRadius: 18,
+        border: `2px solid ${palette.cardBorder}`,
+        overflow: 'hidden',
+        display: 'flex',
+        flexDirection: 'column',
+        minHeight: 0,
+        boxShadow: '0 4px 16px rgba(15,23,42,0.06)',
+      }}
+    >
+      <div
+        style={{
+          backgroundColor: brand.primaryColor,
+          color: primaryText,
+          padding: '14px 24px',
+          flexShrink: 0,
+        }}
+      >
+        <EditableSlideText
+          fieldKey="triple-notes-heading"
+          label="Notes Heading"
+          value={slide.notesHeading}
+          interactive={editCtx.interactive && Boolean(onUpdate)}
+          activeFieldKey={editCtx.activeFieldKey}
+          onActivateField={editCtx.onActivateField}
+          onChangeValue={onUpdate ? (v) => onUpdate({ ...slide, notesHeading: v }) : undefined}
+          darkSurface={primaryText !== '#0F172A'}
+          inputStyle={{
+            fontFamily: 'var(--font-display)',
+            fontSize: 28,
+            fontWeight: 800,
+          }}
+        >
+          <div
+            style={{
+              fontFamily: 'var(--font-display)',
+              fontSize: 30,
+              fontWeight: 800,
+              letterSpacing: '0.05em',
+              textTransform: 'uppercase',
+            }}
+          >
+            {slide.notesHeading.trim() || 'Concept Progression & Keys'}
+          </div>
+        </EditableSlideText>
+      </div>
+
+      <div
+        style={{
+          flex: 1,
+          padding: '18px 26px',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 14,
+          overflow: 'hidden',
+          minHeight: 0,
+        }}
+      >
+        {hasIntro && (
+          <div
+            style={{
+              paddingBottom: 12,
+              borderBottom: `1.5px solid ${palette.dividerColor}`,
+            }}
+          >
+            <EditableSlideText
+              fieldKey="triple-intro"
+              label="Intro Paragraph"
+              value={slide.introText ?? ''}
+              multiline
+              interactive={editCtx.interactive && Boolean(onUpdate)}
+              activeFieldKey={editCtx.activeFieldKey}
+              onActivateField={editCtx.onActivateField}
+              onChangeValue={onUpdate ? (v) => onUpdate({ ...slide, introText: v }) : undefined}
+              darkSurface={palette.isDark}
+              inputStyle={{ fontSize: Math.round(21 * scale), fontWeight: 500 }}
+            >
+              <div
+                style={{
+                  fontSize: Math.round(22 * scale),
+                  lineHeight: 1.36,
+                  fontWeight: 500,
+                  color: palette.textSecondary,
+                }}
+              >
+                {slide.introText}
+              </div>
+            </EditableSlideText>
+          </div>
+        )}
+
+        <EditableSlideText
+          fieldKey="triple-body"
+          label="Teaching Notes"
+          value={slide.bodyText}
+          multiline
+          interactive={editCtx.interactive && Boolean(onUpdate)}
+          activeFieldKey={editCtx.activeFieldKey}
+          onActivateField={editCtx.onActivateField}
+          onChangeValue={onUpdate ? (v) => onUpdate({ ...slide, bodyText: v }) : undefined}
+          darkSurface={palette.isDark}
+          style={{ flex: 1, minHeight: 0 }}
+          inputStyle={{
+            fontSize: Math.round(22 * scale),
+            lineHeight: 1.38,
+            fontWeight: 600,
+          }}
+        >
+          <SlideBodyContent
+            text={slide.bodyText}
+            listStyle={listStyle}
+            bulletColor={brand.accentColor}
+            accentTextColor={accentText}
+            palette={palette}
+            baseFontSize={Math.round((geo.mode === 'stack' ? 24 : 23) * scale)}
+            maxItems={geo.mode === 'stack' ? 10 : 7}
+            emptyLabel="Enter coaching notes (one per line) linking the 3 diagrams..."
+          />
+        </EditableSlideText>
+      </div>
+    </div>
+  );
+
+  const highlightCard = showHighlight ? (
+    <div
+      style={{
+        backgroundColor: palette.cardBg,
+        borderRadius: 16,
+        borderTop: `2px solid ${palette.cardBorder}`,
+        borderRight: `2px solid ${palette.cardBorder}`,
+        borderBottom: `2px solid ${palette.cardBorder}`,
+        borderLeft: `10px solid ${brand.accentColor}`,
+        padding: '18px 24px',
+        boxShadow: '0 4px 14px rgba(15,23,42,0.06)',
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 10,
+        minHeight: 0,
+        overflow: 'hidden',
+        opacity: hasHighlight ? 1 : 0.72,
+      }}
+    >
+      <EditableSlideText
+        fieldKey="triple-highlight-heading"
+        label="Coach Tip Heading"
+        value={slide.highlightHeading ?? 'Coach Tip & Emphasis'}
+        interactive={editCtx.interactive && Boolean(onUpdate)}
+        activeFieldKey={editCtx.activeFieldKey}
+        onActivateField={editCtx.onActivateField}
+        onChangeValue={
+          onUpdate ? (v) => onUpdate({ ...slide, highlightHeading: v }) : undefined
+        }
+        darkSurface={palette.isDark}
+        inputStyle={{ fontSize: 16, fontWeight: 800 }}
+      >
+        <div
+          style={{
+            fontSize: 16,
+            fontWeight: 800,
+            letterSpacing: '0.09em',
+            textTransform: 'uppercase',
+            color: brand.accentColor,
+          }}
+        >
+          {slide.highlightHeading?.trim() || 'Coach Tip & Emphasis'}
+        </div>
+      </EditableSlideText>
+
+      <EditableSlideText
+        fieldKey="triple-highlight-box"
+        label="Coach Tip / Emphasis"
+        value={slide.highlightBox ?? ''}
+        multiline
+        interactive={editCtx.interactive && Boolean(onUpdate)}
+        activeFieldKey={editCtx.activeFieldKey}
+        onActivateField={editCtx.onActivateField}
+        onChangeValue={onUpdate ? (v) => onUpdate({ ...slide, highlightBox: v }) : undefined}
+        darkSurface={palette.isDark}
+        style={{ flex: 1, minHeight: 0 }}
+        inputStyle={{ fontSize: Math.round(21 * scale), fontWeight: 600 }}
+      >
+        <SlideBodyContent
+          text={slide.highlightBox ?? ''}
+          listStyle={listStyle}
+          bulletColor={brand.accentColor}
+          accentTextColor={accentText}
+          palette={palette}
+          baseFontSize={Math.round(22 * scale)}
+          maxItems={6}
+          emptyLabel="Click to add coach tip, read key, or blitz alert..."
+        />
+      </EditableSlideText>
+    </div>
+  ) : null;
+
+  return (
+    <div
+      style={{
+        width: LOGICAL_SLIDE_WIDTH,
+        height: LOGICAL_SLIDE_HEIGHT,
+        backgroundColor: palette.slideBg,
+        display: 'flex',
+        flexDirection: 'column',
+        overflow: 'hidden',
+      }}
+    >
+      <SlideHeaderBar
+        brand={brand}
+        brandLogoUrl={brandLogoUrl}
+        title={slide.title || '3-Diagram Concept Progression'}
+        titleValue={slide.title}
+        subtitle={slide.subtitle || 'Base, Variation & Adjustment'}
+        subtitleValue={slide.subtitle}
+        badgeText={slide.badge?.trim() || '3 Diag + Notes'}
+        badgeValue={slide.badge ?? '3 Diag + Notes'}
+        showBadge={showBadge}
+        slideNumber={slideNumber}
+        totalSlides={totalSlides}
+        editCtx={editCtx}
+        onChangeTitle={onUpdate ? (v) => onUpdate({ ...slide, title: v }) : undefined}
+        onChangeSubtitle={onUpdate ? (v) => onUpdate({ ...slide, subtitle: v }) : undefined}
+        onChangeBadge={onUpdate ? (v) => onUpdate({ ...slide, badge: v }) : undefined}
+      />
+
+      {geo.mode === 'row' ? (
+        <div
+          style={{
+            flex: 1,
+            display: 'flex',
+            flexDirection: 'column',
+            gap: geo.gap,
+            padding: geo.pad,
+            minHeight: 0,
+          }}
+        >
+          {(() => {
+            const diagRow = (
+              <div
+                style={{
+                  height: geo.diagRowH,
+                  flexShrink: 0,
+                  display: 'grid',
+                  gridTemplateColumns: `repeat(3, ${geo.cardW}px)`,
+                  gap: geo.gap,
+                  minHeight: 0,
+                }}
+              >
+                {renderSlotCard(0, geo.diagRowH)}
+                {renderSlotCard(1, geo.diagRowH)}
+                {renderSlotCard(2, geo.diagRowH)}
+              </div>
+            );
+            const notesRow = (
+              <div
+                style={{
+                  height: geo.notesRowH,
+                  flex: 1,
+                  display: 'grid',
+                  gridTemplateColumns: showHighlight ? '1.45fr 1fr' : '1fr',
+                  gap: geo.gap,
+                  minHeight: 0,
+                }}
+              >
+                {notesCard}
+                {highlightCard}
+              </div>
+            );
+            return layoutMode === 'bottom-row' ? (
+              <>
+                {notesRow}
+                {diagRow}
+              </>
+            ) : (
+              <>
+                {diagRow}
+                {notesRow}
+              </>
+            );
+          })()}
+        </div>
+      ) : (
+        <div
+          style={{
+            flex: 1,
+            display: 'grid',
+            gridTemplateColumns:
+              layoutMode === 'right-stack'
+                ? `${geo.notesColW}px ${geo.diagColW}px`
+                : `${geo.diagColW}px ${geo.notesColW}px`,
+            gap: geo.colGap,
+            padding: geo.pad,
+            minHeight: 0,
+          }}
+        >
+          {(() => {
+            const diagCol = (
+              <div
+                style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: geo.slotGap,
+                  minHeight: 0,
+                }}
+              >
+                {renderSlotCard(0, geo.slotH)}
+                {renderSlotCard(1, geo.slotH)}
+                {renderSlotCard(2, geo.slotH)}
+              </div>
+            );
+            const notesCol = (
+              <div
+                style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 18,
+                  minHeight: 0,
+                }}
+              >
+                {notesCard}
+                {showHighlight && (
+                  <div style={{ flex: '0 0 210px', display: 'flex', minHeight: 0 }}>
+                    {highlightCard}
+                  </div>
+                )}
+              </div>
+            );
+            return layoutMode === 'right-stack' ? (
+              <>
+                {notesCol}
+                {diagCol}
+              </>
+            ) : (
+              <>
+                {diagCol}
+                {notesCol}
+              </>
+            );
+          })()}
+        </div>
+      )}
     </div>
   );
 }
@@ -3666,6 +4256,9 @@ function PlayCardSlide({
       ? slide.coachingPointsOverride
       : play.metadata.coachingPoints;
 
+  const playCardGeo = computePlayCardLayout();
+  const hasCoachingBox = Boolean(displayedCoachingText.trim()) || editCtx.interactive;
+
   return (
     <div
       style={{
@@ -3701,20 +4294,29 @@ function PlayCardSlide({
         style={{
           flex: 1,
           display: 'grid',
-          gridTemplateColumns: '1.62fr 1fr',
-          gap: 28,
-          padding: 32,
+          gridTemplateColumns: `${playCardGeo.leftW}px ${playCardGeo.rightW}px`,
+          gap: playCardGeo.gap,
+          padding: playCardGeo.pad,
           minHeight: 0,
         }}
       >
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 20, minHeight: 0 }}>
+        <div
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            justifyContent: hasCoachingBox ? 'flex-start' : 'center',
+            gap: playCardGeo.notesGap,
+            minHeight: 0,
+          }}
+        >
           <div
             style={{
-              flex: 1,
+              height: playCardGeo.diagH,
+              flexShrink: 0,
               backgroundColor: palette.cardBg,
               borderRadius: 18,
               border: `2px solid ${palette.cardBorder}`,
-              padding: 18,
+              padding: playCardGeo.diagPad,
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
@@ -3735,16 +4337,23 @@ function PlayCardSlide({
             )}
           </div>
 
-          {displayedCoachingText.trim() && (
+          {hasCoachingBox && (
             <div
               style={{
+                flex: 1,
                 backgroundColor: palette.cardBg,
-                borderRadius: 14,
-                borderLeft: `8px solid ${brand.accentColor}`,
-                borderTop: `1px solid ${palette.cardBorder}`,
-                borderRight: `1px solid ${palette.cardBorder}`,
-                borderBottom: `1px solid ${palette.cardBorder}`,
-                padding: '14px 22px',
+                borderRadius: 16,
+                borderLeft: `10px solid ${brand.accentColor}`,
+                borderTop: `2px solid ${palette.cardBorder}`,
+                borderRight: `2px solid ${palette.cardBorder}`,
+                borderBottom: `2px solid ${palette.cardBorder}`,
+                padding: '16px 24px',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 8,
+                minHeight: 0,
+                overflow: 'hidden',
+                opacity: displayedCoachingText.trim() ? 1 : 0.72,
               }}
             >
               <EditableSlideText
@@ -3758,7 +4367,6 @@ function PlayCardSlide({
                   onUpdate ? (v) => onUpdate({ ...slide, coachingPointsHeading: v }) : undefined
                 }
                 darkSurface={palette.isDark}
-                style={{ marginBottom: 4 }}
                 inputStyle={{ fontSize: 16, fontWeight: 800 }}
               >
                 <div
@@ -3786,17 +4394,22 @@ function PlayCardSlide({
                   onUpdate ? (v) => onUpdate({ ...slide, coachingPointsOverride: v }) : undefined
                 }
                 darkSurface={palette.isDark}
-                inputStyle={{ fontSize: 20, lineHeight: 1.35, fontWeight: 500 }}
+                style={{ flex: 1, minHeight: 0 }}
+                inputStyle={{ fontSize: 21, lineHeight: 1.38, fontWeight: 500 }}
               >
                 <div
                   style={{
-                    fontSize: 21,
-                    lineHeight: 1.35,
+                    fontSize: 22,
+                    lineHeight: 1.38,
                     fontWeight: 500,
-                    color: palette.textPrimary,
+                    color: displayedCoachingText.trim()
+                      ? palette.textPrimary
+                      : palette.placeholderText,
+                    whiteSpace: 'pre-wrap',
                   }}
                 >
-                  {displayedCoachingText}
+                  {displayedCoachingText.trim() ||
+                    'Click to add coaching points, read keys, or coach tips...'}
                 </div>
               </EditableSlideText>
             </div>
@@ -4085,9 +4698,14 @@ function PlayComparisonSlide({
 }) {
   const palette = resolveSlideSurfacePalette(brand, slide.style?.themeVariant);
   const scale = getSlideTextScaleMultiplier(slide.style?.textScale);
+  const listStyle = slide.style?.listStyle ?? 'bullets';
   const showBadge = slide.style?.showBadge !== false;
   const accentText = getContrastTextColor(brand.accentColor);
+  const cmpGeo = computePlayComparisonLayout();
   const hasNotes = Boolean(slide.comparisonNotes.trim());
+  const hasCoachTip = Boolean(slide.coachTip?.trim() || slide.coachTipHeading?.trim());
+  const showBottomZone = hasNotes || hasCoachTip || editCtx.interactive;
+  const showTwoBottomCards = hasCoachTip || editCtx.interactive;
 
   const renderSlot = (
     side: 'left' | 'right',
@@ -4111,6 +4729,7 @@ function PlayComparisonSlide({
     return (
       <div
         style={{
+          height: cmpGeo.cardH,
           backgroundColor: palette.cardBg,
           borderRadius: 18,
           border: `2px solid ${palette.cardBorder}`,
@@ -4123,11 +4742,12 @@ function PlayComparisonSlide({
       >
         <div
           style={{
+            height: cmpGeo.headerH,
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
             gap: 12,
-            padding: '14px 22px',
+            padding: '0 20px',
             backgroundColor: palette.cardSubBg,
             borderBottom: `2px solid ${palette.dividerColor}`,
             flexShrink: 0,
@@ -4218,7 +4838,7 @@ function PlayComparisonSlide({
         <div
           style={{
             flex: 1,
-            padding: 16,
+            padding: cmpGeo.imgPad,
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
@@ -4241,12 +4861,13 @@ function PlayComparisonSlide({
 
         <div
           style={{
-            padding: '12px 22px',
+            height: cmpGeo.footerH,
+            padding: '0 20px',
             backgroundColor: palette.cardSubBg,
             borderTop: `1px solid ${palette.dividerColor}`,
-            minHeight: 54,
             display: 'flex',
             alignItems: 'center',
+            flexShrink: 0,
           }}
         >
           <EditableSlideText
@@ -4319,17 +4940,19 @@ function PlayComparisonSlide({
           flex: 1,
           display: 'flex',
           flexDirection: 'column',
-          gap: 22,
-          padding: 32,
+          justifyContent: showBottomZone ? 'flex-start' : 'center',
+          gap: cmpGeo.notesGap,
+          padding: cmpGeo.pad,
           minHeight: 0,
         }}
       >
         <div
           style={{
-            flex: 1,
+            height: cmpGeo.cardH,
+            flexShrink: 0,
             display: 'grid',
-            gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
-            gap: 26,
+            gridTemplateColumns: `repeat(2, ${cmpGeo.cardW}px)`,
+            gap: cmpGeo.gap,
             minHeight: 0,
           }}
         >
@@ -4351,69 +4974,159 @@ function PlayComparisonSlide({
           )}
         </div>
 
-        {hasNotes && (
+        {showBottomZone && (
           <div
             style={{
-              backgroundColor: palette.cardBg,
-              borderRadius: 16,
-              borderTop: `2px solid ${palette.cardBorder}`,
-              borderRight: `2px solid ${palette.cardBorder}`,
-              borderBottom: `2px solid ${palette.cardBorder}`,
-              borderLeft: `10px solid ${brand.accentColor}`,
-              padding: '16px 26px',
-              boxShadow: '0 4px 14px rgba(15,23,42,0.06)',
+              flex: 1,
+              display: 'grid',
+              gridTemplateColumns: showTwoBottomCards ? 'repeat(2, minmax(0, 1fr))' : '1fr',
+              gap: cmpGeo.gap,
+              minHeight: 0,
             }}
           >
-            <EditableSlideText
-              fieldKey="cmp-notes-heading"
-              label="Notes Heading"
-              value={slide.notesHeading?.trim() || 'Key Differences & Coaching Notes'}
-              interactive={editCtx.interactive && Boolean(onUpdate)}
-              activeFieldKey={editCtx.activeFieldKey}
-              onActivateField={editCtx.onActivateField}
-              onChangeValue={onUpdate ? (v) => onUpdate({ ...slide, notesHeading: v }) : undefined}
-              darkSurface={palette.isDark}
-              style={{ marginBottom: 4 }}
-              inputStyle={{ fontSize: 16, fontWeight: 800 }}
+            <div
+              style={{
+                backgroundColor: palette.cardBg,
+                borderRadius: 16,
+                borderTop: `2px solid ${palette.cardBorder}`,
+                borderRight: `2px solid ${palette.cardBorder}`,
+                borderBottom: `2px solid ${palette.cardBorder}`,
+                borderLeft: `10px solid ${brand.accentColor}`,
+                padding: '16px 24px',
+                boxShadow: '0 4px 14px rgba(15,23,42,0.06)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 8,
+                minHeight: 0,
+                overflow: 'hidden',
+                opacity: hasNotes ? 1 : 0.72,
+              }}
             >
-              <div
-                style={{
-                  fontSize: 15,
-                  fontWeight: 800,
-                  letterSpacing: '0.09em',
-                  textTransform: 'uppercase',
-                  color: brand.accentColor,
-                }}
+              <EditableSlideText
+                fieldKey="cmp-notes-heading"
+                label="Notes Heading"
+                value={slide.notesHeading?.trim() || 'Key Differences & Coaching Notes'}
+                interactive={editCtx.interactive && Boolean(onUpdate)}
+                activeFieldKey={editCtx.activeFieldKey}
+                onActivateField={editCtx.onActivateField}
+                onChangeValue={
+                  onUpdate ? (v) => onUpdate({ ...slide, notesHeading: v }) : undefined
+                }
+                darkSurface={palette.isDark}
+                inputStyle={{ fontSize: 16, fontWeight: 800 }}
               >
-                {slide.notesHeading?.trim() || 'Key Differences & Coaching Notes'}
-              </div>
-            </EditableSlideText>
+                <div
+                  style={{
+                    fontSize: 16,
+                    fontWeight: 800,
+                    letterSpacing: '0.09em',
+                    textTransform: 'uppercase',
+                    color: brand.accentColor,
+                  }}
+                >
+                  {slide.notesHeading?.trim() || 'Key Differences & Coaching Notes'}
+                </div>
+              </EditableSlideText>
 
-            <EditableSlideText
-              fieldKey="cmp-notes-body"
-              label="Comparison Notes"
-              value={slide.comparisonNotes}
-              multiline
-              interactive={editCtx.interactive && Boolean(onUpdate)}
-              activeFieldKey={editCtx.activeFieldKey}
-              onActivateField={editCtx.onActivateField}
-              onChangeValue={
-                onUpdate ? (v) => onUpdate({ ...slide, comparisonNotes: v }) : undefined
-              }
-              darkSurface={palette.isDark}
-              inputStyle={{ fontSize: Math.round(21 * scale), fontWeight: 600 }}
-            >
+              <EditableSlideText
+                fieldKey="cmp-notes-body"
+                label="Comparison Notes"
+                value={slide.comparisonNotes}
+                multiline
+                interactive={editCtx.interactive && Boolean(onUpdate)}
+                activeFieldKey={editCtx.activeFieldKey}
+                onActivateField={editCtx.onActivateField}
+                onChangeValue={
+                  onUpdate ? (v) => onUpdate({ ...slide, comparisonNotes: v }) : undefined
+                }
+                darkSurface={palette.isDark}
+                style={{ flex: 1, minHeight: 0 }}
+                inputStyle={{ fontSize: Math.round(21 * scale), fontWeight: 600 }}
+              >
+                <SlideBodyContent
+                  text={slide.comparisonNotes}
+                  listStyle={listStyle}
+                  bulletColor={brand.accentColor}
+                  accentTextColor={accentText}
+                  palette={palette}
+                  baseFontSize={Math.round(21 * scale)}
+                  maxItems={5}
+                  emptyLabel="Click to compare what changes between these two plays..."
+                />
+              </EditableSlideText>
+            </div>
+
+            {showTwoBottomCards && (
               <div
                 style={{
-                  fontSize: Math.round(22 * scale),
-                  lineHeight: 1.35,
-                  fontWeight: 600,
-                  color: palette.textPrimary,
+                  backgroundColor: palette.cardBg,
+                  borderRadius: 16,
+                  borderTop: `2px solid ${palette.cardBorder}`,
+                  borderRight: `2px solid ${palette.cardBorder}`,
+                  borderBottom: `2px solid ${palette.cardBorder}`,
+                  borderLeft: `10px solid ${brand.primaryColor}`,
+                  padding: '16px 24px',
+                  boxShadow: '0 4px 14px rgba(15,23,42,0.06)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 8,
+                  minHeight: 0,
+                  overflow: 'hidden',
+                  opacity: hasCoachTip ? 1 : 0.72,
                 }}
               >
-                {slide.comparisonNotes}
+                <EditableSlideText
+                  fieldKey="cmp-tip-heading"
+                  label="Coach Tip Heading"
+                  value={slide.coachTipHeading?.trim() || 'Coach Tip & Alerts'}
+                  interactive={editCtx.interactive && Boolean(onUpdate)}
+                  activeFieldKey={editCtx.activeFieldKey}
+                  onActivateField={editCtx.onActivateField}
+                  onChangeValue={
+                    onUpdate ? (v) => onUpdate({ ...slide, coachTipHeading: v }) : undefined
+                  }
+                  darkSurface={palette.isDark}
+                  inputStyle={{ fontSize: 16, fontWeight: 800 }}
+                >
+                  <div
+                    style={{
+                      fontSize: 16,
+                      fontWeight: 800,
+                      letterSpacing: '0.09em',
+                      textTransform: 'uppercase',
+                      color: brand.primaryColor,
+                    }}
+                  >
+                    {slide.coachTipHeading?.trim() || 'Coach Tip & Alerts'}
+                  </div>
+                </EditableSlideText>
+
+                <EditableSlideText
+                  fieldKey="cmp-tip-body"
+                  label="Coach Tip"
+                  value={slide.coachTip ?? ''}
+                  multiline
+                  interactive={editCtx.interactive && Boolean(onUpdate)}
+                  activeFieldKey={editCtx.activeFieldKey}
+                  onActivateField={editCtx.onActivateField}
+                  onChangeValue={onUpdate ? (v) => onUpdate({ ...slide, coachTip: v }) : undefined}
+                  darkSurface={palette.isDark}
+                  style={{ flex: 1, minHeight: 0 }}
+                  inputStyle={{ fontSize: Math.round(21 * scale), fontWeight: 600 }}
+                >
+                  <SlideBodyContent
+                    text={slide.coachTip ?? ''}
+                    listStyle={listStyle}
+                    bulletColor={brand.primaryColor}
+                    accentTextColor={getContrastTextColor(brand.primaryColor)}
+                    palette={palette}
+                    baseFontSize={Math.round(21 * scale)}
+                    maxItems={5}
+                    emptyLabel="Click to add coach tip, read key, or blitz alert..."
+                  />
+                </EditableSlideText>
               </div>
-            </EditableSlideText>
+            )}
           </div>
         )}
       </div>
@@ -4443,11 +5156,198 @@ function PlayGridSlide({
   onUpdate?: (next: InstallSlidePlayGrid) => void;
 }) {
   const palette = resolveSlideSurfacePalette(brand, slide.style?.themeVariant);
+  const scale = getSlideTextScaleMultiplier(slide.style?.textScale);
+  const listStyle = slide.style?.listStyle ?? 'bullets';
   const showBadge = slide.style?.showBadge !== false;
   const capacity = getGridSlotCapacity(slide.gridLayout);
   const columns = slide.gridLayout === '3x2' ? 3 : 2;
   const slots = Array.from({ length: capacity }, (_, i) => slide.playIds[i]);
   const accentText = getContrastTextColor(brand.accentColor);
+  const primaryText = getContrastTextColor(brand.primaryColor);
+  const gridGeo = computePlayGridLayout(slide.gridLayout);
+  const hasNotes = Boolean(slide.notesText?.trim());
+  const showNotes = hasNotes || editCtx.interactive;
+
+  const gridElement = (
+    <div
+      style={{
+        display: 'grid',
+        gridTemplateColumns: `repeat(${columns}, ${gridGeo.cellW}px)`,
+        gridTemplateRows: `repeat(2, ${gridGeo.cellH}px)`,
+        gap: gridGeo.gap,
+        flexShrink: 0,
+      }}
+    >
+      {slots.map((playId, index) => {
+        const play = playId ? playsById[playId] : undefined;
+        const thumbUrl = playId ? thumbnails[playId] : undefined;
+
+        if (!play) {
+          return (
+            <div
+              key={`empty-${index}`}
+              style={{
+                backgroundColor: palette.emptySlotBg,
+                borderRadius: 16,
+                border: `2px dashed ${palette.cardBorder}`,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                color: palette.placeholderText,
+                fontSize: 22,
+                fontWeight: 600,
+              }}
+            >
+              Empty Slot #{index + 1}
+            </div>
+          );
+        }
+
+        const cardBadge = slide.cardBadgeOverrides?.[play.id]?.trim() || play.metadata.personnel;
+
+        return (
+          <div
+            key={`${play.id}-${index}`}
+            style={{
+              backgroundColor: palette.cardBg,
+              borderRadius: 16,
+              border: `2px solid ${palette.cardBorder}`,
+              overflow: 'hidden',
+              display: 'flex',
+              flexDirection: 'column',
+              boxShadow: '0 4px 14px rgba(15,23,42,0.06)',
+            }}
+          >
+            <div
+              style={{
+                height: gridGeo.headerH,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 12,
+                padding: '0 16px',
+                borderBottom: `1px solid ${palette.dividerColor}`,
+                backgroundColor: palette.cardSubBg,
+                flexShrink: 0,
+              }}
+            >
+              <div style={{ minWidth: 0 }}>
+                <div
+                  style={{
+                    fontFamily: 'var(--font-display)',
+                    fontSize: gridGeo.headerH <= 54 ? 24 : 26,
+                    fontWeight: 800,
+                    color: palette.textPrimary,
+                    lineHeight: 1.05,
+                    whiteSpace: 'nowrap',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                  }}
+                >
+                  {play.metadata.name}
+                </div>
+                <div
+                  style={{
+                    fontSize: 13,
+                    fontWeight: 600,
+                    color: palette.textMuted,
+                    marginTop: 1,
+                    whiteSpace: 'nowrap',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                  }}
+                >
+                  {(() => {
+                    const cat = getPlayCategory(play.metadata);
+                    if (cat === 'Run') {
+                      return `${play.metadata.formationName} · ${getShortRunScheme(play.metadata.runScheme)}${isRunOptionPlay(play.metadata.runOption) ? ` · ${play.metadata.runOption}` : ''}`;
+                    }
+                    if (cat === 'Formation') {
+                      const tagSummary =
+                        play.metadata.formationTags?.slice(0, 2).join(', ') ||
+                        play.metadata.formationName;
+                      return `Formation · ${tagSummary} · ${play.metadata.routeStructure}`;
+                    }
+                    if (cat === 'Motion') {
+                      return `Motion · ${getShortMotionType(play.metadata.motionType)}`;
+                    }
+                    if (cat === 'Pass Protection') {
+                      return `Protection · ${play.metadata.protection}${play.metadata.protectionCall ? ` · ${play.metadata.protectionCall}` : ''}`;
+                    }
+                    return `${play.metadata.formationName} · ${play.metadata.tempoBucket} · ${play.metadata.protection}`;
+                  })()}
+                </div>
+              </div>
+
+              <EditableSlideText
+                fieldKey={`grid-badge-${play.id}`}
+                label={`${play.metadata.name} Badge`}
+                value={cardBadge}
+                interactive={editCtx.interactive && Boolean(onUpdate)}
+                activeFieldKey={editCtx.activeFieldKey}
+                onActivateField={editCtx.onActivateField}
+                onChangeValue={
+                  onUpdate
+                    ? (v) =>
+                        onUpdate({
+                          ...slide,
+                          cardBadgeOverrides: {
+                            ...(slide.cardBadgeOverrides ?? {}),
+                            [play.id]: v,
+                          },
+                        })
+                    : undefined
+                }
+                darkSurface={accentText !== '#0F172A'}
+                style={{ flexShrink: 0 }}
+                inputStyle={{ fontSize: 14, fontWeight: 800, width: 100 }}
+              >
+                <span
+                  style={{
+                    display: 'inline-block',
+                    backgroundColor: brand.accentColor,
+                    color: accentText,
+                    borderRadius: 8,
+                    padding: '4px 12px',
+                    fontSize: 13,
+                    fontWeight: 800,
+                    textTransform: 'uppercase',
+                    letterSpacing: '0.05em',
+                  }}
+                >
+                  {cardBadge}
+                </span>
+              </EditableSlideText>
+            </div>
+
+            <div
+              style={{
+                flex: 1,
+                padding: gridGeo.imgPad,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                minHeight: 0,
+                backgroundColor: palette.cardBg,
+              }}
+            >
+              {thumbUrl ? (
+                <img
+                  src={thumbUrl}
+                  alt={play.metadata.name}
+                  style={{ width: '100%', height: '100%', objectFit: 'contain' }}
+                />
+              ) : (
+                <span style={{ color: palette.placeholderText, fontSize: 18, fontWeight: 600 }}>
+                  No PNG Preview
+                </span>
+              )}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
 
   return (
     <div
@@ -4483,181 +5383,199 @@ function PlayGridSlide({
         onChangeBadge={onUpdate ? (v) => onUpdate({ ...slide, badge: v }) : undefined}
       />
 
-      <div
-        style={{
-          flex: 1,
-          display: 'grid',
-          gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
-          gridTemplateRows: 'repeat(2, minmax(0, 1fr))',
-          gap: 24,
-          padding: 28,
-          minHeight: 0,
-        }}
-      >
-        {slots.map((playId, index) => {
-          const play = playId ? playsById[playId] : undefined;
-          const thumbUrl = playId ? thumbnails[playId] : undefined;
-
-          if (!play) {
-            return (
-              <div
-                key={`empty-${index}`}
-                style={{
-                  backgroundColor: palette.emptySlotBg,
-                  borderRadius: 16,
-                  border: `2px dashed ${palette.cardBorder}`,
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  color: palette.placeholderText,
-                  fontSize: 22,
-                  fontWeight: 600,
-                }}
-              >
-                Empty Slot #{index + 1}
-              </div>
-            );
-          }
-
-          const cardBadge = slide.cardBadgeOverrides?.[play.id]?.trim() || play.metadata.personnel;
-
-          return (
+      {gridGeo.gridLayout === '2x2' ? (
+        <div
+          style={{
+            flex: 1,
+            display: 'flex',
+            alignItems: 'stretch',
+            justifyContent: showNotes ? 'space-between' : 'center',
+            gap: gridGeo.notesGap,
+            padding: gridGeo.pad,
+            minHeight: 0,
+          }}
+        >
+          {gridElement}
+          {showNotes && (
             <div
-              key={`${play.id}-${index}`}
               style={{
+                width: gridGeo.notesW,
+                flexShrink: 0,
                 backgroundColor: palette.cardBg,
-                borderRadius: 16,
+                borderRadius: 18,
                 border: `2px solid ${palette.cardBorder}`,
                 overflow: 'hidden',
                 display: 'flex',
                 flexDirection: 'column',
-                boxShadow: '0 4px 14px rgba(15,23,42,0.06)',
+                minHeight: 0,
+                boxShadow: '0 4px 16px rgba(15,23,42,0.06)',
+                opacity: hasNotes ? 1 : 0.75,
               }}
             >
               <div
                 style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: 12,
-                  padding: '10px 18px',
-                  borderBottom: `1px solid ${palette.dividerColor}`,
-                  backgroundColor: palette.cardSubBg,
+                  backgroundColor: brand.primaryColor,
+                  color: primaryText,
+                  padding: '16px 22px',
+                  flexShrink: 0,
                 }}
               >
-                <div style={{ minWidth: 0 }}>
+                <EditableSlideText
+                  fieldKey="grid-notes-heading"
+                  label="Notes Heading"
+                  value={slide.notesHeading?.trim() || 'Coaching Notes & Tips'}
+                  interactive={editCtx.interactive && Boolean(onUpdate)}
+                  activeFieldKey={editCtx.activeFieldKey}
+                  onActivateField={editCtx.onActivateField}
+                  onChangeValue={
+                    onUpdate ? (v) => onUpdate({ ...slide, notesHeading: v }) : undefined
+                  }
+                  darkSurface={primaryText !== '#0F172A'}
+                  inputStyle={{
+                    fontFamily: 'var(--font-display)',
+                    fontSize: 26,
+                    fontWeight: 800,
+                  }}
+                >
                   <div
                     style={{
                       fontFamily: 'var(--font-display)',
                       fontSize: 28,
                       fontWeight: 800,
-                      color: palette.textPrimary,
-                      lineHeight: 1.05,
-                      whiteSpace: 'nowrap',
-                      overflow: 'hidden',
-                      textOverflow: 'ellipsis',
+                      letterSpacing: '0.05em',
+                      textTransform: 'uppercase',
                     }}
                   >
-                    {play.metadata.name}
+                    {slide.notesHeading?.trim() || 'Coaching Notes & Tips'}
                   </div>
-                  <div
-                    style={{
-                      fontSize: 15,
-                      fontWeight: 600,
-                      color: palette.textMuted,
-                      marginTop: 2,
-                    }}
-                  >
-                    {(() => {
-                      const cat = getPlayCategory(play.metadata);
-                      if (cat === 'Run') {
-                        return `${play.metadata.formationName} · ${getShortRunScheme(play.metadata.runScheme)}${isRunOptionPlay(play.metadata.runOption) ? ` · ${play.metadata.runOption}` : ''}`;
-                      }
-                      if (cat === 'Formation') {
-                        const tagSummary =
-                          play.metadata.formationTags?.slice(0, 2).join(', ') ||
-                          play.metadata.formationName;
-                        return `Formation · ${tagSummary} · ${play.metadata.routeStructure}`;
-                      }
-                      if (cat === 'Motion') {
-                        return `Motion · ${getShortMotionType(play.metadata.motionType)}`;
-                      }
-                      if (cat === 'Pass Protection') {
-                        return `Protection · ${play.metadata.protection}${play.metadata.protectionCall ? ` · ${play.metadata.protectionCall}` : ''}`;
-                      }
-                      return `${play.metadata.formationName} · ${play.metadata.tempoBucket} · ${play.metadata.protection}`;
-                    })()}
-                  </div>
-                </div>
-
+                </EditableSlideText>
+              </div>
+              <div style={{ flex: 1, padding: '20px 22px', overflow: 'hidden', minHeight: 0 }}>
                 <EditableSlideText
-                  fieldKey={`grid-badge-${play.id}`}
-                  label={`${play.metadata.name} Badge`}
-                  value={cardBadge}
+                  fieldKey="grid-notes-text"
+                  label="Grid Notes"
+                  value={slide.notesText ?? ''}
+                  multiline
                   interactive={editCtx.interactive && Boolean(onUpdate)}
                   activeFieldKey={editCtx.activeFieldKey}
                   onActivateField={editCtx.onActivateField}
                   onChangeValue={
-                    onUpdate
-                      ? (v) =>
-                          onUpdate({
-                            ...slide,
-                            cardBadgeOverrides: {
-                              ...(slide.cardBadgeOverrides ?? {}),
-                              [play.id]: v,
-                            },
-                          })
-                      : undefined
+                    onUpdate ? (v) => onUpdate({ ...slide, notesText: v }) : undefined
                   }
-                  darkSurface={accentText !== '#0F172A'}
-                  style={{ flexShrink: 0 }}
-                  inputStyle={{ fontSize: 14, fontWeight: 800, width: 100 }}
+                  darkSurface={palette.isDark}
+                  style={{ height: '100%' }}
+                  inputStyle={{ fontSize: Math.round(21 * scale), fontWeight: 600 }}
                 >
-                  <span
-                    style={{
-                      display: 'inline-block',
-                      backgroundColor: brand.accentColor,
-                      color: accentText,
-                      borderRadius: 8,
-                      padding: '4px 12px',
-                      fontSize: 14,
-                      fontWeight: 800,
-                      textTransform: 'uppercase',
-                      letterSpacing: '0.05em',
-                    }}
-                  >
-                    {cardBadge}
-                  </span>
+                  <SlideBodyContent
+                    text={slide.notesText ?? ''}
+                    listStyle={listStyle}
+                    bulletColor={brand.accentColor}
+                    accentTextColor={accentText}
+                    palette={palette}
+                    baseFontSize={Math.round(22 * scale)}
+                    maxItems={10}
+                    emptyLabel="Click to add package notes, rules, or coach tips..."
+                  />
                 </EditableSlideText>
               </div>
-
-              <div
-                style={{
-                  flex: 1,
-                  padding: 12,
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  minHeight: 0,
-                  backgroundColor: palette.cardBg,
-                }}
-              >
-                {thumbUrl ? (
-                  <img
-                    src={thumbUrl}
-                    alt={play.metadata.name}
-                    style={{ width: '100%', height: '100%', objectFit: 'contain' }}
-                  />
-                ) : (
-                  <span style={{ color: palette.placeholderText, fontSize: 18, fontWeight: 600 }}>
-                    No PNG Preview
-                  </span>
-                )}
-              </div>
             </div>
-          );
-        })}
-      </div>
+          )}
+        </div>
+      ) : (
+        <div
+          style={{
+            flex: 1,
+            display: 'flex',
+            flexDirection: 'column',
+            justifyContent: showNotes ? 'flex-start' : 'center',
+            gap: gridGeo.footerGap,
+            padding: gridGeo.pad,
+            minHeight: 0,
+          }}
+        >
+          {gridElement}
+          {showNotes && (
+            <div
+              style={{
+                height: gridGeo.footerH,
+                flexShrink: 0,
+                backgroundColor: palette.cardBg,
+                borderRadius: 14,
+                borderTop: `2px solid ${palette.cardBorder}`,
+                borderRight: `2px solid ${palette.cardBorder}`,
+                borderBottom: `2px solid ${palette.cardBorder}`,
+                borderLeft: `10px solid ${brand.accentColor}`,
+                padding: '0 24px',
+                display: 'flex',
+                alignItems: 'center',
+                gap: 20,
+                overflow: 'hidden',
+                opacity: hasNotes ? 1 : 0.75,
+              }}
+            >
+              <EditableSlideText
+                fieldKey="grid-notes-heading"
+                label="Coach Tip Label"
+                value={slide.notesHeading?.trim() || 'Coach Tip'}
+                interactive={editCtx.interactive && Boolean(onUpdate)}
+                activeFieldKey={editCtx.activeFieldKey}
+                onActivateField={editCtx.onActivateField}
+                onChangeValue={
+                  onUpdate ? (v) => onUpdate({ ...slide, notesHeading: v }) : undefined
+                }
+                darkSurface={accentText !== '#0F172A'}
+                style={{ flexShrink: 0 }}
+                inputStyle={{ fontSize: 18, fontWeight: 800, width: 160 }}
+              >
+                <span
+                  style={{
+                    display: 'inline-block',
+                    backgroundColor: brand.accentColor,
+                    color: accentText,
+                    borderRadius: 8,
+                    padding: '6px 16px',
+                    fontFamily: 'var(--font-display)',
+                    fontSize: 20,
+                    fontWeight: 800,
+                    letterSpacing: '0.06em',
+                    textTransform: 'uppercase',
+                  }}
+                >
+                  {slide.notesHeading?.trim() || 'Coach Tip'}
+                </span>
+              </EditableSlideText>
+              <EditableSlideText
+                fieldKey="grid-notes-text"
+                label="Package Notes"
+                value={slide.notesText ?? ''}
+                interactive={editCtx.interactive && Boolean(onUpdate)}
+                activeFieldKey={editCtx.activeFieldKey}
+                onActivateField={editCtx.onActivateField}
+                onChangeValue={
+                  onUpdate ? (v) => onUpdate({ ...slide, notesText: v }) : undefined
+                }
+                darkSurface={palette.isDark}
+                style={{ flex: 1, minWidth: 0 }}
+                inputStyle={{ fontSize: Math.round(20 * scale), fontWeight: 600 }}
+              >
+                <span
+                  style={{
+                    display: 'block',
+                    fontSize: Math.round(21 * scale),
+                    fontWeight: 600,
+                    color: hasNotes ? palette.textPrimary : palette.placeholderText,
+                    whiteSpace: 'nowrap',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                  }}
+                >
+                  {slide.notesText?.trim() || 'Click to add package notes or coach tip...'}
+                </span>
+              </EditableSlideText>
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }
@@ -4808,6 +5726,21 @@ export function SlideRenderer({
     case 'dual-diagram-notes':
       content = (
         <DualDiagramNotesSlide
+          slide={slide}
+          brand={brand}
+          brandLogoUrl={brandLogoUrl}
+          playsById={playsById}
+          thumbnails={thumbnails}
+          slideNumber={slideNumber}
+          totalSlides={totalSlides}
+          editCtx={editCtx}
+          onUpdate={onUpdateSlide}
+        />
+      );
+      break;
+    case 'triple-diagram-notes':
+      content = (
+        <TripleDiagramNotesSlide
           slide={slide}
           brand={brand}
           brandLogoUrl={brandLogoUrl}

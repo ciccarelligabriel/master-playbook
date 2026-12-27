@@ -10,6 +10,7 @@ import {
   createNewInstallManifest,
   createPlayCardSlide,
   createThreeColumnCardsSlide,
+  createTripleDiagramNotesSlide,
 } from '../utils/installDeck';
 
 declare global {
@@ -200,5 +201,72 @@ describe('SlideRenderer inline preview text editing', () => {
     expect(container.querySelector('[data-editable-field="header-title"]')).toBeNull();
     expect(container.querySelector('input')).toBeNull();
     expect(onUpdateSlide).not.toHaveBeenCalled();
+  });
+
+  it('renders triple-diagram-notes with 3 slots and commits inline title/tip edits', () => {
+    const p1 = createNewPlay();
+    p1.metadata.name = 'Base Look';
+    const p2 = createNewPlay();
+    p2.metadata.name = 'Motion Tag';
+    const p3 = createNewPlay();
+    p3.metadata.name = 'Red Zone Check';
+
+    let currentSlide: InstallSlide = createTripleDiagramNotesSlide(
+      p1.id,
+      p2.id,
+      p3.id,
+      'Mesh Series',
+    );
+
+    const onUpdateSlide = vi.fn((next: InstallSlide) => {
+      currentSlide = next;
+      renderSlide({
+        slide: currentSlide,
+        interactive: true,
+        onUpdateSlide,
+        playsById: { [p1.id]: p1, [p2.id]: p2, [p3.id]: p3 },
+      });
+    });
+
+    renderSlide({
+      slide: currentSlide,
+      interactive: true,
+      onUpdateSlide,
+      playsById: { [p1.id]: p1, [p2.id]: p2, [p3.id]: p3 },
+    });
+
+    expect(container.textContent).toContain('Base Look');
+    expect(container.textContent).toContain('Motion Tag');
+    expect(container.textContent).toContain('Red Zone Check');
+
+    // Inline edit slot 2 title override
+    const slot2Title = container.querySelector('[data-editable-field="triple-1-title"]') as HTMLElement;
+    expect(slot2Title).not.toBeNull();
+    act(() => {
+      slot2Title.click();
+    });
+    const titleInput = container.querySelector('input[data-inline-editor="triple-1-title"]') as HTMLInputElement;
+    act(() => {
+      setNativeValue(titleInput, 'Jet Motion Mesh');
+    });
+
+    // Inline edit coach tip box
+    const tipEl = container.querySelector('[data-editable-field="triple-highlight-box"]') as HTMLElement;
+    expect(tipEl).not.toBeNull();
+    act(() => {
+      tipEl.click();
+    });
+    const tipInput = container.querySelector('textarea[data-inline-editor="triple-highlight-box"]') as HTMLTextAreaElement;
+    act(() => {
+      setNativeValue(tipInput, 'Alert blitz side vs 6-man pressure');
+    });
+
+    if (currentSlide.type === 'triple-diagram-notes') {
+      expect(currentSlide.slots[1].titleOverride).toBe('Jet Motion Mesh');
+      expect(currentSlide.highlightBox).toBe('Alert blitz side vs 6-man pressure');
+    } else {
+      throw new Error('Expected triple-diagram-notes slide');
+    }
+    expect(p2.metadata.name).toBe('Motion Tag');
   });
 });

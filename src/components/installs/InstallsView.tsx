@@ -18,6 +18,7 @@ import {
   ImagePlus,
   Layers,
   LayoutGrid,
+  LayoutPanelTop,
   ListOrdered,
   Loader2,
   Lock,
@@ -54,6 +55,7 @@ import {
   createPlayGridSlide,
   createSectionDividerSlide,
   createThreeColumnCardsSlide,
+  createTripleDiagramNotesSlide,
   createTwoColumnNotesSlide,
   getSlideTypeLabel,
   reorderSlides,
@@ -252,6 +254,11 @@ export function InstallsView({
       case 'dual-diagram-notes':
         if (selectedSlide.topPlayId) ids.push(selectedSlide.topPlayId);
         if (selectedSlide.bottomPlayId) ids.push(selectedSlide.bottomPlayId);
+        break;
+      case 'triple-diagram-notes':
+        for (const slot of selectedSlide.slots) {
+          if (slot.playId) ids.push(slot.playId);
+        }
         break;
       case 'play-comparison':
         if (selectedSlide.leftPlayId) ids.push(selectedSlide.leftPlayId);
@@ -787,7 +794,7 @@ export function InstallsView({
             <p className="mt-2 text-sm text-slate-300">
               Build decks with Openers (Cover, Divider, Agenda), Text &amp; Rules
               (Intro, 2-Col, 3-Col), Diagram + Text layouts (Diag+Txt, Hero+Txt,
-              2 Diag+Txt), and Play Sheets (1-Play, Compare, Grid) styled with your
+              2 Diag+Txt, 3 Diag+Txt), and Play Sheets (1-Play, Compare, Grid) styled with your
               active team brand profile.
             </p>
             <button
@@ -906,7 +913,7 @@ export function InstallsView({
                   <span className="mb-1 block text-[9px] font-bold tracking-wider text-slate-500 uppercase">
                     Text + Diagrams
                   </span>
-                  <div className="grid grid-cols-3 gap-1">
+                  <div className="grid grid-cols-2 gap-1">
                     <button
                       id="btn-add-slide-diagram-notes"
                       type="button"
@@ -944,6 +951,23 @@ export function InstallsView({
                     >
                       <Layers className="h-3.5 w-3.5 text-emerald-400" />
                       <span>2 Diag+Txt</span>
+                    </button>
+                    <button
+                      id="btn-add-slide-triple-diagram"
+                      type="button"
+                      onClick={() =>
+                        handleAddSlide(
+                          createTripleDiagramNotesSlide(
+                            plays[0]?.id ?? '',
+                            plays[1]?.id ?? plays[0]?.id ?? '',
+                            plays[2]?.id ?? plays[1]?.id ?? plays[0]?.id ?? '',
+                          ),
+                        )
+                      }
+                      className="flex flex-col items-center gap-0.5 rounded-lg border border-[#253D63] bg-[#0B172A] px-1.5 py-1.5 text-[10px] font-semibold text-slate-200 transition hover:border-[#B91C1C] hover:text-white"
+                    >
+                      <LayoutPanelTop className="h-3.5 w-3.5 text-emerald-400" />
+                      <span>3 Diag+Txt</span>
                     </button>
                   </div>
                 </div>

@@ -13,6 +13,7 @@ import {
   type SlideStyleOptions,
   type SlideTextScale,
   type SlideThemeVariant,
+  type TripleDiagramLayout,
 } from '../../types/playbook';
 import { getGridSlotCapacity, getSlideTypeLabel } from '../../utils/installDeck';
 import { InstallPlayPicker } from './InstallPlayPicker';
@@ -368,9 +369,7 @@ export function SlideInspector({
 
       <SlideStyleControls
         style={slide.style}
-        showTextScale={
-          slide.type !== 'play-card' && slide.type !== 'play-grid'
-        }
+        showTextScale={slide.type !== 'play-card'}
         showListStyle={
           slide.type === 'concept-intro' ||
           slide.type === 'two-column-notes' ||
@@ -378,7 +377,10 @@ export function SlideInspector({
           slide.type === 'agenda-checklist' ||
           slide.type === 'diagram-notes' ||
           slide.type === 'diagram-spotlight' ||
-          slide.type === 'dual-diagram-notes'
+          slide.type === 'dual-diagram-notes' ||
+          slide.type === 'triple-diagram-notes' ||
+          slide.type === 'play-comparison' ||
+          slide.type === 'play-grid'
         }
         showBadgeToggle={slide.type !== 'cover'}
         defaultListStyle={
@@ -1687,6 +1689,141 @@ export function SlideInspector({
         </div>
       )}
 
+      {slide.type === 'triple-diagram-notes' && (
+        <div className="space-y-4">
+          <input
+            type="text"
+            value={slide.title}
+            onChange={(e) => onUpdateSlide({ ...slide, title: e.target.value })}
+            placeholder="Slide Title"
+            className="w-full rounded-lg border border-[#253D63] bg-[#0B172A] px-3 py-2 text-sm text-white outline-none focus:border-[#B91C1C]"
+          />
+          <input
+            type="text"
+            value={slide.subtitle}
+            onChange={(e) => onUpdateSlide({ ...slide, subtitle: e.target.value })}
+            placeholder="Subtitle"
+            className="w-full rounded-lg border border-[#253D63] bg-[#0B172A] px-3 py-1.5 text-xs text-white outline-none focus:border-[#B91C1C]"
+          />
+          <input
+            type="text"
+            value={slide.badge ?? ''}
+            onChange={(e) => onUpdateSlide({ ...slide, badge: e.target.value })}
+            placeholder="3 Diag + Notes"
+            className="w-full rounded-lg border border-[#253D63] bg-[#0B172A] px-3 py-1.5 text-xs text-white outline-none focus:border-[#B91C1C]"
+          />
+
+          <div className="space-y-2 rounded-xl border border-[#253D63] bg-[#0B172A]/60 p-3">
+            <span className="block text-[10px] font-bold tracking-wider text-slate-400 uppercase">
+              3-Diagram Layout
+            </span>
+            <div className="grid grid-cols-2 gap-1">
+              {(
+                [
+                  { id: 'top-row', label: 'Top Row' },
+                  { id: 'bottom-row', label: 'Bottom Row' },
+                  { id: 'left-stack', label: 'Left Stack' },
+                  { id: 'right-stack', label: 'Right Stack' },
+                ] as Array<{ id: TripleDiagramLayout; label: string }>
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  id={`btn-triple-layout-${opt.id}`}
+                  type="button"
+                  onClick={() => onUpdateSlide({ ...slide, layout: opt.id })}
+                  className={pillBtn((slide.layout ?? 'top-row') === opt.id)}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {([0, 1, 2] as const).map((idx) => {
+            const slot = slide.slots[idx];
+            const updateSlot = (patch: Partial<typeof slot>) => {
+              const nextSlots: typeof slide.slots = [
+                { ...slide.slots[0] },
+                { ...slide.slots[1] },
+                { ...slide.slots[2] },
+              ];
+              nextSlots[idx] = { ...nextSlots[idx], ...patch };
+              onUpdateSlide({ ...slide, slots: nextSlots });
+            };
+            return (
+              <div
+                key={`triple-inspector-slot-${idx}`}
+                className="space-y-2 rounded-xl border border-[#253D63] bg-[#0B172A]/60 p-3"
+              >
+                <InstallPlayPicker
+                  mode="single"
+                  label={`Diagram ${idx + 1}`}
+                  plays={plays}
+                  thumbnails={thumbnails}
+                  selectedPlayId={slot.playId}
+                  onSelectPlay={(playId) => updateSlot({ playId })}
+                />
+                <input
+                  type="text"
+                  value={slot.titleOverride ?? ''}
+                  onChange={(e) => updateSlot({ titleOverride: e.target.value })}
+                  placeholder="Title override (optional)"
+                  className="w-full rounded-md border border-[#253D63] bg-[#0F223D] px-2 py-1 text-xs text-white outline-none focus:border-[#B91C1C]"
+                />
+                <input
+                  type="text"
+                  value={slot.caption}
+                  onChange={(e) => updateSlot({ caption: e.target.value })}
+                  placeholder={`Diagram ${idx + 1} caption (optional)`}
+                  className="w-full rounded-md border border-[#253D63] bg-[#0F223D] px-2 py-1 text-xs text-white outline-none focus:border-[#B91C1C]"
+                />
+              </div>
+            );
+          })}
+
+          <div className="space-y-2 rounded-xl border border-[#253D63] bg-[#0B172A]/60 p-3">
+            <span className="block text-[10px] font-bold tracking-wider text-slate-400 uppercase">
+              Notes &amp; Coach Tip
+            </span>
+            <input
+              type="text"
+              value={slide.notesHeading}
+              onChange={(e) => onUpdateSlide({ ...slide, notesHeading: e.target.value })}
+              placeholder="Concept Progression & Keys"
+              className="w-full rounded-md border border-[#253D63] bg-[#0F223D] px-2.5 py-1.5 text-xs text-white outline-none focus:border-[#B91C1C]"
+            />
+            <textarea
+              rows={2}
+              value={slide.introText ?? ''}
+              onChange={(e) => onUpdateSlide({ ...slide, introText: e.target.value })}
+              placeholder="Optional intro paragraph..."
+              className="w-full rounded-md border border-[#253D63] bg-[#0F223D] px-2.5 py-1.5 text-xs text-white outline-none focus:border-[#B91C1C]"
+            />
+            <textarea
+              rows={5}
+              value={slide.bodyText}
+              onChange={(e) => onUpdateSlide({ ...slide, bodyText: e.target.value })}
+              placeholder="Explain how the 3 diagrams connect (one point per line)..."
+              className="w-full rounded-md border border-[#253D63] bg-[#0F223D] px-2.5 py-1.5 text-xs leading-relaxed text-white outline-none focus:border-[#B91C1C]"
+            />
+            <input
+              type="text"
+              value={slide.highlightHeading ?? ''}
+              onChange={(e) => onUpdateSlide({ ...slide, highlightHeading: e.target.value })}
+              placeholder="Coach Tip & Emphasis"
+              className="w-full rounded-md border border-[#253D63] bg-[#0F223D] px-2.5 py-1.5 text-xs text-white outline-none focus:border-[#B91C1C]"
+            />
+            <textarea
+              rows={3}
+              value={slide.highlightBox ?? ''}
+              onChange={(e) => onUpdateSlide({ ...slide, highlightBox: e.target.value })}
+              placeholder="Optional coach tip, read key, or blitz alert..."
+              className="w-full rounded-md border border-[#253D63] bg-[#0F223D] px-2.5 py-1.5 text-xs text-white outline-none focus:border-[#B91C1C]"
+            />
+          </div>
+        </div>
+      )}
+
       {slide.type === 'play-card' && (
         <div className="space-y-4">
           <InstallPlayPicker
@@ -1969,6 +2106,31 @@ export function SlideInspector({
               className="w-full rounded-lg border border-[#253D63] bg-[#0B172A] px-3 py-2 text-xs leading-relaxed text-white outline-none focus:border-[#B91C1C]"
             />
           </div>
+
+          <div className="space-y-2 rounded-xl border border-[#253D63] bg-[#0B172A]/60 p-3">
+            <label htmlFor="input-slide-cmp-tip-heading" className="block text-[11px] font-semibold text-slate-300">
+              Coach Tip Heading (Optional)
+            </label>
+            <input
+              id="input-slide-cmp-tip-heading"
+              type="text"
+              value={slide.coachTipHeading ?? ''}
+              onChange={(e) => onUpdateSlide({ ...slide, coachTipHeading: e.target.value })}
+              placeholder="Coach Tip & Alerts"
+              className="w-full rounded-md border border-[#253D63] bg-[#0F223D] px-2.5 py-1.5 text-xs text-white outline-none focus:border-[#B91C1C]"
+            />
+            <label htmlFor="input-slide-cmp-tip" className="block text-[11px] font-semibold text-slate-300">
+              Coach Tip / Alert (Optional)
+            </label>
+            <textarea
+              id="input-slide-cmp-tip"
+              rows={3}
+              value={slide.coachTip ?? ''}
+              onChange={(e) => onUpdateSlide({ ...slide, coachTip: e.target.value })}
+              placeholder="Add read key, blitz alert, or coaching reminder..."
+              className="w-full rounded-md border border-[#253D63] bg-[#0F223D] px-2.5 py-1.5 text-xs leading-relaxed text-white outline-none focus:border-[#B91C1C]"
+            />
+          </div>
         </div>
       )}
 
@@ -2108,6 +2270,35 @@ export function SlideInspector({
                 })}
               </div>
             )}
+          </div>
+
+          <div className="space-y-2 rounded-xl border border-[#253D63] bg-[#0B172A]/60 p-3">
+            <label htmlFor="input-slide-grid-notes-heading" className="block text-[11px] font-semibold text-slate-300">
+              {slide.gridLayout === '3x2' ? 'Coach Tip Label (Optional)' : 'Notes Panel Heading (Optional)'}
+            </label>
+            <input
+              id="input-slide-grid-notes-heading"
+              type="text"
+              value={slide.notesHeading ?? ''}
+              onChange={(e) => onUpdateSlide({ ...slide, notesHeading: e.target.value })}
+              placeholder={slide.gridLayout === '3x2' ? 'Coach Tip' : 'Coaching Notes & Tips'}
+              className="w-full rounded-md border border-[#253D63] bg-[#0F223D] px-2.5 py-1.5 text-xs text-white outline-none focus:border-[#B91C1C]"
+            />
+            <label htmlFor="input-slide-grid-notes-text" className="block text-[11px] font-semibold text-slate-300">
+              {slide.gridLayout === '3x2' ? 'Bottom Coach Tip Bar (3×2)' : 'Sidebar Coaching Notes (2×2)'}
+            </label>
+            <textarea
+              id="input-slide-grid-notes-text"
+              rows={slide.gridLayout === '3x2' ? 2 : 4}
+              value={slide.notesText ?? ''}
+              onChange={(e) => onUpdateSlide({ ...slide, notesText: e.target.value })}
+              placeholder={
+                slide.gridLayout === '3x2'
+                  ? 'Short package summary or coach tip...'
+                  : 'Add package rules or tips (one per line)...'
+              }
+              className="w-full rounded-md border border-[#253D63] bg-[#0F223D] px-2.5 py-1.5 text-xs leading-relaxed text-white outline-none focus:border-[#B91C1C]"
+            />
           </div>
         </div>
       )}

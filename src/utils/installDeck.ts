@@ -14,13 +14,16 @@ import type {
   InstallSlidePlayGrid,
   InstallSlideSectionDivider,
   InstallSlideThreeColumnCards,
+  InstallSlideTripleDiagramNotes,
   InstallSlideTwoColumnNotes,
   PlayDocument,
   PlayGridLayout,
   PlaybookConfig,
   SlideListStyle,
+  SlideSplitRatio,
   SlideTextScale,
   SlideThemeVariant,
+  TripleDiagramLayout,
 } from '../types/playbook';
 
 export const DEFAULT_BRAND_COLORS = {
@@ -28,6 +31,251 @@ export const DEFAULT_BRAND_COLORS = {
   accentColor: '#B91C1C',
   slideBgColor: '#F3F4F6',
 } as const;
+
+export const DIAGRAM_ASPECT_RATIO = 1300 / 720;
+
+export function fitDiagramHeightForWidth(innerWidth: number): number {
+  return Math.round(innerWidth / DIAGRAM_ASPECT_RATIO);
+}
+
+export function fitDiagramWidthForHeight(innerHeight: number): number {
+  return Math.round(innerHeight * DIAGRAM_ASPECT_RATIO);
+}
+
+export function computeDiagramNotesLayout(splitRatio: SlideSplitRatio = 'balanced') {
+  const pad = 30;
+  const gap = 26;
+  const availW = 1920 - pad * 2 - gap; // 1834
+  const availH = 1080 - 124 - pad * 2; // 896
+  const diagW =
+    splitRatio === 'diagram-wide'
+      ? 1070
+      : splitRatio === 'notes-wide'
+        ? 804
+        : 940;
+  const notesW = availW - diagW;
+  const diagCardPad = 12;
+  const diagCardH = fitDiagramHeightForWidth(diagW - diagCardPad * 2) + diagCardPad * 2;
+  const bottomGap = 20;
+  const bottomBoxH = availH - diagCardH - bottomGap;
+  return {
+    pad,
+    gap,
+    availW,
+    availH,
+    diagW,
+    notesW,
+    diagCardPad,
+    diagCardH,
+    bottomGap,
+    bottomBoxH,
+  };
+}
+
+export function computeDiagramSpotlightLayout(
+  diagramSize: 'compact' | 'balanced' | 'tall' = 'balanced',
+) {
+  const pad = 28;
+  const gap = 22;
+  const availW = 1920 - pad * 2; // 1864
+  const availH = 1080 - 124 - pad * 2; // 900
+  const heroH =
+    diagramSize === 'compact' ? 430 : diagramSize === 'tall' ? 564 : 498;
+  const diagCardPad = 12;
+  const diagW = fitDiagramWidthForHeight(heroH - diagCardPad * 2) + diagCardPad * 2;
+  const summaryW = availW - diagW - gap;
+  const bottomH = availH - heroH - gap;
+  return {
+    pad,
+    gap,
+    availW,
+    availH,
+    heroH,
+    diagCardPad,
+    diagW,
+    summaryW,
+    bottomH,
+  };
+}
+
+export function computeDualDiagramLayout(splitRatio: SlideSplitRatio = 'balanced') {
+  const pad = 28;
+  const gap = 24;
+  const slotGap = 16;
+  const availW = 1920 - pad * 2 - gap; // 1864 - 24 = 1840
+  const availH = 1080 - 124 - pad * 2; // 900
+  const baseSlotH = Math.floor((availH - slotGap) / 2); // 442
+
+  if (splitRatio === 'diagram-wide') {
+    const titleH = 36;
+    const captionH = 28;
+    const imgPad = 6;
+    const slotH = baseSlotH;
+    const innerH = slotH - titleH - captionH - imgPad * 2;
+    const diagW = fitDiagramWidthForHeight(innerH) + imgPad * 2;
+    const notesW = availW - diagW;
+    return { pad, gap, slotGap, availW, availH, slotH, titleH, captionH, imgPad, diagW, notesW };
+  }
+
+  if (splitRatio === 'notes-wide') {
+    const titleH = 38;
+    const captionH = 30;
+    const imgPad = 8;
+    const diagW = 600;
+    const notesW = availW - diagW;
+    const slotH = Math.min(
+      baseSlotH,
+      fitDiagramHeightForWidth(diagW - imgPad * 2) + titleH + captionH + imgPad * 2,
+    );
+    return { pad, gap, slotGap, availW, availH, slotH, titleH, captionH, imgPad, diagW, notesW };
+  }
+
+  const titleH = 42;
+  const captionH = 34;
+  const imgPad = 8;
+  const slotH = baseSlotH;
+  const innerH = slotH - titleH - captionH - imgPad * 2;
+  const diagW = fitDiagramWidthForHeight(innerH) + imgPad * 2;
+  const notesW = availW - diagW;
+  return { pad, gap, slotGap, availW, availH, slotH, titleH, captionH, imgPad, diagW, notesW };
+}
+
+export function computeTripleDiagramLayout(layout: TripleDiagramLayout = 'top-row') {
+  const pad = 28;
+  const availW = 1920 - pad * 2; // 1864
+  const availH = 1080 - 124 - pad * 2; // 900
+
+  if (layout === 'left-stack' || layout === 'right-stack') {
+    const colGap = 24;
+    const slotGap = 14;
+    const slotH = Math.floor((availH - slotGap * 2) / 3); // 290
+    const titleH = 34;
+    const captionH = 26;
+    const imgPad = 6;
+    const innerH = slotH - titleH - captionH - imgPad * 2;
+    const diagColW = fitDiagramWidthForHeight(innerH) + imgPad * 2;
+    const notesColW = availW - diagColW - colGap;
+    return {
+      mode: 'stack' as const,
+      pad,
+      availW,
+      availH,
+      colGap,
+      slotGap,
+      slotH,
+      titleH,
+      captionH,
+      imgPad,
+      diagColW,
+      notesColW,
+    };
+  }
+
+  const gap = 20;
+  const cardW = Math.floor((availW - gap * 2) / 3); // 608
+  const titleH = 44;
+  const captionH = 38;
+  const imgPad = 10;
+  const diagRowH = fitDiagramHeightForWidth(cardW - imgPad * 2) + imgPad * 2 + titleH + captionH;
+  const notesRowH = availH - diagRowH - gap;
+  return {
+    mode: 'row' as const,
+    pad,
+    availW,
+    availH,
+    gap,
+    cardW,
+    titleH,
+    captionH,
+    imgPad,
+    diagRowH,
+    notesRowH,
+  };
+}
+
+export function computePlayCardLayout() {
+  const pad = 28;
+  const gap = 24;
+  const availW = 1920 - pad * 2 - gap; // 1840
+  const availH = 1080 - 124 - pad * 2; // 900
+  const leftW = 1136;
+  const rightW = availW - leftW; // 704
+  const diagPad = 12;
+  const diagH = fitDiagramHeightForWidth(leftW - diagPad * 2) + diagPad * 2; // 640
+  const notesGap = 18;
+  const notesH = availH - diagH - notesGap; // 242
+  return { pad, gap, availW, availH, leftW, rightW, diagPad, diagH, notesGap, notesH };
+}
+
+export function computePlayComparisonLayout() {
+  const pad = 28;
+  const gap = 22;
+  const availW = 1920 - pad * 2; // 1864
+  const availH = 1080 - 124 - pad * 2; // 900
+  const cardW = Math.floor((availW - gap) / 2); // 921
+  const headerH = 56;
+  const footerH = 44;
+  const imgPad = 10;
+  const cardH = headerH + footerH + fitDiagramHeightForWidth(cardW - imgPad * 2) + imgPad * 2; // 619
+  const notesGap = 20;
+  const notesH = availH - cardH - notesGap; // 261
+  return { pad, gap, availW, availH, cardW, headerH, footerH, imgPad, cardH, notesGap, notesH };
+}
+
+export function computePlayGridLayout(gridLayout: PlayGridLayout) {
+  const pad = 24;
+  const availW = 1920 - pad * 2; // 1872
+  const availH = 1080 - 124 - pad * 2; // 908
+
+  if (gridLayout === '3x2') {
+    const gap = 16;
+    const cellW = Math.floor((availW - gap * 2) / 3); // 613
+    const headerH = 54;
+    const imgPad = 8;
+    const cellH = headerH + fitDiagramHeightForWidth(cellW - imgPad * 2) + imgPad * 2; // 401
+    const gridH = cellH * 2 + gap; // 818
+    const footerGap = 16;
+    const footerH = availH - gridH - footerGap; // 74
+    return {
+      gridLayout: '3x2' as const,
+      pad,
+      availW,
+      availH,
+      gap,
+      cellW,
+      cellH,
+      headerH,
+      imgPad,
+      gridH,
+      footerGap,
+      footerH,
+    };
+  }
+
+  const gap = 18;
+  const cellH = Math.floor((availH - gap) / 2); // 445
+  const headerH = 56;
+  const imgPad = 8;
+  const innerH = cellH - headerH - imgPad * 2;
+  const cellW = fitDiagramWidthForHeight(innerH) + imgPad * 2; // 689
+  const gridW = cellW * 2 + gap; // 1396
+  const notesGap = 20;
+  const notesW = availW - gridW - notesGap; // 456
+  return {
+    gridLayout: '2x2' as const,
+    pad,
+    availW,
+    availH,
+    gap,
+    cellW,
+    cellH,
+    headerH,
+    imgPad,
+    gridW,
+    notesGap,
+    notesW,
+  };
+}
 
 const ALLOWED_LOGO_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'webp', 'svg']);
 
@@ -404,6 +652,35 @@ export function createDualDiagramNotesSlide(
 }
 
 /**
+ * Creates a Triple Diagram + Teaching Notes slide pairing 3 diagrams with notes & coach tip.
+ */
+export function createTripleDiagramNotesSlide(
+  playId1 = '',
+  playId2 = '',
+  playId3 = '',
+  title = '3-Diagram Concept Progression',
+): InstallSlideTripleDiagramNotes {
+  return {
+    id: crypto.randomUUID(),
+    type: 'triple-diagram-notes',
+    title,
+    subtitle: 'Base, Variation & Adjustment',
+    badge: '3 Diag + Notes',
+    layout: 'top-row',
+    slots: [
+      { playId: playId1, caption: '' },
+      { playId: playId2, caption: '' },
+      { playId: playId3, caption: '' },
+    ],
+    notesHeading: 'Concept Progression & Keys',
+    introText: '',
+    bodyText: '',
+    highlightHeading: 'Coach Tip & Emphasis',
+    highlightBox: '',
+  };
+}
+
+/**
  * Creates a side-by-side 2-Play Comparison slide for showing base vs. adjustment or variation.
  */
 export function createPlayComparisonSlide(
@@ -720,6 +997,8 @@ export function getSlideTypeLabel(slide: InstallSlide): string {
       return 'Hero Diag + Txt';
     case 'dual-diagram-notes':
       return '2 Diag + Notes';
+    case 'triple-diagram-notes':
+      return '3 Diag + Notes';
     case 'play-card':
       return '1-Play Card';
     case 'play-comparison':
