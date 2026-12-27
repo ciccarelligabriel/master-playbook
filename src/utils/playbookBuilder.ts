@@ -3,15 +3,20 @@ import type {
   InstallSlide,
   PlayCategory,
   PlayDocument,
+  PlaybookBucketCategory,
+  PlaybookConfig,
   PlaybookPhase,
   PlaybookPlan,
   PlaybookSection,
 } from '../types/playbook';
+import { getPlayCategory } from './defaults';
 import {
   createCoverSlide,
   createPlayCardSlide,
   createSectionDividerSlide,
 } from './installDeck';
+
+export type PlaybookStarterPreset = 'concept-starter' | 'single-bucket' | 'empty';
 
 export const DEFAULT_PLAYBOOK_SECTION_NAMES = [
   'Formations',
@@ -29,13 +34,42 @@ export function inferCategoryForSectionName(name: string): PlayCategory | 'All' 
   if (n.includes('motion') || n.includes('shift')) return 'Motion';
   if (n.includes('protection') || n.includes('pass pro')) return 'Pass Protection';
   if (n.includes('red zone') || n.includes('goal line')) return 'All';
-  if (n.includes('run') || n.includes('option') || n.includes('gap') || n.includes('zone')) {
+  if (
+    n.includes('run') ||
+    n.includes('option') ||
+    n.includes('gap') ||
+    n.includes('zone') ||
+    n.includes('stretch') ||
+    n.includes('toss') ||
+    n.includes('sweep') ||
+    n.includes('power') ||
+    n.includes('counter')
+  ) {
     return 'Run';
   }
   if (n.includes('pass') || n.includes('quick') || n.includes('screen') || n.includes('rpo')) {
     return 'Pass';
   }
   return 'All';
+}
+
+function normalizeLabelList(values?: readonly string[]): string[] {
+  if (!values || values.length === 0) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of values) {
+    const trimmed = raw.trim();
+    if (!trimmed) continue;
+    const key = trimmed.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(trimmed);
+  }
+  return out;
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
 export function createDefaultPlaybookSections(
@@ -51,15 +85,35 @@ export function createDefaultPlaybookSections(
 export function createPlaybookPhase(
   name: string,
   sectionNames: readonly string[] = DEFAULT_PLAYBOOK_SECTION_NAMES,
+  opts?: {
+    bucketCategory?: PlaybookBucketCategory;
+    subtitle?: string;
+    targetDate?: string;
+  },
 ): PlaybookPhase {
   return {
     id: crypto.randomUUID(),
-    name: name.trim() || 'Install Phase',
-    subtitle: '',
-    targetDate: '',
+    name: name.trim() || 'Concept Bucket',
+    bucketCategory: opts?.bucketCategory,
+    subtitle: opts?.subtitle ?? '',
+    targetDate: opts?.targetDate ?? '',
     notes: '',
     sections: createDefaultPlaybookSections(sectionNames),
   };
+}
+
+export function createConceptBucket(opts: {
+  name: string;
+  bucketCategory?: PlaybookBucketCategory;
+  subtitle?: string;
+  targetDate?: string;
+  groupNames?: readonly string[];
+}): PlaybookPhase {
+  return createPlaybookPhase(opts.name, opts.groupNames ?? [], {
+    bucketCategory: opts.bucketCategory ?? 'Package',
+    subtitle: opts.subtitle,
+    targetDate: opts.targetDate,
+  });
 }
 
 export function createNewPlaybookPlan(opts: {
@@ -67,13 +121,54 @@ export function createNewPlaybookPlan(opts: {
   season?: string;
   teamLevel?: string;
   brandId?: string;
+  selectedFormations?: string[];
+  starterPreset?: PlaybookStarterPreset;
   phaseCount?: number;
 }): PlaybookPlan {
   const now = new Date().toISOString();
-  const count = Math.max(1, Math.min(16, Math.round(opts.phaseCount ?? DEFAULT_PLAYBOOK_PHASE_COUNT)));
-  const phases = Array.from({ length: count }, (_, idx) =>
-    createPlaybookPhase(`Install ${idx + 1}`),
-  );
+  const selectedFormations = normalizeLabelList(opts.selectedFormations);
+
+  let phases: PlaybookPhase[];
+  if (opts.phaseCount !== undefined) {
+    const count = Math.max(1, Math.min(16, Math.round(opts.phaseCount)));
+    phases = Array.from({ length: count }, (_, idx) =>
+      createPlaybookPhase(`Install ${idx + 1}`),
+    );
+  } else if (opts.starterPreset === 'empty') {
+    phases = [];
+  } else if (opts.starterPreset === 'single-bucket') {
+    phases = [
+      createConceptBucket({
+        name: 'Core Package',
+        bucketCategory: 'Package',
+        groupNames: [],
+      }),
+    ];
+  } else {
+    phases = [
+      createConceptBucket({
+        name: 'Base Formations',
+        bucketCategory: 'Formations',
+        groupNames: ['Formations'],
+      }),
+      createConceptBucket({
+        name: 'Run Concepts',
+        bucketCategory: 'Run',
+        groupNames: ['Core Run'],
+      }),
+      createConceptBucket({
+        name: 'Pass Concepts',
+        bucketCategory: 'Pass',
+        groupNames: ['Core Pass'],
+      }),
+      createConceptBucket({
+        name: 'Protection & Motion',
+        bucketCategory: 'Protection',
+        groupNames: ['Protection', 'Motion'],
+      }),
+    ];
+  }
+
   return {
     schemaVersion: 1,
     id: crypto.randomUUID(),
@@ -82,6 +177,8 @@ export function createNewPlaybookPlan(opts: {
     teamLevel: opts.teamLevel?.trim() || 'Varsity',
     brandId: opts.brandId ?? 'default-studio',
     notes: '',
+    selectedFormations,
+    organizationMode: 'concept-buckets',
     phases,
     createdAt: now,
     updatedAt: now,
@@ -108,13 +205,24 @@ export function addPhaseToPlaybook(
   plan: PlaybookPlan,
   name?: string,
   sectionNames?: readonly string[],
+  opts?: { bucketCategory?: PlaybookBucketCategory },
 ): PlaybookPlan {
-  const nextName = name?.trim() || `Install ${plan.phases.length + 1}`;
+  const nextName = name?.trim() || `Bucket ${plan.phases.length + 1}`;
+  const groups = sectionNames !== undefined ? sectionNames : ['Core Variations'];
   return {
     ...plan,
-    phases: [...plan.phases, createPlaybookPhase(nextName, sectionNames)],
+    phases: [
+      ...plan.phases,
+      createConceptBucket({
+        name: nextName,
+        bucketCategory: opts?.bucketCategory ?? 'Package',
+        groupNames: groups,
+      }),
+    ],
   };
 }
+
+export const addConceptBucketToPlaybook = addPhaseToPlaybook;
 
 export function removePhaseFromPlaybook(
   plan: PlaybookPlan,
@@ -141,6 +249,7 @@ export function addSectionToPhase(
   plan: PlaybookPlan,
   phaseId: string,
   sectionName: string,
+  conceptFilter?: string,
 ): PlaybookPlan {
   const trimmed = sectionName.trim();
   if (!trimmed) return plan;
@@ -152,7 +261,12 @@ export function addSectionToPhase(
             ...phase,
             sections: [
               ...phase.sections,
-              { id: crypto.randomUUID(), name: trimmed, playIds: [] },
+              {
+                id: crypto.randomUUID(),
+                name: trimmed,
+                ...(conceptFilter?.trim() ? { conceptFilter: conceptFilter.trim() } : {}),
+                playIds: [],
+              },
             ],
           }
         : phase,
@@ -323,6 +437,740 @@ export function movePlayBetweenSections(
   );
 }
 
+// ============================================================================
+// Formation & Concept Discovery / Matching / Gathering Helpers
+// ============================================================================
+
+export function getPrimaryFormationLabel(play: PlayDocument): string {
+  const m = play.metadata;
+  const fromName = m.formationName?.trim();
+  if (fromName) return fromName;
+  const firstTag = m.formationTags?.find((t) => t.trim().length > 0)?.trim();
+  if (firstTag) return firstTag;
+  if (getPlayCategory(m) === 'Formation' && m.name?.trim()) {
+    return m.name.trim();
+  }
+  return 'Unassigned';
+}
+
+export function getPlayFormationKeys(play: PlayDocument): string[] {
+  const m = play.metadata;
+  const candidates: string[] = [];
+  if (m.formationName?.trim()) candidates.push(m.formationName.trim());
+  for (const tag of m.formationTags ?? []) {
+    if (tag.trim()) candidates.push(tag.trim());
+  }
+  if (getPlayCategory(m) === 'Formation' && m.name?.trim()) {
+    candidates.push(m.name.trim());
+  }
+  return normalizeLabelList(candidates);
+}
+
+function matchesFormationKey(key: string, needle: string): boolean {
+  const k = key.trim().toLowerCase();
+  const n = needle.trim().toLowerCase();
+  if (!k || !n) return false;
+  if (k === n) return true;
+  if (n.length >= 2 && k.startsWith(n)) {
+    const nextChar = k[n.length];
+    return nextChar === ' ' || nextChar === '-' || nextChar === '/' || nextChar === '(';
+  }
+  return false;
+}
+
+export function playMatchesFormation(play: PlayDocument, formation: string): boolean {
+  const needle = formation.trim();
+  if (!needle) return true;
+  return getPlayFormationKeys(play).some((key) => matchesFormationKey(key, needle));
+}
+
+export function playMatchesAnyFormation(
+  play: PlayDocument,
+  formations: readonly string[],
+): boolean {
+  const cleaned = normalizeLabelList(formations);
+  if (cleaned.length === 0) return true;
+  return cleaned.some((f) => playMatchesFormation(play, f));
+}
+
+export function playMatchesConcept(play: PlayDocument, conceptQuery: string): boolean {
+  const needle = conceptQuery.trim().toLowerCase();
+  if (!needle) return false;
+  const m = play.metadata;
+  const category = getPlayCategory(m);
+  const wordStartRegex = new RegExp(`(?:^|[\\s/\\-_(&+])${escapeRegExp(needle)}`, 'i');
+
+  const checkField = (value?: string): boolean => {
+    const trimmed = value?.trim();
+    if (!trimmed) return false;
+    return trimmed.toLowerCase() === needle || wordStartRegex.test(trimmed);
+  };
+
+  const conceptTags = m.conceptTags ?? [];
+  if (conceptTags.some((t) => checkField(t))) return true;
+  if (checkField(m.family)) return true;
+
+  // Avoid pulling plain Formation diagrams into Run/Pass concept gathers unless explicitly tagged
+  if (category === 'Formation') return false;
+
+  if (checkField(m.name)) return true;
+  if (category === 'Run') {
+    if (checkField(m.runScheme)) return true;
+    if (m.runOption && m.runOption !== 'None (Base Run)' && checkField(m.runOption)) {
+      return true;
+    }
+  }
+  if (category === 'Motion' && checkField(m.motionType)) return true;
+
+  return false;
+}
+
+export interface AvailableFormationOption {
+  label: string;
+  playCount: number;
+  diagramCount: number;
+}
+
+export function collectAvailableFormations(
+  plays: PlayDocument[],
+  config?: PlaybookConfig | null,
+): AvailableFormationOption[] {
+  const labelByKey = new Map<string, string>();
+  const register = (raw?: string) => {
+    const trimmed = raw?.trim();
+    if (!trimmed) return;
+    const key = trimmed.toLowerCase();
+    if (!labelByKey.has(key)) {
+      labelByKey.set(key, trimmed);
+    }
+  };
+
+  for (const tag of config?.filterOptions?.formationTags ?? []) {
+    register(tag);
+  }
+  for (const play of plays) {
+    for (const key of getPlayFormationKeys(play)) {
+      register(key);
+    }
+  }
+
+  const options: AvailableFormationOption[] = [];
+  for (const label of labelByKey.values()) {
+    let playCount = 0;
+    let diagramCount = 0;
+    for (const play of plays) {
+      if (playMatchesFormation(play, label)) {
+        playCount += 1;
+        if (getPlayCategory(play.metadata) === 'Formation') {
+          diagramCount += 1;
+        }
+      }
+    }
+    options.push({ label, playCount, diagramCount });
+  }
+
+  return options.sort(
+    (a, b) => b.playCount - a.playCount || a.label.localeCompare(b.label),
+  );
+}
+
+export interface AvailableConceptOption {
+  label: string;
+  matchCount: number;
+  totalCount: number;
+}
+
+export function collectAvailableConcepts(
+  plays: PlayDocument[],
+  config?: PlaybookConfig | null,
+  formations?: readonly string[],
+): AvailableConceptOption[] {
+  const labelByKey = new Map<string, string>();
+  const register = (raw?: string) => {
+    const trimmed = raw?.trim();
+    if (!trimmed) return;
+    const key = trimmed.toLowerCase();
+    if (!labelByKey.has(key)) {
+      labelByKey.set(key, trimmed);
+    }
+  };
+
+  for (const tag of config?.filterOptions?.conceptTags ?? []) {
+    register(tag);
+  }
+  for (const play of plays) {
+    const m = play.metadata;
+    const cat = getPlayCategory(m);
+    for (const tag of m.conceptTags ?? []) register(tag);
+    register(m.family);
+    if (cat === 'Run') {
+      register(m.runScheme);
+      if (m.runOption && m.runOption !== 'None (Base Run)') register(m.runOption);
+    }
+    if (cat === 'Motion') {
+      register(m.motionType);
+    }
+  }
+
+  const activeFormations = normalizeLabelList(formations);
+  const filteredPlays =
+    activeFormations.length > 0
+      ? plays.filter((p) => playMatchesAnyFormation(p, activeFormations))
+      : plays;
+
+  const options: AvailableConceptOption[] = [];
+  for (const label of labelByKey.values()) {
+    let totalCount = 0;
+    let matchCount = 0;
+    for (const p of plays) {
+      if (playMatchesConcept(p, label)) totalCount += 1;
+    }
+    if (activeFormations.length === 0) {
+      matchCount = totalCount;
+    } else {
+      for (const p of filteredPlays) {
+        if (playMatchesConcept(p, label)) matchCount += 1;
+      }
+    }
+    options.push({ label, matchCount, totalCount });
+  }
+
+  return options.sort(
+    (a, b) =>
+      b.matchCount - a.matchCount ||
+      b.totalCount - a.totalCount ||
+      a.label.localeCompare(b.label),
+  );
+}
+
+export function gatherConceptVariations(opts: {
+  plays: PlayDocument[];
+  formations: readonly string[];
+  concepts: readonly string[];
+}): {
+  groups: Array<{ concept: string; plays: PlayDocument[] }>;
+  uniquePlayIds: string[];
+} {
+  const formations = normalizeLabelList(opts.formations);
+  const concepts = normalizeLabelList(opts.concepts);
+  const scopedPlays = opts.plays.filter((p) => playMatchesAnyFormation(p, formations));
+
+  const getFormationOrderIndex = (play: PlayDocument): number => {
+    if (formations.length === 0) return 0;
+    const idx = formations.findIndex((f) => playMatchesFormation(play, f));
+    return idx >= 0 ? idx : formations.length;
+  };
+
+  const uniqueSet = new Set<string>();
+  const uniquePlayIds: string[] = [];
+
+  const groups = concepts.map((concept) => {
+    const matched = scopedPlays
+      .filter((play) => playMatchesConcept(play, concept))
+      .sort((a, b) => {
+        const orderDiff = getFormationOrderIndex(a) - getFormationOrderIndex(b);
+        if (orderDiff !== 0) return orderDiff;
+        const formDiff = getPrimaryFormationLabel(a).localeCompare(
+          getPrimaryFormationLabel(b),
+        );
+        if (formDiff !== 0) return formDiff;
+        return a.metadata.name.localeCompare(b.metadata.name);
+      });
+
+    for (const p of matched) {
+      if (!uniqueSet.has(p.id)) {
+        uniqueSet.add(p.id);
+        uniquePlayIds.push(p.id);
+      }
+    }
+
+    return { concept, plays: matched };
+  });
+
+  return { groups, uniquePlayIds };
+}
+
+// ============================================================================
+// Playbook Formation & Gathering Mutations
+// ============================================================================
+
+export function setPlaybookSelectedFormations(
+  plan: PlaybookPlan,
+  formations: readonly string[],
+): PlaybookPlan {
+  return {
+    ...plan,
+    selectedFormations: normalizeLabelList(formations),
+  };
+}
+
+export function togglePlaybookFormation(
+  plan: PlaybookPlan,
+  formation: string,
+): PlaybookPlan {
+  const trimmed = formation.trim();
+  if (!trimmed) return plan;
+  const current = plan.selectedFormations ?? [];
+  const key = trimmed.toLowerCase();
+  const exists = current.some((f) => f.toLowerCase() === key);
+  const next = exists
+    ? current.filter((f) => f.toLowerCase() !== key)
+    : [...current, trimmed];
+  return {
+    ...plan,
+    selectedFormations: normalizeLabelList(next),
+  };
+}
+
+export function addFormationDiagramsToPlaybook(
+  plan: PlaybookPlan,
+  plays: PlayDocument[],
+): { plan: PlaybookPlan; addedCount: number; bucketId: string | null } {
+  const selectedFormations = plan.selectedFormations ?? [];
+  const formationPlays = plays.filter(
+    (p) =>
+      getPlayCategory(p.metadata) === 'Formation' &&
+      playMatchesAnyFormation(p, selectedFormations),
+  );
+
+  if (formationPlays.length === 0) {
+    return { plan, addedCount: 0, bucketId: null };
+  }
+
+  let targetBucket = plan.phases.find(
+    (p) =>
+      p.bucketCategory === 'Formations' || p.name.toLowerCase().includes('formation'),
+  );
+  let phases = [...plan.phases];
+
+  if (!targetBucket) {
+    targetBucket = createConceptBucket({
+      name: 'Base Formations',
+      bucketCategory: 'Formations',
+      groupNames: ['Formations'],
+    });
+    phases = [targetBucket, ...phases];
+  }
+
+  let targetSection =
+    targetBucket.sections.find((s) => s.name.toLowerCase().includes('formation')) ??
+    targetBucket.sections[0];
+  let sections = [...targetBucket.sections];
+
+  if (!targetSection) {
+    targetSection = {
+      id: crypto.randomUUID(),
+      name: 'Formations',
+      playIds: [],
+    };
+    sections = [targetSection];
+  }
+
+  const seen = new Set(targetSection.playIds);
+  const nextPlayIds = [...targetSection.playIds];
+  let addedCount = 0;
+
+  for (const play of formationPlays) {
+    if (!seen.has(play.id)) {
+      seen.add(play.id);
+      nextPlayIds.push(play.id);
+      addedCount += 1;
+    }
+  }
+
+  const updatedBucket: PlaybookPhase = {
+    ...targetBucket,
+    sections: sections.map((s) =>
+      s.id === targetSection.id ? { ...s, playIds: nextPlayIds } : s,
+    ),
+  };
+
+  phases = phases.map((p) => (p.id === targetBucket.id ? updatedBucket : p));
+
+  return {
+    plan: { ...plan, phases },
+    addedCount,
+    bucketId: targetBucket.id,
+  };
+}
+
+export type ApplyGatheredConceptsOptions =
+  | {
+      mode: 'into-bucket-grouped';
+      targetBucketId: string;
+      groups: Array<{ concept: string; playIds: string[] }>;
+    }
+  | {
+      mode: 'into-bucket-combined';
+      targetBucketId: string;
+      combinedGroupName: string;
+      groups: Array<{ concept: string; playIds: string[] }>;
+    }
+  | {
+      mode: 'new-combined-bucket';
+      bucketName: string;
+      bucketCategory?: PlaybookBucketCategory;
+      targetDate?: string;
+      combineIntoSingleGroup?: boolean;
+      groups: Array<{ concept: string; playIds: string[] }>;
+    }
+  | {
+      mode: 'new-buckets-per-concept';
+      bucketCategory?: PlaybookBucketCategory;
+      targetDate?: string;
+      groups: Array<{ concept: string; playIds: string[] }>;
+    };
+
+function mergeIds(existing: string[], incoming: string[]): { next: string[]; added: number } {
+  const seen = new Set(existing);
+  const next = [...existing];
+  let added = 0;
+  for (const id of incoming) {
+    if (!seen.has(id)) {
+      seen.add(id);
+      next.push(id);
+      added += 1;
+    }
+  }
+  return { next, added };
+}
+
+export function applyGatheredConceptsToPlaybook(
+  plan: PlaybookPlan,
+  opts: ApplyGatheredConceptsOptions,
+): { plan: PlaybookPlan; createdBucketIds: string[]; addedPlayCount: number } {
+  const nonEmptyGroups = opts.groups
+    .map((g) => ({
+      concept: g.concept.trim(),
+      playIds: Array.from(new Set(g.playIds)),
+    }))
+    .filter((g) => g.concept.length > 0 && g.playIds.length > 0);
+
+  if (nonEmptyGroups.length === 0) {
+    return { plan, createdBucketIds: [], addedPlayCount: 0 };
+  }
+
+  let addedPlayCount = 0;
+  const createdBucketIds: string[] = [];
+
+  if (opts.mode === 'into-bucket-grouped') {
+    const phases = plan.phases.map((bucket) => {
+      if (bucket.id !== opts.targetBucketId) return bucket;
+      const nextSections = [...bucket.sections];
+      for (const group of nonEmptyGroups) {
+        const key = group.concept.toLowerCase();
+        const existingIdx = nextSections.findIndex(
+          (s) =>
+            (s.conceptFilter?.trim().toLowerCase() ?? '') === key ||
+            s.name.trim().toLowerCase() === key,
+        );
+        if (existingIdx >= 0) {
+          const existing = nextSections[existingIdx];
+          const merged = mergeIds(existing.playIds, group.playIds);
+          addedPlayCount += merged.added;
+          nextSections[existingIdx] = {
+            ...existing,
+            conceptFilter: existing.conceptFilter ?? group.concept,
+            playIds: merged.next,
+          };
+        } else {
+          addedPlayCount += group.playIds.length;
+          nextSections.push({
+            id: crypto.randomUUID(),
+            name: group.concept,
+            conceptFilter: group.concept,
+            playIds: group.playIds,
+          });
+        }
+      }
+      return { ...bucket, sections: nextSections };
+    });
+    return {
+      plan: { ...plan, phases },
+      createdBucketIds,
+      addedPlayCount,
+    };
+  }
+
+  if (opts.mode === 'into-bucket-combined') {
+    const groupName =
+      opts.combinedGroupName.trim() ||
+      nonEmptyGroups.map((g) => g.concept).join(' / ');
+    const combinedIds = Array.from(new Set(nonEmptyGroups.flatMap((g) => g.playIds)));
+    const phases = plan.phases.map((bucket) => {
+      if (bucket.id !== opts.targetBucketId) return bucket;
+      const key = groupName.toLowerCase();
+      const existingIdx = bucket.sections.findIndex(
+        (s) => s.name.trim().toLowerCase() === key,
+      );
+      if (existingIdx >= 0) {
+        const nextSections = [...bucket.sections];
+        const existing = nextSections[existingIdx];
+        const merged = mergeIds(existing.playIds, combinedIds);
+        addedPlayCount += merged.added;
+        nextSections[existingIdx] = { ...existing, playIds: merged.next };
+        return { ...bucket, sections: nextSections };
+      }
+      addedPlayCount += combinedIds.length;
+      return {
+        ...bucket,
+        sections: [
+          ...bucket.sections,
+          {
+            id: crypto.randomUUID(),
+            name: groupName,
+            playIds: combinedIds,
+          },
+        ],
+      };
+    });
+    return {
+      plan: { ...plan, phases },
+      createdBucketIds,
+      addedPlayCount,
+    };
+  }
+
+  if (opts.mode === 'new-combined-bucket') {
+    const bucketName =
+      opts.bucketName.trim() || nonEmptyGroups.map((g) => g.concept).join(' / ');
+    const sections: PlaybookSection[] = opts.combineIntoSingleGroup
+      ? [
+          {
+            id: crypto.randomUUID(),
+            name: bucketName,
+            playIds: Array.from(new Set(nonEmptyGroups.flatMap((g) => g.playIds))),
+          },
+        ]
+      : nonEmptyGroups.map((g) => ({
+          id: crypto.randomUUID(),
+          name: g.concept,
+          conceptFilter: g.concept,
+          playIds: g.playIds,
+        }));
+
+    addedPlayCount = sections.reduce((sum, s) => sum + s.playIds.length, 0);
+    const newBucket: PlaybookPhase = {
+      id: crypto.randomUUID(),
+      name: bucketName,
+      bucketCategory: opts.bucketCategory ?? 'Package',
+      subtitle: nonEmptyGroups.map((g) => g.concept).join(' · '),
+      targetDate: opts.targetDate ?? '',
+      notes: '',
+      sections,
+    };
+    createdBucketIds.push(newBucket.id);
+    return {
+      plan: { ...plan, phases: [...plan.phases, newBucket] },
+      createdBucketIds,
+      addedPlayCount,
+    };
+  }
+
+  // new-buckets-per-concept
+  const newBuckets: PlaybookPhase[] = nonEmptyGroups.map((g) => {
+    addedPlayCount += g.playIds.length;
+    const bucket: PlaybookPhase = {
+      id: crypto.randomUUID(),
+      name: g.concept,
+      bucketCategory: opts.bucketCategory ?? 'Package',
+      subtitle: '',
+      targetDate: opts.targetDate ?? '',
+      notes: '',
+      sections: [
+        {
+          id: crypto.randomUUID(),
+          name: g.concept,
+          conceptFilter: g.concept,
+          playIds: g.playIds,
+        },
+      ],
+    };
+    createdBucketIds.push(bucket.id);
+    return bucket;
+  });
+
+  return {
+    plan: { ...plan, phases: [...plan.phases, ...newBuckets] },
+    createdBucketIds,
+    addedPlayCount,
+  };
+}
+
+export function countUnsyncedPlaysForGroup(
+  section: PlaybookSection,
+  plays: PlayDocument[],
+  formations: readonly string[],
+): number {
+  const query = section.conceptFilter?.trim();
+  if (!query) return 0;
+  const existing = new Set(section.playIds);
+  let count = 0;
+  for (const play of plays) {
+    if (existing.has(play.id)) continue;
+    if (playMatchesAnyFormation(play, formations) && playMatchesConcept(play, query)) {
+      count += 1;
+    }
+  }
+  return count;
+}
+
+export function syncConceptGroupFromLibrary(
+  plan: PlaybookPlan,
+  opts: {
+    bucketId: string;
+    sectionId: string;
+    plays: PlayDocument[];
+    formations?: readonly string[];
+  },
+): { plan: PlaybookPlan; addedCount: number } {
+  const formations = opts.formations ?? plan.selectedFormations ?? [];
+  let addedCount = 0;
+
+  const phases = plan.phases.map((bucket) => {
+    if (bucket.id !== opts.bucketId) return bucket;
+    return {
+      ...bucket,
+      sections: bucket.sections.map((section) => {
+        if (section.id !== opts.sectionId) return section;
+        const query = section.conceptFilter?.trim() || section.name.trim();
+        if (!query) return section;
+        const matched = gatherConceptVariations({
+          plays: opts.plays,
+          formations,
+          concepts: [query],
+        }).groups[0]?.plays ?? [];
+        const merged = mergeIds(
+          section.playIds,
+          matched.map((p) => p.id),
+        );
+        addedCount = merged.added;
+        return {
+          ...section,
+          conceptFilter: section.conceptFilter ?? query,
+          playIds: merged.next,
+        };
+      }),
+    };
+  });
+
+  return {
+    plan: { ...plan, phases },
+    addedCount,
+  };
+}
+
+// ============================================================================
+// Formation x Concept Matrix Helper
+// ============================================================================
+
+export interface MatrixGroupColumn {
+  sectionId: string;
+  sectionName: string;
+  conceptFilter?: string;
+  playIds: string[];
+}
+
+export interface MatrixBucketColumn {
+  bucketId: string;
+  bucketName: string;
+  bucketCategory?: PlaybookBucketCategory;
+  targetDate?: string;
+  totalPlays: number;
+  groups: MatrixGroupColumn[];
+}
+
+export interface FormationConceptMatrix {
+  formations: string[];
+  buckets: MatrixBucketColumn[];
+  getPlaysForBucketCell: (formation: string, bucketId: string) => PlayDocument[];
+  getPlaysForGroupCell: (
+    formation: string,
+    bucketId: string,
+    sectionId: string,
+  ) => PlayDocument[];
+}
+
+export function buildFormationConceptMatrix(
+  plan: PlaybookPlan,
+  playsById: Record<string, PlayDocument>,
+): FormationConceptMatrix {
+  const formations = normalizeLabelList(plan.selectedFormations ?? []);
+
+  const bucketPlayLookup = new Map<string, PlayDocument[]>();
+  const groupPlayLookup = new Map<string, PlayDocument[]>();
+
+  const buckets: MatrixBucketColumn[] = plan.phases.map((phase) => {
+    const bucketSeen = new Set<string>();
+    const bucketPlays: PlayDocument[] = [];
+
+    const groups: MatrixGroupColumn[] = phase.sections.map((section) => {
+      const validPlays = section.playIds
+        .map((id) => playsById[id])
+        .filter((p): p is PlayDocument => Boolean(p));
+
+      groupPlayLookup.set(`${phase.id}::${section.id}`, validPlays);
+
+      for (const play of validPlays) {
+        if (!bucketSeen.has(play.id)) {
+          bucketSeen.add(play.id);
+          bucketPlays.push(play);
+        }
+        const alreadyCovered = formations.some((f) => playMatchesFormation(play, f));
+        if (!alreadyCovered) {
+          const label = getPrimaryFormationLabel(play);
+          if (!formations.some((f) => f.toLowerCase() === label.toLowerCase())) {
+            formations.push(label);
+          }
+        }
+      }
+
+      return {
+        sectionId: section.id,
+        sectionName: section.name,
+        conceptFilter: section.conceptFilter,
+        playIds: validPlays.map((p) => p.id),
+      };
+    });
+
+    bucketPlayLookup.set(phase.id, bucketPlays);
+
+    return {
+      bucketId: phase.id,
+      bucketName: phase.name,
+      bucketCategory: phase.bucketCategory,
+      targetDate: phase.targetDate,
+      totalPlays: bucketPlays.length,
+      groups,
+    };
+  });
+
+  const getPlaysForBucketCell = (formation: string, bucketId: string): PlayDocument[] => {
+    const list = bucketPlayLookup.get(bucketId) ?? [];
+    return list.filter((play) => playMatchesFormation(play, formation));
+  };
+
+  const getPlaysForGroupCell = (
+    formation: string,
+    bucketId: string,
+    sectionId: string,
+  ): PlayDocument[] => {
+    const list = groupPlayLookup.get(`${bucketId}::${sectionId}`) ?? [];
+    return list.filter((play) => playMatchesFormation(play, formation));
+  };
+
+  return {
+    formations,
+    buckets,
+    getPlaysForBucketCell,
+    getPlaysForGroupCell,
+  };
+}
+
+// ============================================================================
+// Stats & Install Deck Generation
+// ============================================================================
+
 export interface PlaybookStats {
   totalScheduledPlays: number;
   uniquePlayCount: number;
@@ -389,7 +1237,10 @@ export function generateInstallManifestFromPhase(opts: {
     if (validIds.length === 0) continue;
 
     slides.push({
-      ...createSectionDividerSlide(section.name, `${phase.name} • ${validIds.length} play${validIds.length === 1 ? '' : 's'}`),
+      ...createSectionDividerSlide(
+        section.name,
+        `${phase.name} • ${validIds.length} play${validIds.length === 1 ? '' : 's'}`,
+      ),
       badge: phase.name,
     });
 
@@ -414,6 +1265,8 @@ export function generateInstallManifestFromPhase(opts: {
   };
 }
 
+export const generateInstallManifestFromBucket = generateInstallManifestFromPhase;
+
 export function generateInstallManifestFromPlaybook(opts: {
   plan: PlaybookPlan;
   playsById: Record<string, PlayDocument>;
@@ -426,7 +1279,7 @@ export function generateInstallManifestFromPlaybook(opts: {
     createCoverSlide(
       plan.title,
       plan.teamLevel,
-      `${plan.season} • Complete Phased Playbook`,
+      `${plan.season} • Complete Concept Playbook`,
     ),
   ];
 
@@ -445,9 +1298,9 @@ export function generateInstallManifestFromPlaybook(opts: {
       ...createSectionDividerSlide(
         phase.name,
         phase.subtitle?.trim() ||
-          `${phase.targetDate ? `${phase.targetDate} • ` : ''}${phaseTotal} scheduled play${phaseTotal === 1 ? '' : 's'}`,
+          `${phase.targetDate ? `${phase.targetDate} • ` : ''}${phaseTotal} play${phaseTotal === 1 ? '' : 's'}`,
       ),
-      badge: 'Install Phase',
+      badge: phase.bucketCategory ?? 'Concept Bucket',
     });
 
     for (const { section, validIds } of nonEmptySections) {

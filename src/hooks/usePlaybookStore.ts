@@ -52,7 +52,10 @@ import {
   resolveBrandForInstall,
   sanitizeBrandLogoFileName,
 } from '../utils/installDeck';
-import { createNewPlaybookPlan } from '../utils/playbookBuilder';
+import {
+  createNewPlaybookPlan,
+  type PlaybookStarterPreset,
+} from '../utils/playbookBuilder';
 import { createStarterTemplates } from '../utils/templates';
 
 export type ConnectionStatus =
@@ -1259,6 +1262,8 @@ export function usePlaybookStore() {
       season: string;
       teamLevel: string;
       brandId?: string;
+      selectedFormations?: string[];
+      starterPreset?: PlaybookStarterPreset;
       phaseCount?: number;
     }): Promise<PlaybookPlan> => {
       const plan = createNewPlaybookPlan({
@@ -1266,6 +1271,8 @@ export function usePlaybookStore() {
         season: opts.season,
         teamLevel: opts.teamLevel,
         brandId: opts.brandId ?? config?.activeBrandId ?? 'default-studio',
+        selectedFormations: opts.selectedFormations,
+        starterPreset: opts.starterPreset,
         phaseCount: opts.phaseCount,
       });
       return savePlaybook(plan);

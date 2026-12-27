@@ -6,6 +6,7 @@ import {
   type PlayDocument,
 } from '../../types/playbook';
 import { getPlayCategory } from '../../utils/defaults';
+import { playMatchesFormation } from '../../utils/playbookBuilder';
 
 export interface InstallPlayPickerFilters {
   category: PlayCategory | 'All';
@@ -29,7 +30,7 @@ function filterInstallPickerPlays(
     }
     if (
       filters.formation &&
-      (m.formationName || '').toLowerCase() !== filters.formation.toLowerCase()
+      !playMatchesFormation(play, filters.formation)
     ) {
       return false;
     }
@@ -269,6 +270,8 @@ interface MultiPlayPickerProps {
   maxSelection?: number;
   scheduledElsewhereMap?: Record<string, string[]>;
   initialCategory?: PlayCategory | 'All';
+  initialFormation?: string;
+  initialQuery?: string;
   variant?: 'inline' | 'modal';
   modalTitle?: string;
   onClose?: () => void;
@@ -279,10 +282,12 @@ export type InstallPlayPickerProps = SinglePlayPickerProps | MultiPlayPickerProp
 
 export function InstallPlayPicker(props: InstallPlayPickerProps) {
   const [modalOpen, setModalOpen] = useState(false);
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useState(
+    props.mode === 'multi' ? (props.initialQuery ?? '') : '',
+  );
   const [filters, setFilters] = useState<InstallPlayPickerFilters>({
     category: props.initialCategory ?? 'All',
-    formation: '',
+    formation: props.mode === 'multi' ? (props.initialFormation ?? '') : '',
     tag: '',
     personnel: '',
   });

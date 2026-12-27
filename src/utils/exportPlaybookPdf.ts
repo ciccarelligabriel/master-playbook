@@ -1,7 +1,12 @@
 import type { BrandProfile, PlayDocument, PlaybookPlan } from '../types/playbook';
 import { getPlayCategory } from './defaults';
 import { sanitizePdfFileName } from './exportInstallPdf';
-import { generateInstallManifestFromPlaybook, getPlaybookStats } from './playbookBuilder';
+import {
+  buildFormationConceptMatrix,
+  generateInstallManifestFromPlaybook,
+  getPlaybookStats,
+  getPrimaryFormationLabel,
+} from './playbookBuilder';
 import { renderSlideToDataUrl } from './renderSlideToPng';
 
 export interface ExportPlaybookPdfOptions {
@@ -23,8 +28,8 @@ function hexToRgb(hex: string): [number, number, number] {
 }
 
 /**
- * Generates a branded 16:9 landscape PDF containing the Season Install Schedule matrix
- * and optionally every rendered play card organized by Install Phase & Section.
+ * Generates a branded 16:9 landscape PDF containing the Formation x Concept Matrix,
+ * Concept Bucket breakdown pages, and optionally every rendered play card.
  */
 export async function exportPlaybookToPdf(
   opts: ExportPlaybookPdfOptions,
@@ -42,8 +47,9 @@ export async function exportPlaybookToPdf(
   const [pr, pg, pb] = hexToRgb(brand.primaryColor);
   const [ar, ag, ab] = hexToRgb(brand.accentColor);
   const stats = getPlaybookStats(plan, playsById);
+  const matrix = buildFormationConceptMatrix(plan, playsById);
 
-  const drawScheduleHeader = (subtitle: string) => {
+  const drawHeader = (subtitle: string) => {
     pdf.setFillColor(pr, pg, pb);
     pdf.rect(0, 0, 10, 0.78, 'F');
     pdf.setFillColor(ar, ag, ab);
@@ -58,42 +64,196 @@ export async function exportPlaybookToPdf(
     pdf.setFontSize(9.5);
     pdf.text(`${brand.name}  •  ${plan.teamLevel}  •  ${plan.season}  •  ${subtitle}`, 0.4, 0.6);
 
+    const metricParts = [
+      `${plan.phases.length} Bucket${plan.phases.length === 1 ? '' : 's'}`,
+      `${stats.uniquePlayCount} Unique Play${stats.uniquePlayCount === 1 ? '' : 's'}`,
+    ];
+    if (plan.selectedFormations && plan.selectedFormations.length > 0) {
+      metricParts.unshift(
+        `${plan.selectedFormations.length} Formation${plan.selectedFormations.length === 1 ? '' : 's'}`,
+      );
+    }
     pdf.setFont('helvetica', 'bold');
-    pdf.setFontSize(9);
-    pdf.text(
-      `${plan.phases.length} Phases  |  ${stats.uniquePlayCount} Unique Plays`,
-      9.6,
-      0.46,
-      { align: 'right' },
-    );
+    pdf.setFontSize(8.8);
+    pdf.text(metricParts.join('  |  '), 9.6, 0.46, { align: 'right' });
   };
-
-  onProgress?.(1, 1, 'Rendering install schedule...');
-
-  // Schedule Summary Pages (up to 4 phase columns per page)
-  const phasesPerPage = 4;
-  const phaseChunks: Array<typeof plan.phases> = [];
-  for (let i = 0; i < plan.phases.length; i += phasesPerPage) {
-    phaseChunks.push(plan.phases.slice(i, i + phasesPerPage));
-  }
-  if (phaseChunks.length === 0) {
-    phaseChunks.push([]);
-  }
 
   let pageCount = 0;
 
-  for (let chunkIdx = 0; chunkIdx < phaseChunks.length; chunkIdx += 1) {
+  // 1. Formation x Concept Coverage Matrix Pages (when formations and plays exist)
+  const nonEmptyGroups = matrix.buckets.flatMap((b) =>
+    b.groups
+      .filter((g) => g.playIds.length > 0)
+      .map((g) => ({ bucket: b, group: g })),
+  );
+  const useGroupColumns = nonEmptyGroups.length > 0 && nonEmptyGroups.length <= 8;
+  const matrixCols = useGroupColumns
+    ? nonEmptyGroups.map((entry) => ({
+        key: `${entry.bucket.bucketId}::${entry.group.sectionId}`,
+        title: entry.group.sectionName,
+        subtitle: entry.bucket.bucketName,
+        getPlays: (formation: string) =>
+          matrix.getPlaysForGroupCell(
+            formation,
+            entry.bucket.bucketId,
+            entry.group.sectionId,
+          ),
+      }))
+    : matrix.buckets.map((b) => ({
+        key: b.bucketId,
+        title: b.bucketName,
+        subtitle: b.bucketCategory ?? '',
+        getPlays: (formation: string) => matrix.getPlaysForBucketCell(formation, b.bucketId),
+      }));
+
+  if (matrix.formations.length > 0 && matrixCols.length > 0 && stats.uniquePlayCount > 0) {
+    onProgress?.(1, 1, 'Rendering formation × concept matrix...');
+    const colsPerPage = 7;
+    const rowsPerPage = 9;
+    const colChunks: Array<typeof matrixCols> = [];
+    for (let c = 0; c < matrixCols.length; c += colsPerPage) {
+      colChunks.push(matrixCols.slice(c, c + colsPerPage));
+    }
+    const rowChunks: Array<string[]> = [];
+    for (let r = 0; r < matrix.formations.length; r += rowsPerPage) {
+      rowChunks.push(matrix.formations.slice(r, r + rowsPerPage));
+    }
+
+    for (let rc = 0; rc < rowChunks.length; rc += 1) {
+      for (let cc = 0; cc < colChunks.length; cc += 1) {
+        if (pageCount > 0) pdf.addPage([10, 5.625], 'landscape');
+        pageCount += 1;
+        drawHeader(
+          colChunks.length > 1 || rowChunks.length > 1
+            ? `Formation × Concept Matrix (${rc + 1}.${cc + 1})`
+            : 'Formation × Concept Matrix',
+        );
+
+        pdf.setFillColor(248, 250, 252);
+        pdf.rect(0, 0.84, 10, 4.785, 'F');
+
+        const cols = colChunks[cc];
+        const rows = rowChunks[rc];
+        const marginX = 0.35;
+        const startY = 1.02;
+        const labelColW = 1.65;
+        const colW = (10 - marginX * 2 - labelColW) / cols.length;
+        const headerH = 0.46;
+        const rowH = Math.min(0.46, (4.25 - headerH) / Math.max(1, rows.length));
+
+        // Table Header Row
+        pdf.setFillColor(pr, pg, pb);
+        pdf.rect(marginX, startY, labelColW, headerH, 'F');
+        pdf.setTextColor(255, 255, 255);
+        pdf.setFont('helvetica', 'bold');
+        pdf.setFontSize(8.5);
+        pdf.text('FORMATION', marginX + 0.1, startY + 0.27);
+
+        cols.forEach((col, i) => {
+          const x = marginX + labelColW + i * colW;
+          pdf.setFillColor(pr, pg, pb);
+          pdf.rect(x, startY, colW, headerH, 'F');
+          pdf.setDrawColor(255, 255, 255);
+          pdf.setLineWidth(0.01);
+          pdf.line(x, startY, x, startY + headerH);
+
+          pdf.setTextColor(255, 255, 255);
+          pdf.setFont('helvetica', 'bold');
+          pdf.setFontSize(8);
+          pdf.text(col.title.slice(0, 18), x + colW / 2, startY + 0.21, {
+            align: 'center',
+          });
+          if (col.subtitle) {
+            pdf.setFont('helvetica', 'normal');
+            pdf.setFontSize(6.2);
+            pdf.text(col.subtitle.slice(0, 22), x + colW / 2, startY + 0.36, {
+              align: 'center',
+            });
+          }
+        });
+
+        // Rows
+        rows.forEach((formation, rIdx) => {
+          const y = startY + headerH + rIdx * rowH;
+          if (rIdx % 2 === 1) {
+            pdf.setFillColor(241, 245, 249);
+            pdf.rect(marginX, y, 10 - marginX * 2, rowH, 'F');
+          } else {
+            pdf.setFillColor(255, 255, 255);
+            pdf.rect(marginX, y, 10 - marginX * 2, rowH, 'F');
+          }
+
+          pdf.setDrawColor(203, 213, 225);
+          pdf.setLineWidth(0.008);
+          pdf.rect(marginX, y, labelColW, rowH, 'S');
+          pdf.setTextColor(pr, pg, pb);
+          pdf.setFont('helvetica', 'bold');
+          pdf.setFontSize(8.2);
+          pdf.text(formation.slice(0, 22), marginX + 0.08, y + rowH / 2 + 0.03);
+
+          cols.forEach((col, cIdx) => {
+            const x = marginX + labelColW + cIdx * colW;
+            const cellPlays = col.getPlays(formation);
+            if (cellPlays.length > 0) {
+              pdf.setFillColor(236, 253, 245);
+              pdf.rect(x, y, colW, rowH, 'F');
+            }
+            pdf.setDrawColor(203, 213, 225);
+            pdf.rect(x, y, colW, rowH, 'S');
+
+            if (cellPlays.length === 0) {
+              pdf.setTextColor(148, 163, 184);
+              pdf.setFont('helvetica', 'normal');
+              pdf.setFontSize(7.5);
+              pdf.text('—', x + colW / 2, y + rowH / 2 + 0.02, { align: 'center' });
+            } else {
+              pdf.setTextColor(15, 23, 42);
+              pdf.setFont('helvetica', 'bold');
+              pdf.setFontSize(6.4);
+              const maxLines = rowH >= 0.42 ? 2 : 1;
+              cellPlays.slice(0, maxLines).forEach((p, lineIdx) => {
+                const suffix =
+                  lineIdx === maxLines - 1 && cellPlays.length > maxLines
+                    ? ` +${cellPlays.length - maxLines}`
+                    : '';
+                const text = `${p.metadata.name.slice(0, 17)}${suffix}`;
+                const ly =
+                  maxLines === 1 || cellPlays.length === 1
+                    ? y + rowH / 2 + 0.02
+                    : y + 0.16 + lineIdx * 0.14;
+                pdf.text(text, x + 0.06, ly);
+              });
+            }
+          });
+        });
+      }
+    }
+  }
+
+  // 2. Concept Bucket Breakdown Pages (up to 4 buckets per page)
+  onProgress?.(1, 1, 'Rendering concept bucket breakdown...');
+
+  const bucketsPerPage = 4;
+  const bucketChunks: Array<typeof plan.phases> = [];
+  for (let i = 0; i < plan.phases.length; i += bucketsPerPage) {
+    bucketChunks.push(plan.phases.slice(i, i + bucketsPerPage));
+  }
+  if (bucketChunks.length === 0) {
+    bucketChunks.push([]);
+  }
+
+  for (let chunkIdx = 0; chunkIdx < bucketChunks.length; chunkIdx += 1) {
     if (pageCount > 0) {
       pdf.addPage([10, 5.625], 'landscape');
     }
     pageCount += 1;
 
-    const chunk = phaseChunks[chunkIdx];
+    const chunk = bucketChunks[chunkIdx];
     const pageLabel =
-      phaseChunks.length > 1
-        ? `Install Schedule (${chunkIdx + 1}/${phaseChunks.length})`
-        : 'Master Install Schedule';
-    drawScheduleHeader(pageLabel);
+      bucketChunks.length > 1
+        ? `Concept Buckets (${chunkIdx + 1}/${bucketChunks.length})`
+        : 'Concept Bucket Breakdown';
+    drawHeader(pageLabel);
 
     pdf.setFillColor(248, 250, 252);
     pdf.rect(0, 0.84, 10, 4.785, 'F');
@@ -101,7 +261,7 @@ export async function exportPlaybookToPdf(
     if (chunk.length === 0) {
       pdf.setTextColor(100, 116, 139);
       pdf.setFontSize(12);
-      pdf.text('No install phases scheduled yet.', 5, 3, { align: 'center' });
+      pdf.text('No concept buckets created yet.', 5, 3, { align: 'center' });
       continue;
     }
 
@@ -111,28 +271,29 @@ export async function exportPlaybookToPdf(
     const topY = 1.02;
     const maxY = 5.36;
 
-    chunk.forEach((phase, colIdx) => {
+    chunk.forEach((bucket, colIdx) => {
       const x = marginX + colIdx * (colW + gap);
       let y = topY;
 
-      // Phase Header Box
+      // Bucket Header Box
       pdf.setFillColor(pr, pg, pb);
       pdf.roundedRect(x, y, colW, 0.44, 0.05, 0.05, 'F');
       pdf.setTextColor(255, 255, 255);
       pdf.setFont('helvetica', 'bold');
-      pdf.setFontSize(11);
-      pdf.text(phase.name.slice(0, 28), x + 0.1, y + 0.2);
+      pdf.setFontSize(10.5);
+      pdf.text(bucket.name.slice(0, 26), x + 0.1, y + 0.2);
 
       pdf.setFont('helvetica', 'normal');
-      pdf.setFontSize(7.5);
-      const count = stats.phaseCounts[phase.id] ?? 0;
+      pdf.setFontSize(7.2);
+      const count = stats.phaseCounts[bucket.id] ?? 0;
       const metaParts = [`${count} play${count === 1 ? '' : 's'}`];
-      if (phase.targetDate?.trim()) metaParts.unshift(phase.targetDate.trim());
-      pdf.text(metaParts.join(' • '), x + 0.1, y + 0.36);
+      if (bucket.bucketCategory) metaParts.unshift(bucket.bucketCategory);
+      if (bucket.targetDate?.trim()) metaParts.push(bucket.targetDate.trim());
+      pdf.text(metaParts.join(' • ').slice(0, 40), x + 0.1, y + 0.36);
 
       y += 0.54;
 
-      for (const section of phase.sections) {
+      for (const section of bucket.sections) {
         const validPlays = section.playIds
           .map((id) => playsById[id])
           .filter((p): p is PlayDocument => Boolean(p));
@@ -143,7 +304,7 @@ export async function exportPlaybookToPdf(
         pdf.rect(x, y, colW, 0.21, 'F');
         pdf.setTextColor(pr, pg, pb);
         pdf.setFont('helvetica', 'bold');
-        pdf.setFontSize(7.8);
+        pdf.setFontSize(7.6);
         pdf.text(
           `${section.name.toUpperCase()} (${validPlays.length})`,
           x + 0.07,
@@ -155,11 +316,11 @@ export async function exportPlaybookToPdf(
           pdf.setTextColor(148, 163, 184);
           pdf.setFont('helvetica', 'italic');
           pdf.setFontSize(7.2);
-          pdf.text('— None scheduled', x + 0.08, y + 0.1);
+          pdf.text('— None added', x + 0.08, y + 0.1);
           y += 0.18;
         } else {
           for (const p of validPlays) {
-            if (y + 0.17 > maxY) {
+            if (y + 0.175 > maxY) {
               pdf.setTextColor(ar, ag, ab);
               pdf.setFont('helvetica', 'italic');
               pdf.setFontSize(7);
@@ -169,16 +330,19 @@ export async function exportPlaybookToPdf(
             }
             pdf.setTextColor(15, 23, 42);
             pdf.setFont('helvetica', 'bold');
-            pdf.setFontSize(7.6);
-            const line = p.metadata.name.slice(0, 32);
-            pdf.text(`• ${line}`, x + 0.06, y + 0.1);
+            pdf.setFontSize(7.2);
+            pdf.text(`• ${p.metadata.name.slice(0, 22)}`, x + 0.06, y + 0.1);
 
             pdf.setTextColor(100, 116, 139);
             pdf.setFont('helvetica', 'normal');
-            pdf.setFontSize(6.5);
-            const cat = getPlayCategory(p.metadata);
+            pdf.setFontSize(6.2);
+            const formationLabel = getPrimaryFormationLabel(p);
+            const rightLabel =
+              formationLabel && formationLabel !== 'Unassigned'
+                ? formationLabel.slice(0, 14)
+                : getPlayCategory(p.metadata);
             pdf.text(
-              `${cat} • ${p.metadata.personnel}`,
+              `${rightLabel} • ${p.metadata.personnel}`,
               x + colW - 0.06,
               y + 0.1,
               { align: 'right' },
@@ -191,10 +355,10 @@ export async function exportPlaybookToPdf(
     });
   }
 
-  // Optional Full Slide Binder (Phase Dividers + Section Dividers + Play Cards)
+  // 3. Optional Full Slide Binder (Bucket Dividers + Group Dividers + Play Cards)
   if (includePlayCards) {
     const fullManifest = generateInstallManifestFromPlaybook({ plan, playsById });
-    const slidesToRender = fullManifest.slides.slice(1); // Skip duplicate cover (schedule page leads)
+    const slidesToRender = fullManifest.slides.slice(1);
     const total = slidesToRender.length;
 
     for (let i = 0; i < total; i += 1) {
@@ -215,7 +379,7 @@ export async function exportPlaybookToPdf(
     }
   }
 
-  const suffix = includePlayCards ? 'full-playbook' : 'install-schedule';
+  const suffix = includePlayCards ? 'full-playbook' : 'concept-matrix';
   const fileName = sanitizePdfFileName(`${plan.title}-${suffix}`, plan.teamLevel);
   pdf.save(fileName);
   return { fileName, pageCount };

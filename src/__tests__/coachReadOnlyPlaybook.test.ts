@@ -99,6 +99,7 @@ describe('PlaybookBuilderView read-only Master playbook in Coach View', () => {
 
     expect(container.querySelector('#btn-save-playbook')).toBeNull();
     expect(container.querySelector('#btn-add-playbook-phase')).toBeNull();
+    expect(container.querySelector('#btn-gather-concepts')).toBeNull();
     expect(
       container.querySelector('[data-testid="banner-readonly-master-playbook"]'),
     ).not.toBeNull();
@@ -131,6 +132,7 @@ describe('PlaybookBuilderView read-only Master playbook in Coach View', () => {
 
     expect(container.querySelector('#btn-save-playbook')).not.toBeNull();
     expect(container.querySelector('#btn-add-playbook-phase')).not.toBeNull();
+    expect(container.querySelector('#btn-gather-concepts')).not.toBeNull();
     expect(
       container.querySelector('[data-testid="banner-readonly-master-playbook"]'),
     ).toBeNull();

@@ -722,21 +722,48 @@ export interface InstallFilterState {
   topics: string[];
 }
 
+export type PlaybookBucketCategory =
+  | 'Package'
+  | 'Formations'
+  | 'Run'
+  | 'Pass'
+  | 'RPO / Screen'
+  | 'Motion'
+  | 'Protection'
+  | 'Situational';
+
+export const PLAYBOOK_BUCKET_CATEGORIES: readonly PlaybookBucketCategory[] = [
+  'Package',
+  'Formations',
+  'Run',
+  'Pass',
+  'RPO / Screen',
+  'Motion',
+  'Protection',
+  'Situational',
+] as const;
+
 export interface PlaybookSection {
   id: string;
   name: string;
+  /** Optional remembered concept tag/keyword for 1-click re-sync from Master Library */
+  conceptFilter?: string;
   playIds: string[];
 }
 
 export interface PlaybookPhase {
   id: string;
   name: string;
+  bucketCategory?: PlaybookBucketCategory;
   subtitle?: string;
   targetDate?: string;
   notes?: string;
   linkedInstallId?: string;
   sections: PlaybookSection[];
 }
+
+export type PlaybookConceptGroup = PlaybookSection;
+export type PlaybookConceptBucket = PlaybookPhase;
 
 export interface PlaybookPlan {
   schemaVersion: 1;
@@ -746,6 +773,8 @@ export interface PlaybookPlan {
   teamLevel: string;
   brandId: string;
   notes?: string;
+  selectedFormations?: string[];
+  organizationMode?: 'concept-buckets' | 'phases';
   fullPlaybookInstallId?: string;
   phases: PlaybookPhase[];
   createdAt: string;
