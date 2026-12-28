@@ -14,6 +14,7 @@ function makeSamplePlay(opts: {
   id: string;
   name: string;
   formationName: string;
+  formationTags?: string[];
   category?: PlayDocument['metadata']['playCategory'];
   conceptTags?: string[];
   motionType?: PlayDocument['metadata']['motionType'];
@@ -22,6 +23,7 @@ function makeSamplePlay(opts: {
   play.id = opts.id;
   play.metadata.name = opts.name;
   play.metadata.formationName = opts.formationName;
+  play.metadata.formationTags = opts.formationTags ?? [];
   play.metadata.playCategory = opts.category ?? 'Run';
   play.metadata.conceptTags = opts.conceptTags ?? [];
   if (opts.motionType) play.metadata.motionType = opts.motionType;
@@ -354,5 +356,138 @@ describe('PlaybookBuilderView Concept Buckets & Gather workflow', () => {
     );
     expect(previewDialog).not.toBeNull();
     expect(previewDialog!.textContent).toContain('triple-diagram-notes');
+  });
+
+  it('enforces exclusionary compositional formation filtering for King + Bunch vs King-Open across Gather, By Formation, and Matrix', async () => {
+    const config = createDefaultConfig();
+    const plays: PlayDocument[] = [
+      makeSamplePlay({
+        id: 'p-king',
+        name: 'King Stretch',
+        formationName: '3x2 Spread',
+        formationTags: ['King'],
+        conceptTags: ['Stretch'],
+      }),
+      makeSamplePlay({
+        id: 'p-bunch',
+        name: 'Bunch Stretch',
+        formationName: '3x2 Spread',
+        formationTags: ['Bunch'],
+        conceptTags: ['Stretch'],
+      }),
+      makeSamplePlay({
+        id: 'p-kb',
+        name: 'King-Bunch Stretch',
+        formationName: '3x2 Spread',
+        formationTags: ['King', 'Bunch'],
+        conceptTags: ['Stretch'],
+      }),
+      makeSamplePlay({
+        id: 'p-ko',
+        name: 'King-Open Stretch',
+        formationName: '3x2 Spread',
+        formationTags: ['King', 'Open'],
+        conceptTags: ['Stretch'],
+      }),
+    ];
+
+    const plan: PlaybookPlan = createNewPlaybookPlan({
+      title: 'King & Bunch Playbook',
+      selectedFormations: ['King', 'Bunch'],
+      starterPreset: 'empty',
+    });
+
+    await act(async () => {
+      root.render(
+        React.createElement(PlaybookBuilderView, {
+          playbooks: [plan],
+          plays,
+          thumbnails: {},
+          installs: [],
+          config,
+          brandLogos: {},
+          onSavePlaybook: vi.fn(async (p: PlaybookPlan) => p),
+          onCreatePlaybook: vi.fn(async () => plan),
+          onDuplicatePlaybook: vi.fn(async () => null),
+          onDeletePlaybook: vi.fn(async () => undefined),
+          onSaveInstall: vi.fn(async (m) => m),
+          onOpenInstall: () => undefined,
+          onOpenPlayInEditor: () => undefined,
+          onNotify: () => undefined,
+        }),
+      );
+    });
+
+    const openBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Open Playbook'),
+    );
+    await act(async () => {
+      openBtn!.click();
+    });
+
+    // Team Formations strip displays auto-included King-Bunch combo pill (and NOT King-Open)
+    const comboPills = Array.from(
+      container.querySelectorAll('[data-testid="unlocked-combo-pill"]'),
+    ).map((el) => el.textContent);
+    expect(comboPills).toEqual(['King-Bunch']);
+
+    // Open Gather Concepts and select Stretch
+    const gatherBtn = container.querySelector('#btn-gather-concepts') as HTMLButtonElement;
+    await act(async () => {
+      gatherBtn.click();
+    });
+    const dialog = container.querySelector('[role="dialog"]');
+    expect(dialog!.textContent).toContain('Auto-included combos:');
+    expect(dialog!.textContent).toContain('King-Bunch');
+    expect(dialog!.textContent).not.toContain('King-Open Stretch');
+
+    const stretchChip = Array.from(dialog!.querySelectorAll('button')).find((b) =>
+      b.textContent?.startsWith('Stretch'),
+    );
+    await act(async () => {
+      stretchChip!.click();
+    });
+    expect(dialog!.textContent).toContain('King Stretch');
+    expect(dialog!.textContent).toContain('Bunch Stretch');
+    expect(dialog!.textContent).toContain('King-Bunch Stretch');
+    expect(dialog!.textContent).not.toContain('King-Open Stretch');
+
+    const confirmBtn = container.querySelector(
+      '#btn-confirm-gather-concepts',
+    ) as HTMLButtonElement;
+    expect(confirmBtn.textContent).toContain('Gather 3 Plays');
+    await act(async () => {
+      confirmBtn.click();
+    });
+
+    // By Formation view shows 3 distinct groups (King, Bunch, King-Bunch with Combo badge)
+    const byFormationBtn = container.querySelector(
+      '#btn-bucket-view-formations',
+    ) as HTMLButtonElement;
+    await act(async () => {
+      byFormationBtn.click();
+    });
+    const formationList = container.querySelector('[data-testid="bucket-by-formation-list"]');
+    expect(formationList!.textContent).toContain('King');
+    expect(formationList!.textContent).toContain('Bunch');
+    expect(formationList!.textContent).toContain('King-Bunch');
+    expect(formationList!.textContent).toContain('Combo');
+
+    // Matrix view shows 3 distinct rows with Combo badge on King-Bunch
+    const matrixBtn = container.querySelector(
+      '#btn-view-formation-matrix',
+    ) as HTMLButtonElement;
+    await act(async () => {
+      matrixBtn.click();
+    });
+    const table = container.querySelector('[data-testid="formation-concept-matrix-table"]');
+    const rowHeaders = Array.from(table!.querySelectorAll('tbody th')).map((th) =>
+      th.textContent?.trim(),
+    );
+    expect(rowHeaders).toHaveLength(3);
+    expect(rowHeaders[0]).toContain('King');
+    expect(rowHeaders[1]).toContain('Bunch');
+    expect(rowHeaders[2]).toContain('King-Bunch');
+    expect(table!.querySelector('[data-testid="matrix-row-combo-badge"]')).not.toBeNull();
   });
 });

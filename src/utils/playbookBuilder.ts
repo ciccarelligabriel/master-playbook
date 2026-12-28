@@ -760,56 +760,196 @@ export function movePlayBetweenSections(
 // Formation & Concept Discovery / Matching / Gathering Helpers
 // ============================================================================
 
+const DIRECTIONAL_SUFFIX_PATTERN =
+  /\s*(?:\(\s*(?:right|left|rt|lt|field|boundary)\s*\)|(?:\s+)(?:right|left|rt|lt|field|boundary))\s*$/i;
+const DIRECTIONAL_TOKEN_SET = new Set([
+  'right',
+  'left',
+  'rt',
+  'lt',
+  'field',
+  'boundary',
+]);
+
+export function stripDirectionalSuffix(label: string): string {
+  let result = label.trim();
+  while (result.length > 0) {
+    const stripped = result.replace(DIRECTIONAL_SUFFIX_PATTERN, '').trim();
+    if (!stripped || stripped === result) break;
+    result = stripped;
+  }
+  return result || label.trim();
+}
+
+export function splitFormationComponents(raw: string): string[] {
+  const trimmed = raw.trim();
+  if (!trimmed) return [];
+  const parts = trimmed
+    .split(/\s*(?:-|\/|\+|&)\s*/)
+    .map((part) => stripDirectionalSuffix(part))
+    .filter((part) => part.length > 0);
+  return normalizeLabelList(parts);
+}
+
+/**
+ * Extracts the play's required base formation components (directional suffixes ignored).
+ * When `formationTags` is non-empty, it is treated as authoritative so untouched default
+ * `formationName` values (like `"3x2 Spread"`) never falsely exclude tagged plays.
+ */
+export function getPlayRequiredFormations(play: PlayDocument): string[] {
+  const m = play.metadata;
+  const nonEmptyTags = (m.formationTags ?? []).map((t) => t.trim()).filter(Boolean);
+  if (nonEmptyTags.length > 0) {
+    return normalizeLabelList(nonEmptyTags.flatMap((t) => splitFormationComponents(t)));
+  }
+  if (getPlayCategory(m) === 'Formation' && m.name?.trim()) {
+    return splitFormationComponents(m.name);
+  }
+  if (m.formationName?.trim()) {
+    return splitFormationComponents(m.formationName);
+  }
+  return [];
+}
+
+/**
+ * Returns the canonical formation label for a play (e.g. `"King"`, `"Bunch"`, `"King-Bunch"`).
+ * When `preferredOrder` is provided, components matching it are ordered first so
+ * `["Bunch", "King"]` and `["King", "Bunch"]` map to the exact same row label.
+ */
+export function getCanonicalFormationComboLabel(
+  play: PlayDocument,
+  preferredOrder?: readonly string[],
+): string {
+  const comps = getPlayRequiredFormations(play);
+  if (comps.length === 0) return 'Unassigned';
+  if (comps.length === 1) return comps[0];
+
+  if (preferredOrder && preferredOrder.length > 0) {
+    const orderIndex = new Map<string, number>();
+    preferredOrder.forEach((raw, idx) => {
+      for (const c of splitFormationComponents(raw)) {
+        const key = c.toLowerCase();
+        if (!orderIndex.has(key)) orderIndex.set(key, idx);
+      }
+    });
+    const sorted = [...comps].sort((a, b) => {
+      const ia = orderIndex.get(a.toLowerCase()) ?? Number.MAX_SAFE_INTEGER;
+      const ib = orderIndex.get(b.toLowerCase()) ?? Number.MAX_SAFE_INTEGER;
+      if (ia !== ib) return ia - ib;
+      return 0;
+    });
+    return sorted.join('-');
+  }
+
+  return comps.join('-');
+}
+
 export function getPrimaryFormationLabel(play: PlayDocument): string {
   const m = play.metadata;
-  const fromName = m.formationName?.trim();
-  if (fromName) return fromName;
-  const firstTag = m.formationTags?.find((t) => t.trim().length > 0)?.trim();
-  if (firstTag) return firstTag;
+  const hasTags = (m.formationTags ?? []).some((t) => t.trim().length > 0);
+  if (hasTags) {
+    return getCanonicalFormationComboLabel(play);
+  }
   if (getPlayCategory(m) === 'Formation' && m.name?.trim()) {
     return m.name.trim();
   }
+  const fromName = m.formationName?.trim();
+  if (fromName) return fromName;
   return 'Unassigned';
 }
 
 export function getPlayFormationKeys(play: PlayDocument): string[] {
-  const m = play.metadata;
-  const candidates: string[] = [];
-  if (m.formationName?.trim()) candidates.push(m.formationName.trim());
-  for (const tag of m.formationTags ?? []) {
-    if (tag.trim()) candidates.push(tag.trim());
-  }
-  if (getPlayCategory(m) === 'Formation' && m.name?.trim()) {
-    candidates.push(m.name.trim());
-  }
-  return normalizeLabelList(candidates);
+  const combo = getCanonicalFormationComboLabel(play);
+  const base = getPlayRequiredFormations(play);
+  return normalizeLabelList([combo === 'Unassigned' ? '' : combo, ...base]);
 }
 
-function matchesFormationKey(key: string, needle: string): boolean {
-  const k = key.trim().toLowerCase();
-  const n = needle.trim().toLowerCase();
-  if (!k || !n) return false;
-  if (k === n) return true;
-  if (n.length >= 2 && k.startsWith(n)) {
-    const nextChar = k[n.length];
-    return nextChar === ' ' || nextChar === '-' || nextChar === '/' || nextChar === '(';
-  }
-  return false;
+function getExplicitDirectionalTokens(raw: string): string[] {
+  const tokens = raw
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean);
+  return tokens.filter((t) => DIRECTIONAL_TOKEN_SET.has(t));
+}
+
+function getPlayRawFormationText(play: PlayDocument): string {
+  const m = play.metadata;
+  return [m.formationName ?? '', ...(m.formationTags ?? []), m.name ?? '']
+    .join(' ')
+    .toLowerCase();
+}
+
+/**
+ * Exact formation row match (order-insensitive component set equality, ignoring directional suffixes).
+ * `"King"` matches `"King"` and `"King Right"`, but NOT `"King-Bunch"` or `"King-Open"`.
+ * `"King-Bunch"` matches `"King-Bunch"`, `"Bunch-King"`, and `"King-Bunch Left"`.
+ */
+export function playMatchesFormationRow(play: PlayDocument, rowLabel: string): boolean {
+  const rowComps = splitFormationComponents(rowLabel).map((c) => c.toLowerCase());
+  if (rowComps.length === 0) return true;
+  const playComps = getPlayRequiredFormations(play).map((c) => c.toLowerCase());
+  if (playComps.length !== rowComps.length) return false;
+  const rowSet = new Set(rowComps);
+  return playComps.every((c) => rowSet.has(c));
+}
+
+/**
+ * Exclusionary compositional subset check:
+ * Returns true iff EVERY required base formation component of `play` is in `selectedFormations`.
+ * Selecting `["King", "Bunch"]` includes `King`, `Bunch`, and `King-Bunch`, and excludes `King-Open`.
+ */
+export function playMatchesSelectedFormations(
+  play: PlayDocument,
+  selectedFormations: readonly string[],
+): boolean {
+  const allowed = new Set(
+    selectedFormations
+      .flatMap((f) => splitFormationComponents(f))
+      .map((c) => c.toLowerCase()),
+  );
+  if (allowed.size === 0) return true;
+  const required = getPlayRequiredFormations(play);
+  if (required.length === 0) return false;
+  return required.every((comp) => allowed.has(comp.toLowerCase()));
 }
 
 export function playMatchesFormation(play: PlayDocument, formation: string): boolean {
   const needle = formation.trim();
   if (!needle) return true;
-  return getPlayFormationKeys(play).some((key) => matchesFormationKey(key, needle));
+  if (!playMatchesFormationRow(play, needle)) return false;
+
+  const explicitDirs = getExplicitDirectionalTokens(needle);
+  if (explicitDirs.length === 0) return true;
+
+  const rawText = getPlayRawFormationText(play);
+  const rawTokens = new Set(rawText.split(/[^a-z0-9]+/).filter(Boolean));
+  return explicitDirs.every((dir) => rawTokens.has(dir));
 }
 
 export function playMatchesAnyFormation(
   play: PlayDocument,
   formations: readonly string[],
 ): boolean {
-  const cleaned = normalizeLabelList(formations);
-  if (cleaned.length === 0) return true;
-  return cleaned.some((f) => playMatchesFormation(play, f));
+  return playMatchesSelectedFormations(play, formations);
+}
+
+export function isCombinedFormationLabel(rowLabel: string): boolean {
+  return splitFormationComponents(rowLabel).length > 1;
+}
+
+export function isFormationRowUnlockedBySelection(
+  rowLabel: string,
+  selectedFormations: readonly string[],
+): boolean {
+  const allowed = new Set(
+    selectedFormations
+      .flatMap((f) => splitFormationComponents(f))
+      .map((c) => c.toLowerCase()),
+  );
+  if (allowed.size === 0) return true;
+  const required = splitFormationComponents(rowLabel);
+  if (required.length === 0) return false;
+  return required.every((c) => allowed.has(c.toLowerCase()));
 }
 
 export function playMatchesConcept(play: PlayDocument, conceptQuery: string): boolean {
@@ -855,30 +995,32 @@ export function collectAvailableFormations(
   config?: PlaybookConfig | null,
 ): AvailableFormationOption[] {
   const labelByKey = new Map<string, string>();
-  const register = (raw?: string) => {
-    const trimmed = raw?.trim();
-    if (!trimmed) return;
-    const key = trimmed.toLowerCase();
-    if (!labelByKey.has(key)) {
-      labelByKey.set(key, trimmed);
+  const registerBase = (raw?: string) => {
+    if (!raw) return;
+    for (const comp of splitFormationComponents(raw)) {
+      const key = comp.toLowerCase();
+      if (!labelByKey.has(key)) {
+        labelByKey.set(key, comp);
+      }
     }
   };
 
   for (const tag of config?.filterOptions?.formationTags ?? []) {
-    register(tag);
+    registerBase(tag);
   }
   for (const play of plays) {
-    for (const key of getPlayFormationKeys(play)) {
-      register(key);
+    for (const comp of getPlayRequiredFormations(play)) {
+      registerBase(comp);
     }
   }
 
   const options: AvailableFormationOption[] = [];
-  for (const label of labelByKey.values()) {
+  for (const [key, label] of labelByKey.entries()) {
     let playCount = 0;
     let diagramCount = 0;
     for (const play of plays) {
-      if (playMatchesFormation(play, label)) {
+      const req = getPlayRequiredFormations(play);
+      if (req.some((c) => c.toLowerCase() === key)) {
         playCount += 1;
         if (getPlayCategory(play.metadata) === 'Formation') {
           diagramCount += 1;
@@ -889,6 +1031,40 @@ export function collectAvailableFormations(
   }
 
   return options.sort(
+    (a, b) => b.playCount - a.playCount || a.label.localeCompare(b.label),
+  );
+}
+
+export interface UnlockedComboOption {
+  label: string;
+  playCount: number;
+}
+
+export function collectUnlockedCombinedFormations(
+  plays: PlayDocument[],
+  selectedFormations: readonly string[],
+): UnlockedComboOption[] {
+  const baseSelected = normalizeLabelList(
+    selectedFormations.flatMap((f) => splitFormationComponents(f)),
+  );
+  if (baseSelected.length < 2) return [];
+
+  const counts = new Map<string, UnlockedComboOption>();
+  for (const play of plays) {
+    const req = getPlayRequiredFormations(play);
+    if (req.length < 2) continue;
+    if (!playMatchesSelectedFormations(play, baseSelected)) continue;
+    const label = getCanonicalFormationComboLabel(play, baseSelected);
+    const key = label.toLowerCase();
+    const existing = counts.get(key);
+    if (existing) {
+      existing.playCount += 1;
+    } else {
+      counts.set(key, { label, playCount: 1 });
+    }
+  }
+
+  return Array.from(counts.values()).sort(
     (a, b) => b.playCount - a.playCount || a.label.localeCompare(b.label),
   );
 }
@@ -970,13 +1146,20 @@ export function gatherConceptVariations(opts: {
   groups: Array<{ concept: string; plays: PlayDocument[] }>;
   uniquePlayIds: string[];
 } {
-  const formations = normalizeLabelList(opts.formations);
+  const formations = normalizeLabelList(
+    opts.formations.flatMap((f) => splitFormationComponents(f)),
+  );
   const concepts = normalizeLabelList(opts.concepts);
-  const scopedPlays = opts.plays.filter((p) => playMatchesAnyFormation(p, formations));
+  const scopedPlays = opts.plays.filter((p) =>
+    playMatchesSelectedFormations(p, formations),
+  );
 
   const getFormationOrderIndex = (play: PlayDocument): number => {
     if (formations.length === 0) return 0;
-    const idx = formations.findIndex((f) => playMatchesFormation(play, f));
+    const req = getPlayRequiredFormations(play);
+    // Combined formations appear after single-base formations
+    if (req.length > 1) return formations.length + req.length;
+    const idx = formations.findIndex((f) => playMatchesFormationRow(play, f));
     return idx >= 0 ? idx : formations.length;
   };
 
@@ -989,8 +1172,8 @@ export function gatherConceptVariations(opts: {
       .sort((a, b) => {
         const orderDiff = getFormationOrderIndex(a) - getFormationOrderIndex(b);
         if (orderDiff !== 0) return orderDiff;
-        const formDiff = getPrimaryFormationLabel(a).localeCompare(
-          getPrimaryFormationLabel(b),
+        const formDiff = getCanonicalFormationComboLabel(a, formations).localeCompare(
+          getCanonicalFormationComboLabel(b, formations),
         );
         if (formDiff !== 0) return formDiff;
         return a.metadata.name.localeCompare(b.metadata.name);
@@ -1019,7 +1202,9 @@ export function setPlaybookSelectedFormations(
 ): PlaybookPlan {
   return {
     ...plan,
-    selectedFormations: normalizeLabelList(formations),
+    selectedFormations: normalizeLabelList(
+      formations.flatMap((f) => splitFormationComponents(f)),
+    ),
   };
 }
 
@@ -1027,14 +1212,17 @@ export function togglePlaybookFormation(
   plan: PlaybookPlan,
   formation: string,
 ): PlaybookPlan {
-  const trimmed = formation.trim();
-  if (!trimmed) return plan;
-  const current = plan.selectedFormations ?? [];
-  const key = trimmed.toLowerCase();
+  const comps = splitFormationComponents(formation);
+  if (comps.length === 0) return plan;
+  const label = comps.join('-');
+  const current = normalizeLabelList(
+    (plan.selectedFormations ?? []).flatMap((f) => splitFormationComponents(f)),
+  );
+  const key = label.toLowerCase();
   const exists = current.some((f) => f.toLowerCase() === key);
   const next = exists
     ? current.filter((f) => f.toLowerCase() !== key)
-    : [...current, trimmed];
+    : [...current, label];
   return {
     ...plan,
     selectedFormations: normalizeLabelList(next),
@@ -1480,7 +1668,12 @@ export function buildFormationConceptMatrix(
   plan: PlaybookPlan,
   playsById: Record<string, PlayDocument>,
 ): FormationConceptMatrix {
-  const formations = normalizeLabelList(plan.selectedFormations ?? []);
+  const baseSelected = normalizeLabelList(
+    (plan.selectedFormations ?? []).flatMap((f) => splitFormationComponents(f)),
+  );
+  const knownKeys = new Set(baseSelected.map((f) => f.toLowerCase()));
+  const comboRowsMap = new Map<string, string>();
+  const extraRowsMap = new Map<string, string>();
 
   const bucketPlayLookup = new Map<string, PlayDocument[]>();
   const groupPlayLookup = new Map<string, PlayDocument[]>();
@@ -1504,11 +1697,19 @@ export function buildFormationConceptMatrix(
           bucketSeen.add(play.id);
           bucketPlays.push(play);
         }
-        const alreadyCovered = formations.some((f) => playMatchesFormation(play, f));
-        if (!alreadyCovered) {
-          const label = getPrimaryFormationLabel(play);
-          if (!formations.some((f) => f.toLowerCase() === label.toLowerCase())) {
-            formations.push(label);
+        const rowLabel = getCanonicalFormationComboLabel(play, baseSelected);
+        const alreadyInBase = baseSelected.some((f) => playMatchesFormationRow(play, f));
+        if (!alreadyInBase) {
+          const key = rowLabel.toLowerCase();
+          if (!knownKeys.has(key)) {
+            if (
+              isCombinedFormationLabel(rowLabel) &&
+              isFormationRowUnlockedBySelection(rowLabel, baseSelected)
+            ) {
+              if (!comboRowsMap.has(key)) comboRowsMap.set(key, rowLabel);
+            } else if (!extraRowsMap.has(key)) {
+              extraRowsMap.set(key, rowLabel);
+            }
           }
         }
       }
@@ -1539,12 +1740,18 @@ export function buildFormationConceptMatrix(
     };
   });
 
+  const formations = [
+    ...baseSelected,
+    ...Array.from(comboRowsMap.values()).sort((a, b) => a.localeCompare(b)),
+    ...Array.from(extraRowsMap.values()).sort((a, b) => a.localeCompare(b)),
+  ];
+
   const totalSlides = buckets.reduce((sum, b) => sum + b.slideCount, 0);
   const allUniquePlayList = Array.from(allUniquePlays.values());
 
   const getPlaysForBucketCell = (formation: string, bucketId: string): PlayDocument[] => {
     const list = bucketPlayLookup.get(bucketId) ?? [];
-    return list.filter((play) => playMatchesFormation(play, formation));
+    return list.filter((play) => playMatchesFormationRow(play, formation));
   };
 
   const getPlaysForGroupCell = (
@@ -1553,11 +1760,11 @@ export function buildFormationConceptMatrix(
     sectionId: string,
   ): PlayDocument[] => {
     const list = groupPlayLookup.get(`${bucketId}::${sectionId}`) ?? [];
-    return list.filter((play) => playMatchesFormation(play, formation));
+    return list.filter((play) => playMatchesFormationRow(play, formation));
   };
 
   const getFormationPlayCount = (formation: string): number =>
-    allUniquePlayList.filter((play) => playMatchesFormation(play, formation)).length;
+    allUniquePlayList.filter((play) => playMatchesFormationRow(play, formation)).length;
 
   return {
     formations,

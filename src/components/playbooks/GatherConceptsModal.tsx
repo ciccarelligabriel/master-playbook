@@ -14,6 +14,7 @@ import {
   chunkPlayIdsForSlideSizes,
   collectAvailableConcepts,
   collectAvailableFormations,
+  collectUnlockedCombinedFormations,
   gatherConceptVariations,
   getDefaultTemplateForPlayCount,
   getPrimaryFormationLabel,
@@ -87,6 +88,14 @@ export function GatherConceptsModal({
   const availableConcepts = useMemo(
     () => collectAvailableConcepts(plays, config, activeFormations),
     [plays, config, activeFormations],
+  );
+
+  const unlockedCombos = useMemo(
+    () =>
+      formationScope === 'selected'
+        ? collectUnlockedCombinedFormations(plays, selectedFormations)
+        : [],
+    [plays, formationScope, selectedFormations],
   );
 
   const gathered = useMemo(
@@ -374,6 +383,32 @@ export function GatherConceptsModal({
                     </span>
                   )}
                 </div>
+
+                {selectedFormations.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-[#253D63]/70 bg-[#0F223D]/70 px-2.5 py-1.5 text-[11px]">
+                    <span className="text-slate-400">
+                      Exclusionary match: pulls only plays whose formations are all selected.
+                    </span>
+                    {unlockedCombos.length > 0 && (
+                      <>
+                        <span className="font-semibold text-emerald-300">
+                          Auto-included combos:
+                        </span>
+                        {unlockedCombos.map((combo) => (
+                          <span
+                            key={combo.label}
+                            className="inline-flex items-center gap-1 rounded-full bg-emerald-500/20 px-2 py-0.5 text-[10px] font-bold text-emerald-200 ring-1 ring-emerald-400/40"
+                          >
+                            <span>{combo.label}</span>
+                            <span className="font-mono opacity-80">
+                              ({combo.playCount})
+                            </span>
+                          </span>
+                        ))}
+                      </>
+                    )}
+                  </div>
+                )}
 
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                   <div className="flex items-center gap-1.5">

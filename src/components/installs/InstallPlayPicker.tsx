@@ -6,7 +6,10 @@ import {
   type PlayDocument,
 } from '../../types/playbook';
 import { getPlayCategory } from '../../utils/defaults';
-import { playMatchesFormation } from '../../utils/playbookBuilder';
+import {
+  getCanonicalFormationComboLabel,
+  playMatchesFormation,
+} from '../../utils/playbookBuilder';
 
 export interface InstallPlayPickerFilters {
   category: PlayCategory | 'All';
@@ -71,12 +74,21 @@ function filterInstallPickerPlays(
   });
 }
 
-function collectPickerOptions(plays: PlayDocument[]) {
-  const formations = new Set<string>();
+function collectPickerOptions(plays: PlayDocument[], extraFormation?: string) {
+  const formationsMap = new Map<string, string>();
+  const addFormation = (raw?: string) => {
+    const trimmed = raw?.trim();
+    if (!trimmed) return;
+    const key = trimmed.toLowerCase();
+    if (!formationsMap.has(key)) formationsMap.set(key, trimmed);
+  };
   const tags = new Set<string>();
   const personnel = new Set<string>();
+  addFormation(extraFormation);
   for (const p of plays) {
-    if (p.metadata.formationName?.trim()) formations.add(p.metadata.formationName.trim());
+    const combo = getCanonicalFormationComboLabel(p);
+    if (combo !== 'Unassigned') addFormation(combo);
+    if (p.metadata.formationName?.trim()) addFormation(p.metadata.formationName);
     if (p.metadata.personnel?.trim()) personnel.add(p.metadata.personnel.trim());
     for (const t of p.metadata.formationTags ?? []) {
       if (t.trim()) tags.add(t.trim());
@@ -86,7 +98,7 @@ function collectPickerOptions(plays: PlayDocument[]) {
     }
   }
   return {
-    formations: Array.from(formations).sort((a, b) => a.localeCompare(b)),
+    formations: Array.from(formationsMap.values()).sort((a, b) => a.localeCompare(b)),
     tags: Array.from(tags).sort((a, b) => a.localeCompare(b)),
     personnel: Array.from(personnel).sort((a, b) => a.localeCompare(b)),
   };
@@ -295,7 +307,11 @@ export function InstallPlayPicker(props: InstallPlayPickerProps) {
     props.mode === 'multi' ? props.selectedPlayIds : [],
   );
 
-  const options = useMemo(() => collectPickerOptions(props.plays), [props.plays]);
+  const initialFormation = props.mode === 'multi' ? props.initialFormation : undefined;
+  const options = useMemo(
+    () => collectPickerOptions(props.plays, initialFormation),
+    [props.plays, initialFormation],
+  );
 
   const filteredPlays = useMemo(
     () => filterInstallPickerPlays(props.plays, query, filters),

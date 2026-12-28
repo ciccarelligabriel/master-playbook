@@ -10,22 +10,28 @@ import {
   buildFormationConceptMatrix,
   buildSlidesForPlaybookSection,
   chunkPlayIdsForSlideSizes,
+  collectAvailableFormations,
+  collectUnlockedCombinedFormations,
   countUnsyncedPlaysForGroup,
   createNewPlaybookPlan,
   describeGroupSlidePlan,
   gatherConceptVariations,
   generateInstallManifestFromPhase,
   generateInstallManifestFromPlaybook,
+  getPlayRequiredFormations,
   getPlaybookStats,
   inferCategoryForSectionName,
   movePlayBetweenSections,
   playMatchesConcept,
   playMatchesFormation,
+  playMatchesSelectedFormations,
   reorderPlaybookPhases,
   reorderPlaysInSection,
   setSectionNotes,
   setSectionSlideTemplate,
+  splitFormationComponents,
   splitSectionToMatchSlideTemplate,
+  stripDirectionalSuffix,
   syncConceptGroupFromLibrary,
 } from '../utils/playbookBuilder';
 
@@ -156,13 +162,189 @@ describe('playbookBuilder', () => {
       id: 'p1',
       name: 'Trips Right Stretch',
       formationName: 'Trips Right',
-      formationTags: ['3x1'],
+      formationTags: ['Trips'],
     });
     expect(playMatchesFormation(tripsRight, 'Trips')).toBe(true);
     expect(playMatchesFormation(tripsRight, 'Trips Right')).toBe(true);
-    expect(playMatchesFormation(tripsRight, '3x1')).toBe(true);
     expect(playMatchesFormation(tripsRight, 'Trips Left')).toBe(false);
     expect(playMatchesFormation(tripsRight, 'Twins')).toBe(false);
+  });
+
+  it('applies exclusionary compositional formation rules for base & combined formations', () => {
+    expect(stripDirectionalSuffix('King Right')).toBe('King');
+    expect(stripDirectionalSuffix('King-Bunch Left')).toBe('King-Bunch');
+    expect(splitFormationComponents('King-Bunch Left')).toEqual(['King', 'Bunch']);
+
+    // formationTags takes precedence over untouched default formationName ("3x2 Spread")
+    const kingPlay = makePlay({
+      id: 'k1',
+      name: 'King Stretch',
+      formationName: '3x2 Spread',
+      formationTags: ['King'],
+      conceptTags: ['Stretch'],
+    });
+    const kingRightPlay = makePlay({
+      id: 'k2',
+      name: 'King Right Stretch',
+      formationName: 'King Right',
+      formationTags: ['King'],
+      conceptTags: ['Stretch'],
+    });
+    const bunchPlay = makePlay({
+      id: 'b1',
+      name: 'Bunch Stretch',
+      formationName: '3x2 Spread',
+      formationTags: ['Bunch'],
+      conceptTags: ['Stretch'],
+    });
+    const kingBunchPlay = makePlay({
+      id: 'kb1',
+      name: 'King-Bunch Stretch',
+      formationName: '3x2 Spread',
+      formationTags: ['King', 'Bunch'],
+      conceptTags: ['Stretch'],
+    });
+    const bunchKingPlay = makePlay({
+      id: 'bk1',
+      name: 'Bunch-King Toss',
+      formationName: '3x2 Spread',
+      formationTags: ['Bunch', 'King'],
+      conceptTags: ['Toss'],
+    });
+    const kingOpenPlay = makePlay({
+      id: 'ko1',
+      name: 'King-Open Stretch',
+      formationName: '3x2 Spread',
+      formationTags: ['King', 'Open'],
+      conceptTags: ['Stretch'],
+    });
+    const openPlay = makePlay({
+      id: 'o1',
+      name: 'Open Stretch',
+      formationName: '3x2 Spread',
+      formationTags: ['Open'],
+      conceptTags: ['Stretch'],
+    });
+
+    // Formation-category diagrams named with hyphens (no tags)
+    const kingDiagram = makePlay({
+      id: 'fd-k',
+      name: 'King',
+      formationName: 'King',
+      category: 'Formation',
+    });
+    const bunchDiagram = makePlay({
+      id: 'fd-b',
+      name: 'Bunch',
+      formationName: 'Bunch',
+      category: 'Formation',
+    });
+    const kingBunchDiagram = makePlay({
+      id: 'fd-kb',
+      name: 'King-Bunch Left',
+      formationName: '3x2 Spread',
+      category: 'Formation',
+    });
+    const kingOpenDiagram = makePlay({
+      id: 'fd-ko',
+      name: 'King-Open',
+      formationName: '3x2 Spread',
+      category: 'Formation',
+    });
+
+    const allPlays = [
+      kingPlay,
+      kingRightPlay,
+      bunchPlay,
+      kingBunchPlay,
+      bunchKingPlay,
+      kingOpenPlay,
+      openPlay,
+      kingDiagram,
+      bunchDiagram,
+      kingBunchDiagram,
+      kingOpenDiagram,
+    ];
+
+    expect(getPlayRequiredFormations(kingPlay)).toEqual(['King']);
+    expect(getPlayRequiredFormations(kingBunchPlay)).toEqual(['King', 'Bunch']);
+    expect(getPlayRequiredFormations(kingBunchDiagram)).toEqual(['King', 'Bunch']);
+    expect(getPlayRequiredFormations(kingOpenDiagram)).toEqual(['King', 'Open']);
+
+    // Exclusionary subset eligibility when installing King + Bunch
+    expect(playMatchesSelectedFormations(kingPlay, ['King', 'Bunch'])).toBe(true);
+    expect(playMatchesSelectedFormations(kingRightPlay, ['King', 'Bunch'])).toBe(true);
+    expect(playMatchesSelectedFormations(bunchPlay, ['King', 'Bunch'])).toBe(true);
+    expect(playMatchesSelectedFormations(kingBunchPlay, ['King', 'Bunch'])).toBe(true);
+    expect(playMatchesSelectedFormations(bunchKingPlay, ['King', 'Bunch'])).toBe(true);
+    expect(playMatchesSelectedFormations(kingOpenPlay, ['King', 'Bunch'])).toBe(false);
+    expect(playMatchesSelectedFormations(openPlay, ['King', 'Bunch'])).toBe(false);
+
+    // Only King installed excludes King-Bunch too
+    expect(playMatchesSelectedFormations(kingBunchPlay, ['King'])).toBe(false);
+
+    // Base formation picker lists ONLY base formations (not King-Bunch or King-Open)
+    const availableBases = collectAvailableFormations(allPlays);
+    expect(availableBases.map((f) => f.label).sort()).toEqual(['Bunch', 'King', 'Open']);
+
+    // Unlocked combos shows King-Bunch only (not King-Open)
+    const unlocked = collectUnlockedCombinedFormations(allPlays, ['King', 'Bunch']);
+    expect(unlocked.map((c) => c.label)).toEqual(['King-Bunch']);
+    expect(unlocked[0].playCount).toBe(3);
+
+    // Gather concepts pulls base formations first, then King-Bunch, excluding King-Open & Open
+    const gathered = gatherConceptVariations({
+      plays: allPlays,
+      formations: ['King', 'Bunch'],
+      concepts: ['Stretch'],
+    });
+    expect(gathered.groups[0].plays.map((p) => p.id)).toEqual([
+      'k2',
+      'k1',
+      'b1',
+      'kb1',
+    ]);
+
+    // Formation diagrams add King, Bunch, and King-Bunch, excluding King-Open
+    const basePlan = createNewPlaybookPlan({
+      title: 'King & Bunch Playbook',
+      selectedFormations: ['King', 'Bunch'],
+      starterPreset: 'empty',
+    });
+    const withDiagrams = addFormationDiagramsToPlaybook(basePlan, allPlays);
+    expect(withDiagrams.addedCount).toBe(3);
+    const addedDiagramIds = withDiagrams.plan.phases[0].sections[0].playIds;
+    expect(addedDiagramIds).toEqual(['fd-k', 'fd-b', 'fd-kb']);
+    expect(addedDiagramIds).not.toContain('fd-ko');
+
+    // Matrix shows 3 distinct rows (King, Bunch, King-Bunch) without duplicating combos into base rows
+    const withConcepts = addSectionToPhase(
+      withDiagrams.plan,
+      withDiagrams.plan.phases[0].id,
+      'Stretch',
+      'Stretch',
+    );
+    const stretchSecId = withConcepts.phases[0].sections[1].id;
+    const populated = addPlaysToPlaybookSection(
+      withConcepts,
+      withConcepts.phases[0].id,
+      stretchSecId,
+      ['k1', 'b1', 'kb1', 'bk1'],
+    );
+    const playsById = Object.fromEntries(allPlays.map((p) => [p.id, p]));
+    const matrix = buildFormationConceptMatrix(populated, playsById);
+    expect(matrix.formations).toEqual(['King', 'Bunch', 'King-Bunch']);
+    expect(
+      matrix.getPlaysForGroupCell('King', populated.phases[0].id, stretchSecId).map((p) => p.id),
+    ).toEqual(['k1']);
+    expect(
+      matrix.getPlaysForGroupCell('Bunch', populated.phases[0].id, stretchSecId).map((p) => p.id),
+    ).toEqual(['b1']);
+    expect(
+      matrix
+        .getPlaysForGroupCell('King-Bunch', populated.phases[0].id, stretchSecId)
+        .map((p) => p.id),
+    ).toEqual(['kb1', 'bk1']);
   });
 
   it('matches concepts across tags, family, run scheme/option, motion, and name while excluding untagged formations', () => {
@@ -202,7 +384,7 @@ describe('playbookBuilder', () => {
       makePlay({ id: 'bunch-toss', name: 'Bunch Toss', formationName: 'Bunch', conceptTags: ['Toss'] }),
       makePlay({ id: 'empty-stretch', name: 'Empty Stretch', formationName: 'Empty', conceptTags: ['Stretch'] }),
       makePlay({ id: 'trips-stick', name: 'Trips Stick', formationName: 'Trips Right', category: 'Pass', conceptTags: ['Stick'] }),
-      makePlay({ id: 'form-trips', name: 'Trips Base', formationName: 'Trips Right', category: 'Formation' }),
+      makePlay({ id: 'form-trips', name: 'Trips Base', formationName: 'Trips Right', formationTags: ['Trips'], category: 'Formation' }),
     ];
 
     const gathered = gatherConceptVariations({

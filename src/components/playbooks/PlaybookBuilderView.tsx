@@ -47,16 +47,20 @@ import {
   applyGatheredConceptsToPlaybook,
   buildFormationConceptMatrix,
   collectAvailableFormations,
+  collectUnlockedCombinedFormations,
   countUnsyncedPlaysForGroup,
   describeGroupSlidePlan,
   generateInstallManifestFromPhase,
   generateInstallManifestFromPlaybook,
   generatePreviewSlidesForSection,
+  getCanonicalFormationComboLabel,
   getPlaybookStats,
   getPrimaryFormationLabel,
   inferCategoryForSectionName,
+  isCombinedFormationLabel,
+  isFormationRowUnlockedBySelection,
   movePlayBetweenSections,
-  playMatchesFormation,
+  playMatchesFormationRow,
   removePhaseFromPlaybook,
   removePlayFromPlaybookSection,
   removeSectionFromPhase,
@@ -1031,6 +1035,7 @@ export function PlaybookBuilderView({
     : undefined;
   const draftDisplayBrand = resolveDisplayBrand(draft.brandId);
   const selectedFormations = draft.selectedFormations ?? [];
+  const unlockedCombos = collectUnlockedCombinedFormations(plays, selectedFormations);
 
   const matrix = buildFormationConceptMatrix(draft, playsById);
   const effectiveMatrixBucketFilter =
@@ -1074,22 +1079,46 @@ export function PlaybookBuilderView({
     }
 
     const entries = Array.from(uniquePlays.values());
-    const orderedLabels = [...selectedFormations];
+    const comboRows: string[] = [];
+    const extraRows: string[] = [];
+    const seenKeys = new Set(selectedFormations.map((f) => f.toLowerCase()));
+
     for (const { play } of entries) {
-      const covered = orderedLabels.some((f) => playMatchesFormation(play, f));
+      const covered = selectedFormations.some((f) => playMatchesFormationRow(play, f));
       if (!covered) {
-        const label = getPrimaryFormationLabel(play);
-        if (!orderedLabels.some((f) => f.toLowerCase() === label.toLowerCase())) {
-          orderedLabels.push(label);
+        const label = getCanonicalFormationComboLabel(play, selectedFormations);
+        const key = label.toLowerCase();
+        if (!seenKeys.has(key)) {
+          seenKeys.add(key);
+          if (
+            isCombinedFormationLabel(label) &&
+            isFormationRowUnlockedBySelection(label, selectedFormations)
+          ) {
+            comboRows.push(label);
+          } else {
+            extraRows.push(label);
+          }
         }
       }
     }
 
+    const orderedLabels = [
+      ...selectedFormations,
+      ...comboRows.sort((a, b) => a.localeCompare(b)),
+      ...extraRows.sort((a, b) => a.localeCompare(b)),
+    ];
+
     return orderedLabels
       .map((formation) => ({
         formation,
+        isCombo:
+          isCombinedFormationLabel(formation) &&
+          isFormationRowUnlockedBySelection(formation, selectedFormations),
+        isExtra:
+          selectedFormations.length > 0 &&
+          !isFormationRowUnlockedBySelection(formation, selectedFormations),
         items: entries
-          .filter(({ play }) => playMatchesFormation(play, formation))
+          .filter(({ play }) => playMatchesFormationRow(play, formation))
           .sort((a, b) => a.play.metadata.name.localeCompare(b.play.metadata.name)),
       }))
       .filter((g) => g.items.length > 0);
@@ -1347,26 +1376,45 @@ export function PlaybookBuilderView({
                 All formations (pick specific formations to scope concept gathering)
               </span>
             ) : (
-              selectedFormations.map((formation) => (
-                <span
-                  key={formation}
-                  className="inline-flex items-center gap-1 rounded-full bg-sky-500/20 px-2.5 py-0.5 text-[11px] font-semibold text-sky-100 ring-1 ring-sky-400/40"
-                >
-                  <span>{formation}</span>
-                  {!isViewingMasterPlaybook && (
-                    <button
-                      type="button"
-                      aria-label={`Remove formation ${formation}`}
-                      onClick={() =>
-                        mutateDraft((prev) => togglePlaybookFormation(prev, formation))
-                      }
-                      className="rounded-full p-0.5 hover:bg-white/10"
-                    >
-                      <X className="h-2.5 w-2.5" />
-                    </button>
-                  )}
-                </span>
-              ))
+              <>
+                {selectedFormations.map((formation) => (
+                  <span
+                    key={formation}
+                    className="inline-flex items-center gap-1 rounded-full bg-sky-500/20 px-2.5 py-0.5 text-[11px] font-semibold text-sky-100 ring-1 ring-sky-400/40"
+                  >
+                    <span>{formation}</span>
+                    {!isViewingMasterPlaybook && (
+                      <button
+                        type="button"
+                        aria-label={`Remove formation ${formation}`}
+                        onClick={() =>
+                          mutateDraft((prev) => togglePlaybookFormation(prev, formation))
+                        }
+                        className="rounded-full p-0.5 hover:bg-white/10"
+                      >
+                        <X className="h-2.5 w-2.5" />
+                      </button>
+                    )}
+                  </span>
+                ))}
+                {unlockedCombos.length > 0 && (
+                  <>
+                    <span className="ml-1 text-[10px] font-bold tracking-wider text-emerald-300 uppercase">
+                      + Combos:
+                    </span>
+                    {unlockedCombos.map((combo) => (
+                      <span
+                        key={combo.label}
+                        data-testid="unlocked-combo-pill"
+                        title="Automatically included because all component formations are installed"
+                        className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-200 ring-1 ring-emerald-400/35"
+                      >
+                        <span>{combo.label}</span>
+                      </span>
+                    ))}
+                  </>
+                )}
+              </>
             )}
           </div>
 
@@ -1718,11 +1766,12 @@ export function PlaybookBuilderView({
                   </thead>
                   <tbody className="divide-y divide-[#253D63]/70">
                     {matrix.formations.map((formation) => {
+                      const isCombo =
+                        isCombinedFormationLabel(formation) &&
+                        isFormationRowUnlockedBySelection(formation, selectedFormations);
                       const isExtra =
                         selectedFormations.length > 0 &&
-                        !selectedFormations.some(
-                          (f) => f.toLowerCase() === formation.toLowerCase(),
-                        );
+                        !isFormationRowUnlockedBySelection(formation, selectedFormations);
                       const formationPlayCount = matrix.getFormationPlayCount(formation);
                       return (
                       <tr key={formation} className="hover:bg-[#162C4E]/30">
@@ -1730,6 +1779,14 @@ export function PlaybookBuilderView({
                           <div className="flex items-center justify-between gap-1.5">
                             <span className="truncate">{formation}</span>
                             <div className="flex shrink-0 items-center gap-1">
+                              {isCombo && (
+                                <span
+                                  data-testid="matrix-row-combo-badge"
+                                  className="rounded bg-emerald-500/20 px-1 py-0.5 text-[8px] font-bold text-emerald-200 uppercase"
+                                >
+                                  Combo
+                                </span>
+                              )}
                               {isExtra && (
                                 <span className="rounded bg-amber-500/20 px-1 py-0.5 text-[8px] font-bold text-amber-200 uppercase">
                                   Extra
@@ -2381,6 +2438,16 @@ export function PlaybookBuilderView({
                               <span className="text-sm font-bold text-sky-100">
                                 {group.formation}
                               </span>
+                              {group.isCombo && (
+                                <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 text-[9px] font-bold text-emerald-200 uppercase">
+                                  Combo
+                                </span>
+                              )}
+                              {group.isExtra && (
+                                <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[9px] font-bold text-amber-200 uppercase">
+                                  Extra
+                                </span>
+                              )}
                               <span className="rounded-full bg-[#0B172A] px-2 py-0.5 font-mono text-[10px] font-bold text-slate-300">
                                 {group.items.length}
                               </span>
