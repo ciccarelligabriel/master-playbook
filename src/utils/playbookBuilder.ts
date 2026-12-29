@@ -1,4 +1,5 @@
 import type {
+  FormationTemplate,
   InstallManifest,
   InstallSlide,
   PlayCategory,
@@ -993,6 +994,7 @@ export interface AvailableFormationOption {
 export function collectAvailableFormations(
   plays: PlayDocument[],
   config?: PlaybookConfig | null,
+  savedFormations?: readonly FormationTemplate[],
 ): AvailableFormationOption[] {
   const labelByKey = new Map<string, string>();
   const registerBase = (raw?: string) => {
@@ -1007,6 +1009,14 @@ export function collectAvailableFormations(
 
   for (const tag of config?.filterOptions?.formationTags ?? []) {
     registerBase(tag);
+  }
+  for (const fm of savedFormations ?? []) {
+    const explicitTags = (fm.formationTags ?? []).map((t) => t.trim()).filter(Boolean);
+    if (explicitTags.length > 0) {
+      for (const tag of explicitTags) registerBase(tag);
+    } else {
+      registerBase(fm.name);
+    }
   }
   for (const play of plays) {
     for (const comp of getPlayRequiredFormations(play)) {
@@ -1027,11 +1037,21 @@ export function collectAvailableFormations(
         }
       }
     }
+    for (const fm of savedFormations ?? []) {
+      const explicitTags = (fm.formationTags ?? []).map((t) => t.trim()).filter(Boolean);
+      const comps =
+        explicitTags.length > 0
+          ? explicitTags.flatMap((t) => splitFormationComponents(t))
+          : splitFormationComponents(fm.name);
+      if (comps.some((c) => c.toLowerCase() === key)) {
+        diagramCount += 1;
+      }
+    }
     options.push({ label, playCount, diagramCount });
   }
 
   return options.sort(
-    (a, b) => b.playCount - a.playCount || a.label.localeCompare(b.label),
+    (a, b) => b.playCount - a.playCount || b.diagramCount - a.diagramCount || a.label.localeCompare(b.label),
   );
 }
 

@@ -7,8 +7,13 @@ import { BrandManagerModal } from './components/brands/BrandManagerModal';
 import { MasterLibraryView } from './components/library/MasterLibraryView';
 import { GoogleSettingsModal } from './components/settings/GoogleSettingsModal';
 import { usePlaybookStore } from './hooks/usePlaybookStore';
-import type { PlayDocument } from './types/playbook';
+import type { FormationTemplate, PlayDocument } from './types/playbook';
 import { createNewPlay, resolveFilterOptions } from './utils/defaults';
+import {
+  convertFormationPlayToTemplate,
+  createEditablePlayFromFormationTemplate,
+  createPlayFromFormation,
+} from './utils/formations';
 
 const PlayEditorView = lazy(() =>
   import('./components/editor/PlayEditorView').then((m) => ({
@@ -43,6 +48,8 @@ export function App() {
   const store = usePlaybookStore();
   const [activeView, setActiveView] = useState<AppView>('library');
   const [editingPlay, setEditingPlay] = useState<PlayDocument>(() => createNewPlay());
+  const [formationBuilderMode, setFormationBuilderMode] = useState(false);
+  const [editingFormation, setEditingFormation] = useState<FormationTemplate | null>(null);
   const [editorDirty, setEditorDirty] = useState(false);
   const [selectedInstallId, setSelectedInstallId] = useState<string | null>(null);
   const [isBrandModalOpen, setIsBrandModalOpen] = useState(false);
@@ -50,13 +57,61 @@ export function App() {
 
   const handleNewPlay = () => {
     const fresh = createNewPlay(store.config?.editorDefaults);
+    setFormationBuilderMode(false);
+    setEditingFormation(null);
     setEditingPlay(fresh);
     setActiveView('editor');
+  };
+
+  const handleNewPlayFromFormation = (formation: FormationTemplate) => {
+    const fresh = createPlayFromFormation(formation, store.config?.editorDefaults);
+    setFormationBuilderMode(false);
+    setEditingFormation(null);
+    setEditingPlay(fresh);
+    setActiveView('editor');
+  };
+
+  const handleNewFormation = () => {
+    const fresh = createNewPlay(store.config?.editorDefaults);
+    fresh.metadata.playCategory = 'Formation';
+    fresh.metadata.name = '';
+    setEditingFormation(null);
+    setFormationBuilderMode(true);
+    setEditingPlay(fresh);
+    setActiveView('editor');
+  };
+
+  const handleEditFormation = (formation: FormationTemplate) => {
+    const editable = createEditablePlayFromFormationTemplate(
+      formation,
+      store.config?.editorDefaults,
+    );
+    setEditingFormation(formation);
+    setFormationBuilderMode(true);
+    setEditingPlay(editable);
+    setActiveView('editor');
+  };
+
+  const handleImportLegacyFormationPlays = async (legacyPlays: PlayDocument[]) => {
+    let imported = 0;
+    for (const lp of legacyPlays) {
+      const template = convertFormationPlayToTemplate(lp);
+      await store.saveFormation(template);
+      imported += 1;
+    }
+    if (imported > 0) {
+      store.pushToast(
+        'success',
+        `Imported ${imported} legacy formation play${imported === 1 ? '' : 's'} into Saved Formations.`,
+      );
+    }
   };
 
   const handleOpenPlayInEditor = (playId: string) => {
     const found = store.plays.find((p) => p.id === playId);
     if (!found) return;
+    setFormationBuilderMode(false);
+    setEditingFormation(null);
     setEditingPlay(structuredClone(found));
     setActiveView('editor');
   };
@@ -166,6 +221,7 @@ export function App() {
       {activeView === 'library' && (
         <MasterLibraryView
           plays={store.plays}
+          formations={store.formations}
           thumbnails={store.thumbnails}
           installs={store.installs}
           brands={store.config?.brands ?? []}
@@ -173,6 +229,7 @@ export function App() {
           filterOptions={filterOptions}
           isCoachView={store.isCoachView}
           masterPlayIds={store.masterPlayIds}
+          masterFormationIds={store.masterFormationIds}
           masterInstallIds={store.masterInstallIds}
           hasLocalWorkspaceFolder={store.hasLocalWorkspaceFolder}
           fsSupported={store.fsSupported}
@@ -187,6 +244,14 @@ export function App() {
             await store.flipCopyPlay(id);
           }}
           onDeletePlay={store.deletePlay}
+          onNewFormation={handleNewFormation}
+          onNewPlayFromFormation={handleNewPlayFromFormation}
+          onEditFormation={handleEditFormation}
+          onDuplicateFormation={async (id) => {
+            await store.duplicateFormation(id);
+          }}
+          onDeleteFormation={store.deleteFormation}
+          onImportLegacyFormationPlays={handleImportLegacyFormationPlays}
           onAddPlaysToInstall={store.addPlaysToInstall}
           onOpenInstall={handleOpenInstall}
         />
@@ -207,6 +272,13 @@ export function App() {
             masterFormationIds={store.masterFormationIds}
             masterDefenseIds={store.masterDefenseIds}
             masterTemplateIds={store.masterTemplateIds}
+            formationBuilderMode={formationBuilderMode}
+            editingFormation={editingFormation}
+            onExitFormationBuilder={() => {
+              setFormationBuilderMode(false);
+              setEditingFormation(null);
+              setActiveView('library');
+            }}
             onSavePlay={async (nextPlay) => {
               const saved = await store.savePlayWithPng(nextPlay);
               setEditingPlay(saved);
@@ -234,6 +306,7 @@ export function App() {
           <PlaybookBuilderView
             playbooks={store.playbooks}
             plays={store.plays}
+            formations={store.formations}
             thumbnails={store.thumbnails}
             installs={store.installs}
             config={store.config}

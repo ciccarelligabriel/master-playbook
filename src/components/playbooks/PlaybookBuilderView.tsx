@@ -29,6 +29,7 @@ import { useMemo, useState } from 'react';
 import {
   PLAYBOOK_BUCKET_CATEGORIES,
   type BrandProfile,
+  type FormationTemplate,
   type InstallManifest,
   type PlayDocument,
   type PlaybookBucketCategory,
@@ -84,6 +85,7 @@ import { GatherConceptsModal } from './GatherConceptsModal';
 interface PlaybookBuilderViewProps {
   playbooks: PlaybookPlan[];
   plays: PlayDocument[];
+  formations?: FormationTemplate[];
   thumbnails: Record<string, string>;
   installs: InstallManifest[];
   config: PlaybookConfig | null;
@@ -130,6 +132,7 @@ const BUCKET_CATEGORY_DOT: Record<PlaybookBucketCategory, string> = {
 export function PlaybookBuilderView({
   playbooks,
   plays,
+  formations: savedFormations = [],
   thumbnails,
   installs,
   config,
@@ -249,8 +252,8 @@ export function PlaybookBuilderView({
   }, [plays]);
 
   const availableFormations = useMemo(
-    () => collectAvailableFormations(plays, config),
-    [plays, config],
+    () => collectAvailableFormations(plays, config, savedFormations),
+    [plays, config, savedFormations],
   );
 
   const filteredFormationOptions = useMemo(() => {
@@ -3034,6 +3037,7 @@ export function PlaybookBuilderView({
       {!isViewingMasterPlaybook && gatherModalOpen && (
         <GatherConceptsModal
           plays={plays}
+          savedFormations={savedFormations}
           thumbnails={thumbnails}
           config={config}
           playbookFormations={selectedFormations}

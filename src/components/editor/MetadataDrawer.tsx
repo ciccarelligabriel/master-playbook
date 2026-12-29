@@ -1,8 +1,9 @@
-import { ClipboardList, PanelRightClose, PanelRightOpen, Plus, Tag, X } from 'lucide-react';
+import { BookmarkPlus, ChevronDown, ChevronRight, ClipboardList, PanelRightClose, PanelRightOpen, Plus, Tag, X } from 'lucide-react';
 import { useState } from 'react';
 import type {
   EditableFilterGroupKey,
   FilterOptionsConfig,
+  FormationTemplate,
   PlayCategory,
   PlayMetadata,
   PlayPlayer,
@@ -21,6 +22,10 @@ interface MetadataDrawerProps {
   metadata: PlayMetadata;
   offense?: PlayPlayer[];
   filterOptions: FilterOptionsConfig;
+  savedFormations?: FormationTemplate[];
+  onApplySavedFormation?: (formation: FormationTemplate) => void;
+  onOpenSaveFormation?: () => void;
+  formationBuilderMode?: boolean;
   onSaveFilterOptions: (next: FilterOptionsConfig) => Promise<void>;
   onChange: (next: PlayMetadata) => void;
   mobileOpen?: boolean;
@@ -352,6 +357,10 @@ export function MetadataDrawer({
   metadata,
   offense,
   filterOptions,
+  savedFormations = [],
+  onApplySavedFormation,
+  onOpenSaveFormation,
+  formationBuilderMode = false,
   onSaveFilterOptions,
   onChange,
   mobileOpen = false,
@@ -359,6 +368,7 @@ export function MetadataDrawer({
 }: MetadataDrawerProps) {
   const [collapsed, setCollapsed] = useState(false);
   const [activeTab, setActiveTab] = useState<'tags' | 'assignments'>('tags');
+  const [showFormationOverrides, setShowFormationOverrides] = useState(false);
 
   if (collapsed && !mobileOpen) {
     return (
@@ -379,7 +389,7 @@ export function MetadataDrawer({
 
   const category = getPlayCategory(metadata);
   const isRun = category === 'Run';
-  const isFormation = category === 'Formation';
+  const isFormation = category === 'Formation' || formationBuilderMode;
   const isMotion = category === 'Motion';
   const isProtection = category === 'Pass Protection';
   const isPass = category === 'Pass';
@@ -663,7 +673,7 @@ export function MetadataDrawer({
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-1 gap-2.5">
               <div>
                 <label
                   htmlFor="meta-family"
@@ -680,57 +690,286 @@ export function MetadataDrawer({
                   className="w-full rounded-lg border border-[#253D63] bg-[#0B172A] px-2.5 py-1.5 text-xs text-white outline-none focus:border-red-500"
                 />
               </div>
-
-              <div>
-                <label
-                  htmlFor="meta-formation"
-                  className="mb-1 block text-[11px] font-semibold text-slate-300"
-                >
-                  Formation
-                </label>
-                <input
-                  id="meta-formation"
-                  type="text"
-                  value={metadata.formationName}
-                  onChange={(e) => updateField('formationName', e.target.value)}
-                  placeholder="e.g., 3x2 Spread"
-                  className="w-full rounded-lg border border-[#253D63] bg-[#0B172A] px-2.5 py-1.5 text-xs text-white outline-none focus:border-red-500"
-                />
-              </div>
             </div>
 
-            {/* Free-form Formation Tags & Concept Tags */}
-            <TagChipsInput
-              id="meta-formation-tags"
-              label="Formation Tags"
-              labelClassName="text-sky-300"
-              chipClassName="border-sky-500/50 bg-sky-950/70 text-sky-200"
-              placeholder="Add tag (Bunch, Stack, Empty...)"
-              tags={metadata.formationTags ?? []}
-              suggestions={filterOptions.formationTags}
-              onChange={(nextTags) => updateField('formationTags', nextTags)}
-              onPersistNewSuggestion={(tag) => addFilterOption('formationTags', tag)}
-            />
+            {isFormation ? (
+              /* Full Formation Authoring Inputs (Formation plays & Formation Builder mode) */
+              <div className="space-y-2.5 rounded-xl border border-sky-500/35 bg-[#0B172A]/60 p-3">
+                <p className="text-[10px] font-bold tracking-widest text-sky-300 uppercase">
+                  Formation Metadata
+                </p>
+
+                <TagChipsInput
+                  id="meta-formation-tags"
+                  label="Base Formation Tags"
+                  labelClassName="text-sky-300"
+                  chipClassName="border-sky-500/50 bg-sky-950/70 text-sky-200"
+                  placeholder="Add base tag (King, Bunch, Open...)"
+                  tags={metadata.formationTags ?? []}
+                  suggestions={filterOptions.formationTags}
+                  onChange={(nextTags) => updateField('formationTags', nextTags)}
+                  onPersistNewSuggestion={(tag) => addFilterOption('formationTags', tag)}
+                />
+
+                <div className="grid grid-cols-2 gap-2.5">
+                  <EditableSelectField
+                    id="meta-personnel"
+                    label="Personnel"
+                    value={metadata.personnel}
+                    options={filterOptions.personnel}
+                    onChange={(val) => updateField('personnel', val)}
+                    onAddOption={(val) => addFilterOption('personnel', val)}
+                  />
+                  <EditableSelectField
+                    id="meta-direction"
+                    label="Direction"
+                    value={metadata.direction}
+                    options={filterOptions.directions}
+                    onChange={(val) => updateField('direction', val)}
+                    onAddOption={(val) => addFilterOption('directions', val)}
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 gap-2.5">
+                  <EditableSelectField
+                    id="meta-structure"
+                    label="Route Structure"
+                    labelClassName="text-sky-300"
+                    borderClassName="border-sky-500/40"
+                    focusClassName="focus:border-sky-400"
+                    value={metadata.routeStructure}
+                    options={filterOptions.routeStructures}
+                    onChange={(val) => updateField('routeStructure', val)}
+                    onAddOption={(val) => addFilterOption('routeStructures', val)}
+                  />
+                  <div>
+                    <label
+                      htmlFor="meta-formation-strength"
+                      className="mb-1 block text-[11px] font-semibold text-amber-300"
+                    >
+                      Strength
+                    </label>
+                    <input
+                      id="meta-formation-strength"
+                      type="text"
+                      value={formationDetails.strengthCall}
+                      onChange={(e) =>
+                        updateField('formationDetails', {
+                          ...formationDetails,
+                          strengthCall: e.target.value,
+                        })
+                      }
+                      placeholder="e.g., Right / Field / Rip"
+                      className="w-full rounded-lg border border-amber-500/40 bg-[#0B172A] px-2.5 py-1.5 text-xs text-white outline-none focus:border-amber-400"
+                    />
+                  </div>
+                </div>
+              </div>
+            ) : (
+              /* Unified Saved Formation Selector + Auto-Tagged Pills (Concept Plays) */
+              <div className="space-y-2 rounded-xl border border-sky-500/35 bg-[#0B172A]/70 p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <label
+                    htmlFor="meta-saved-formation"
+                    className="text-[10px] font-bold tracking-widest text-sky-300 uppercase"
+                  >
+                    Saved Formation
+                  </label>
+                  {onOpenSaveFormation && (
+                    <button
+                      type="button"
+                      onClick={onOpenSaveFormation}
+                      className="inline-flex items-center gap-1 rounded border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-200 transition hover:bg-amber-500/25 hover:text-white"
+                    >
+                      <BookmarkPlus className="h-3 w-3" />
+                      <span>Save Form</span>
+                    </button>
+                  )}
+                </div>
+
+                <select
+                  id="meta-saved-formation"
+                  aria-label="Select saved formation"
+                  value={
+                    metadata.formationId &&
+                    savedFormations.some((f) => f.id === metadata.formationId)
+                      ? metadata.formationId
+                      : ''
+                  }
+                  onChange={(e) => {
+                    const id = e.target.value;
+                    if (!id) return;
+                    const found = savedFormations.find((f) => f.id === id);
+                    if (found && onApplySavedFormation) {
+                      onApplySavedFormation(found);
+                    }
+                  }}
+                  className="w-full rounded-lg border border-sky-500/40 bg-[#0F223D] px-2.5 py-1.5 text-xs font-semibold text-white outline-none focus:border-sky-400"
+                >
+                  <option value="">
+                    {metadata.formationName
+                      ? `Custom / Unlinked (${metadata.formationName})`
+                      : 'Select a saved formation...'}
+                  </option>
+                  {[...savedFormations]
+                    .sort((a, b) =>
+                      a.name.localeCompare(b.name, undefined, {
+                        numeric: true,
+                        sensitivity: 'base',
+                      }),
+                    )
+                    .map((f) => (
+                      <option key={f.id} value={f.id}>
+                        {[f.name, f.personnel, f.routeStructure, f.strength]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </option>
+                    ))}
+                </select>
+
+                {/* Auto-Tagged Summary Pills */}
+                <div
+                  data-testid="formation-autotag-pills"
+                  className="flex flex-wrap gap-1 pt-0.5"
+                >
+                  {(metadata.formationTags ?? []).map((t) => (
+                    <span
+                      key={t}
+                      className="rounded-full bg-sky-500/20 px-2 py-0.5 text-[10px] font-semibold text-sky-200 ring-1 ring-sky-400/35"
+                    >
+                      {t}
+                    </span>
+                  ))}
+                  <span className="rounded bg-[#162C4E] px-1.5 py-0.5 text-[10px] font-bold text-slate-200">
+                    {metadata.personnel}
+                  </span>
+                  <span className="rounded bg-[#162C4E] px-1.5 py-0.5 text-[10px] text-slate-300">
+                    {metadata.routeStructure}
+                  </span>
+                  {formationDetails.strengthCall && (
+                    <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-amber-200">
+                      {formationDetails.strengthCall}
+                    </span>
+                  )}
+                  <span className="rounded bg-[#0F223D] px-1.5 py-0.5 text-[10px] text-slate-400">
+                    {metadata.direction}
+                  </span>
+                </div>
+
+                {/* Collapsible One-Off Overrides */}
+                <button
+                  id="btn-toggle-formation-overrides"
+                  type="button"
+                  aria-expanded={showFormationOverrides}
+                  onClick={() => setShowFormationOverrides((v) => !v)}
+                  className="flex w-full items-center gap-1 pt-1 text-[10px] font-semibold text-slate-400 hover:text-slate-200"
+                >
+                  {showFormationOverrides ? (
+                    <ChevronDown className="h-3 w-3" />
+                  ) : (
+                    <ChevronRight className="h-3 w-3" />
+                  )}
+                  <span>Customize / Override Formation Tags</span>
+                </button>
+
+                {showFormationOverrides && (
+                  <div className="space-y-2.5 border-t border-[#253D63]/70 pt-2.5">
+                    <div>
+                      <label
+                        htmlFor="meta-formation"
+                        className="mb-1 block text-[11px] font-semibold text-slate-300"
+                      >
+                        Formation Name
+                      </label>
+                      <input
+                        id="meta-formation"
+                        type="text"
+                        value={metadata.formationName}
+                        onChange={(e) => updateField('formationName', e.target.value)}
+                        placeholder="e.g., 3x2 Spread"
+                        className="w-full rounded-lg border border-[#253D63] bg-[#0F223D] px-2.5 py-1.5 text-xs text-white outline-none focus:border-red-500"
+                      />
+                    </div>
+
+                    <TagChipsInput
+                      id="meta-formation-tags"
+                      label="Formation Tags"
+                      labelClassName="text-sky-300"
+                      chipClassName="border-sky-500/50 bg-sky-950/70 text-sky-200"
+                      placeholder="Add tag (King, Bunch, Open...)"
+                      tags={metadata.formationTags ?? []}
+                      suggestions={filterOptions.formationTags}
+                      onChange={(nextTags) => updateField('formationTags', nextTags)}
+                      onPersistNewSuggestion={(tag) =>
+                        addFilterOption('formationTags', tag)
+                      }
+                    />
+
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <EditableSelectField
+                        id="meta-personnel"
+                        label="Personnel"
+                        value={metadata.personnel}
+                        options={filterOptions.personnel}
+                        onChange={(val) => updateField('personnel', val)}
+                        onAddOption={(val) => addFilterOption('personnel', val)}
+                      />
+                      <EditableSelectField
+                        id="meta-direction"
+                        label="Direction"
+                        value={metadata.direction}
+                        options={filterOptions.directions}
+                        onChange={(val) => updateField('direction', val)}
+                        onAddOption={(val) => addFilterOption('directions', val)}
+                      />
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <EditableSelectField
+                        id="meta-structure"
+                        label="Route Structure"
+                        value={metadata.routeStructure}
+                        options={filterOptions.routeStructures}
+                        onChange={(val) => updateField('routeStructure', val)}
+                        onAddOption={(val) => addFilterOption('routeStructures', val)}
+                      />
+                      <div>
+                        <label
+                          htmlFor="meta-formation-strength"
+                          className="mb-1 block text-[11px] font-semibold text-amber-300"
+                        >
+                          Strength
+                        </label>
+                        <input
+                          id="meta-formation-strength"
+                          type="text"
+                          value={formationDetails.strengthCall}
+                          onChange={(e) =>
+                            updateField('formationDetails', {
+                              ...formationDetails,
+                              strengthCall: e.target.value,
+                            })
+                          }
+                          placeholder="e.g., Right / Field"
+                          className="w-full rounded-lg border border-[#253D63] bg-[#0F223D] px-2.5 py-1.5 text-xs text-white outline-none focus:border-amber-400"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
 
             <TagChipsInput
               id="meta-concept-tags"
               label="Concept Tags"
               labelClassName="text-indigo-300"
               chipClassName="border-indigo-500/50 bg-indigo-950/70 text-indigo-200"
-              placeholder="Add tag (Stick, Mesh, Duo...)"
+              placeholder="Add tag (Stretch, Jet, Toss, Stick...)"
               tags={metadata.conceptTags ?? []}
               suggestions={filterOptions.conceptTags}
               onChange={(nextTags) => updateField('conceptTags', nextTags)}
               onPersistNewSuggestion={(tag) => addFilterOption('conceptTags', tag)}
-            />
-
-            <EditableSelectField
-              id="meta-personnel"
-              label="Personnel"
-              value={metadata.personnel}
-              options={filterOptions.personnel}
-              onChange={(val) => updateField('personnel', val)}
-              onAddOption={(val) => addFilterOption('personnel', val)}
             />
 
             {/* Category-Specific Selectors */}
@@ -763,20 +1002,6 @@ export function MetadataDrawer({
               </>
             )}
 
-            {isFormation && (
-              <EditableSelectField
-                id="meta-structure"
-                label="Route Structure"
-                labelClassName="text-sky-300"
-                borderClassName="border-sky-500/40"
-                focusClassName="focus:border-sky-400"
-                value={metadata.routeStructure}
-                options={filterOptions.routeStructures}
-                onChange={(val) => updateField('routeStructure', val)}
-                onAddOption={(val) => addFilterOption('routeStructures', val)}
-              />
-            )}
-
             {isMotion && (
               <EditableSelectField
                 id="meta-motion-type"
@@ -807,29 +1032,18 @@ export function MetadataDrawer({
 
             {isPass && (
               <>
-                <div className="grid grid-cols-2 gap-2.5">
-                  <EditableSelectField
-                    id="meta-tempo"
-                    label="Pass Tempo"
-                    value={
-                      metadata.tempoBucket === 'Run'
-                        ? (filterOptions.passTempos[0] ?? 'Quick')
-                        : metadata.tempoBucket
-                    }
-                    options={filterOptions.passTempos}
-                    onChange={(val) => updateField('tempoBucket', val)}
-                    onAddOption={(val) => addFilterOption('passTempos', val)}
-                  />
-
-                  <EditableSelectField
-                    id="meta-structure"
-                    label="Route Structure"
-                    value={metadata.routeStructure}
-                    options={filterOptions.routeStructures}
-                    onChange={(val) => updateField('routeStructure', val)}
-                    onAddOption={(val) => addFilterOption('routeStructures', val)}
-                  />
-                </div>
+                <EditableSelectField
+                  id="meta-tempo"
+                  label="Pass Tempo"
+                  value={
+                    metadata.tempoBucket === 'Run'
+                      ? (filterOptions.passTempos[0] ?? 'Quick')
+                      : metadata.tempoBucket
+                  }
+                  options={filterOptions.passTempos}
+                  onChange={(val) => updateField('tempoBucket', val)}
+                  onAddOption={(val) => addFilterOption('passTempos', val)}
+                />
 
                 <EditableSelectField
                   id="meta-protection"
@@ -851,32 +1065,21 @@ export function MetadataDrawer({
               </>
             )}
 
-            <div className="grid grid-cols-2 gap-2.5">
-              <EditableSelectField
-                id="meta-direction"
-                label="Direction"
-                value={metadata.direction}
-                options={filterOptions.directions}
-                onChange={(val) => updateField('direction', val)}
-                onAddOption={(val) => addFilterOption('directions', val)}
+            <div>
+              <label
+                htmlFor="meta-prot-call"
+                className="mb-1 block text-[11px] font-semibold text-slate-300"
+              >
+                {protCallLabel}
+              </label>
+              <input
+                id="meta-prot-call"
+                type="text"
+                value={metadata.protectionCall}
+                onChange={(e) => updateField('protectionCall', e.target.value)}
+                placeholder={protCallPlaceholder}
+                className="w-full rounded-lg border border-[#253D63] bg-[#0B172A] px-2.5 py-1.5 text-xs text-white outline-none focus:border-red-500"
               />
-
-              <div>
-                <label
-                  htmlFor="meta-prot-call"
-                  className="mb-1 block text-[11px] font-semibold text-slate-300"
-                >
-                  {protCallLabel}
-                </label>
-                <input
-                  id="meta-prot-call"
-                  type="text"
-                  value={metadata.protectionCall}
-                  onChange={(e) => updateField('protectionCall', e.target.value)}
-                  placeholder={protCallPlaceholder}
-                  className="w-full rounded-lg border border-[#253D63] bg-[#0B172A] px-2.5 py-1.5 text-xs text-white outline-none focus:border-red-500"
-                />
-              </div>
             </div>
           </>
         ) : (

@@ -301,6 +301,7 @@ export interface PlayAssignments {
 export interface PlayMetadata {
   name: string;
   family: string;
+  formationId?: string;
   formationName: string;
   playCategory?: PlayCategory;
   tempoBucket: TempoBucket;
@@ -369,10 +370,17 @@ export interface FormationTemplate {
   schemaVersion: 1;
   id: string;
   name: string;
+  formationTags?: string[];
   personnel?: Personnel;
   routeStructure?: RouteStructure;
+  strength?: string;
+  direction?: Direction;
+  alignmentRules?: string;
+  hashAdjustments?: string;
+  stressPoints?: string;
   players: FormationPlayerSlot[];
   createdAt: string;
+  updatedAt?: string;
 }
 
 export interface RelativeRoutePoint {

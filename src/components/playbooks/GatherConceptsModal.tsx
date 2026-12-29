@@ -2,6 +2,7 @@ import { Check, Layers, Plus, Search, Sparkles, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import {
   PLAYBOOK_BUCKET_CATEGORIES,
+  type FormationTemplate,
   type PlayDocument,
   type PlaybookBucketCategory,
   type PlaybookConfig,
@@ -24,6 +25,7 @@ import {
 
 interface GatherConceptsModalProps {
   plays: PlayDocument[];
+  savedFormations?: FormationTemplate[];
   thumbnails: Record<string, string>;
   config: PlaybookConfig | null;
   playbookFormations: string[];
@@ -40,6 +42,7 @@ type DestinationMode =
 
 export function GatherConceptsModal({
   plays,
+  savedFormations = [],
   thumbnails,
   config,
   playbookFormations,
@@ -76,8 +79,8 @@ export function GatherConceptsModal({
   const [autoSplitToTemplates, setAutoSplitToTemplates] = useState(true);
 
   const availableFormations = useMemo(
-    () => collectAvailableFormations(plays, config),
-    [plays, config],
+    () => collectAvailableFormations(plays, config, savedFormations),
+    [plays, config, savedFormations],
   );
 
   const activeFormations = useMemo(

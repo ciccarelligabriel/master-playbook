@@ -859,17 +859,42 @@ export function usePlaybookStore() {
   const saveFormation = useCallback(
     async (formation: FormationTemplate) => {
       if (!adapter) return;
-      await adapter.saveFormation(formation);
+      const stamped: FormationTemplate = {
+        ...structuredClone(formation),
+        updatedAt: new Date().toISOString(),
+      };
+      await adapter.saveFormation(stamped);
       setFormations((prev) => {
-        const exists = prev.some((f) => f.id === formation.id);
+        const exists = prev.some((f) => f.id === stamped.id);
         const next = exists
-          ? prev.map((f) => (f.id === formation.id ? formation : f))
-          : [...prev, formation];
+          ? prev.map((f) => (f.id === stamped.id ? stamped : f))
+          : [...prev, stamped];
         return next.sort((a, b) => a.name.localeCompare(b.name));
       });
-      pushToast('success', `Saved formation "${formation.name}"`);
+      pushToast('success', `Saved formation "${stamped.name}"`);
     },
     [adapter, pushToast],
+  );
+
+  const duplicateFormation = useCallback(
+    async (formationId: string): Promise<FormationTemplate | null> => {
+      const source = formations.find((f) => f.id === formationId);
+      if (!source || !adapter) return null;
+      const isMasterCopy =
+        adapter instanceof CoachCompositeStorageAdapter &&
+        adapter.masterFormationIds.has(formationId);
+      const now = new Date().toISOString();
+      const cloned: FormationTemplate = {
+        ...structuredClone(source),
+        id: crypto.randomUUID(),
+        name: isMasterCopy ? `${source.name} (Local Copy)` : `${source.name} (Copy)`,
+        createdAt: now,
+        updatedAt: now,
+      };
+      await saveFormation(cloned);
+      return cloned;
+    },
+    [adapter, formations, saveFormation],
   );
 
   const deleteFormation = useCallback(
@@ -1449,6 +1474,7 @@ export function usePlaybookStore() {
     flipCopyPlay,
     deletePlay,
     saveFormation,
+    duplicateFormation,
     deleteFormation,
     saveDefense,
     deleteDefense,

@@ -1,4 +1,4 @@
-import { BookmarkPlus, ShieldAlert, X } from 'lucide-react';
+import { ArrowLeft, BookmarkPlus, Save, ShieldAlert, Users, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useHistory } from '../../hooks/useHistory';
 import {
@@ -6,15 +6,18 @@ import {
   type BallPlacement,
   type CanvasTool,
   type DefenseTemplate,
+  type Direction,
   type FieldView,
   type FilterOptionsConfig,
   type FormationTemplate,
   type LineEnding,
+  type Personnel,
   type PlayCanvasState,
   type PlayDocument,
   type PlayMetadata,
   type PlayTemplate,
   type RouteSegmentStyle,
+  type RouteStructure,
   type RouteTemplate,
   type TemplatePosition,
 } from '../../types/playbook';
@@ -22,15 +25,17 @@ import {
   ROUTE_COLOR_SWATCHES,
   extractDefenseTemplateFromCanvas,
   instantiateDefenseTemplate,
-  instantiateFormationPlayers,
 } from '../../utils/defaults';
 import {
-  collectAttachedRouteIds,
   getBallX,
   mirrorPlayDocument,
-  roundYard,
   shiftCanvasForBallPlacement,
 } from '../../utils/fieldGeometry';
+import {
+  applyFormationTemplateToPlay,
+  extractFormationTemplateFromPlay,
+} from '../../utils/formations';
+import { splitFormationComponents } from '../../utils/playbookBuilder';
 import {
   BLOCKING_SCHEME_TYPES,
   OL_ROLE_KEYS,
@@ -68,6 +73,9 @@ interface PlayEditorViewProps {
   onDeleteTemplate: (templateId: string) => Promise<void>;
   onSaveFilterOptions: (next: FilterOptionsConfig) => Promise<void>;
   onDirtyChange: (dirty: boolean) => void;
+  formationBuilderMode?: boolean;
+  editingFormation?: FormationTemplate | null;
+  onExitFormationBuilder?: () => void;
 }
 
 export function PlayEditorView({
@@ -92,6 +100,9 @@ export function PlayEditorView({
   onDeleteTemplate,
   onSaveFilterOptions,
   onDirtyChange,
+  formationBuilderMode = false,
+  editingFormation = null,
+  onExitFormationBuilder,
 }: PlayEditorViewProps) {
   const history = useHistory<PlayDocument>(play);
   const currentPlay = history.present;
@@ -112,6 +123,14 @@ export function PlayEditorView({
 
   const [saveFormationOpen, setSaveFormationOpen] = useState(false);
   const [formationNameInput, setFormationNameInput] = useState('');
+  const [formationTagsInput, setFormationTagsInput] = useState('');
+  const [formationPersonnelInput, setFormationPersonnelInput] = useState<Personnel>('10P');
+  const [formationStructureInput, setFormationStructureInput] =
+    useState<RouteStructure>('3x2');
+  const [formationStrengthInput, setFormationStrengthInput] = useState('');
+  const [formationDirectionInput, setFormationDirectionInput] =
+    useState<Direction>('Base (Field)');
+  const [formationOverwriteMode, setFormationOverwriteMode] = useState(false);
 
   const [saveDefenseOpen, setSaveDefenseOpen] = useState(false);
   const [defenseNameInput, setDefenseNameInput] = useState('');
@@ -363,85 +382,110 @@ export function PlayEditorView({
     selectedElement,
   ]);
 
-  const applyFormationSlots = (
-    formationName: string,
-    slots: FormationTemplate['players'],
-  ) => {
-    history.set((prevDoc) => {
-      const prevOffense = prevDoc.canvas.offense;
-      const nextOffense = instantiateFormationPlayers(
-        slots,
-        prevDoc.canvas.ballPlacement,
-        prevOffense,
-      );
+  const applySavedFormation = useCallback(
+    (formation: FormationTemplate) => {
+      history.set((prevDoc) => applyFormationTemplateToPlay(prevDoc, formation), true);
+    },
+    [history],
+  );
 
-      const deltaByRouteId = new Map<string, { dx: number; dy: number }>();
-      for (const nextP of nextOffense) {
-        const oldP = prevOffense.find((p) => p.id === nextP.id);
-        if (!oldP) continue;
-        const dx = roundYard(nextP.x - oldP.x);
-        const dy = roundYard(nextP.y - oldP.y);
-        if (dx === 0 && dy === 0) continue;
-        const attached = collectAttachedRouteIds(prevDoc.canvas.routes, nextP.id);
-        for (const rId of attached) {
-          deltaByRouteId.set(rId, { dx, dy });
-        }
-      }
-
-      const nextRoutes = prevDoc.canvas.routes.map((route) => {
-        const delta = deltaByRouteId.get(route.id);
-        if (!delta) return route;
-        return {
-          ...route,
-          points: route.points.map((pt) => ({
-            x: roundYard(pt.x + delta.dx),
-            y: roundYard(pt.y + delta.dy),
-          })),
-        };
-      });
-
-      return {
-        ...prevDoc,
-        metadata: {
-          ...prevDoc.metadata,
-          formationName,
-        },
-        canvas: {
-          ...prevDoc.canvas,
-          offense: nextOffense,
-          routes: nextRoutes,
-        },
-      };
-    }, true);
+  const openSaveFormationModal = () => {
+    const linked = formations.find((f) => f.id === currentPlay.metadata.formationId);
+    const canOverwrite =
+      Boolean(linked) && !(isCoachView && linked && masterFormationIds?.has(linked.id));
+    setFormationNameInput(
+      currentPlay.metadata.formationName || linked?.name || '',
+    );
+    const initialTags =
+      (currentPlay.metadata.formationTags?.length ?? 0) > 0
+        ? currentPlay.metadata.formationTags!
+        : (linked?.formationTags ?? []);
+    setFormationTagsInput(initialTags.join(', '));
+    setFormationPersonnelInput(
+      currentPlay.metadata.personnel || linked?.personnel || '10P',
+    );
+    setFormationStructureInput(
+      currentPlay.metadata.routeStructure || linked?.routeStructure || '3x2',
+    );
+    setFormationStrengthInput(
+      currentPlay.metadata.formationDetails?.strengthCall || linked?.strength || '',
+    );
+    setFormationDirectionInput(
+      currentPlay.metadata.direction || linked?.direction || 'Base (Field)',
+    );
+    setFormationOverwriteMode(canOverwrite);
+    setSaveFormationOpen(true);
   };
 
   const handleSaveCurrentFormation = async (e: React.FormEvent) => {
     e.preventDefault();
     const name = formationNameInput.trim();
     if (!name) return;
-    const ballX = getBallX(currentPlay.canvas.ballPlacement);
-    const template: FormationTemplate = {
-      schemaVersion: 1,
-      id: crypto.randomUUID(),
+    const linked = formations.find((f) => f.id === currentPlay.metadata.formationId);
+    const allowOverwrite =
+      formationOverwriteMode &&
+      Boolean(linked) &&
+      !(isCoachView && linked && masterFormationIds?.has(linked.id));
+    const parsedTags = formationTagsInput
+      .split(',')
+      .map((t) => t.trim())
+      .filter(Boolean);
+    const finalTags =
+      parsedTags.length > 0 ? parsedTags : splitFormationComponents(name);
+    const template = extractFormationTemplateFromPlay(currentPlay, {
+      id: allowOverwrite && linked ? linked.id : undefined,
       name,
-      personnel: currentPlay.metadata.personnel,
-      routeStructure: currentPlay.metadata.routeStructure,
-      players: currentPlay.canvas.offense.map((p) => ({
-        roleKey: p.roleKey,
-        label: p.label,
-        dxFromBall: roundYard(p.x - ballX),
-        y: p.y,
-        shape: p.shape,
-        fill: p.fill,
-        stroke: p.stroke,
-        textColor: p.textColor,
-      })),
-      createdAt: new Date().toISOString(),
-    };
+      formationTags: finalTags,
+      personnel: formationPersonnelInput,
+      routeStructure: formationStructureInput,
+      strength: formationStrengthInput,
+      direction: formationDirectionInput,
+      createdAt: allowOverwrite && linked ? linked.createdAt : undefined,
+    });
     await onSaveFormation(template);
-    updateMetadata({ ...currentPlay.metadata, formationName: name });
+    updateMetadata({
+      ...currentPlay.metadata,
+      formationId: template.id,
+      formationName: template.name,
+      formationTags: template.formationTags ?? finalTags,
+      personnel: template.personnel ?? currentPlay.metadata.personnel,
+      routeStructure: template.routeStructure ?? currentPlay.metadata.routeStructure,
+      direction: template.direction ?? currentPlay.metadata.direction,
+      formationDetails: {
+        ...(currentPlay.metadata.formationDetails ?? {
+          strengthCall: '',
+          alignmentRules: '',
+          hashAdjustments: '',
+          stressPoints: '',
+        }),
+        strengthCall: template.strength ?? '',
+      },
+    });
     setFormationNameInput('');
     setSaveFormationOpen(false);
+  };
+
+  const handleSaveFormationBuilder = async () => {
+    const name = currentPlay.metadata.name.trim() || editingFormation?.name || 'Untitled Formation';
+    const isMasterEdit = Boolean(
+      isCoachView && editingFormation && masterFormationIds?.has(editingFormation.id),
+    );
+    const template = extractFormationTemplateFromPlay(currentPlay, {
+      id: editingFormation && !isMasterEdit ? editingFormation.id : undefined,
+      name,
+      formationTags: currentPlay.metadata.formationTags,
+      personnel: currentPlay.metadata.personnel,
+      routeStructure: currentPlay.metadata.routeStructure,
+      strength: currentPlay.metadata.formationDetails?.strengthCall,
+      direction: currentPlay.metadata.direction,
+      alignmentRules: currentPlay.metadata.formationDetails?.alignmentRules,
+      hashAdjustments: currentPlay.metadata.formationDetails?.hashAdjustments,
+      stressPoints: currentPlay.metadata.formationDetails?.stressPoints,
+      createdAt: editingFormation && !isMasterEdit ? editingFormation.createdAt : undefined,
+    });
+    await onSaveFormation(template);
+    setSavedStamp(JSON.stringify(currentPlay));
+    onExitFormationBuilder?.();
   };
 
   const handleOpenSaveDefense = () => {
@@ -608,10 +652,52 @@ export function PlayEditorView({
   const activeDefenseTemplate = defenses.find(
     (d) => d.id === c.activeDefenseTemplateId,
   );
+  const linkedFormationTemplate = formations.find(
+    (f) => f.id === currentPlay.metadata.formationId,
+  );
   const canSaveSelectedRoute = selectedElement?.kind === 'route';
 
   return (
     <div className="flex flex-1 flex-col overflow-hidden bg-[#0B172A]">
+      {formationBuilderMode && (
+        <div
+          data-testid="banner-formation-builder"
+          className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-sky-500/40 bg-sky-950/60 px-3 py-2 text-xs text-sky-100"
+        >
+          <div className="flex items-center gap-2">
+            <Users className="h-4 w-4 text-sky-400" />
+            <span>
+              <strong className="text-white">Formation Builder Mode</strong> —{' '}
+              {editingFormation
+                ? `Editing "${editingFormation.name}"`
+                : 'Creating new reusable formation template'}
+              . Position the 12 players and set tags, personnel &amp; strength on the right.
+            </span>
+          </div>
+          <div className="flex items-center gap-1.5">
+            {onExitFormationBuilder && (
+              <button
+                type="button"
+                onClick={onExitFormationBuilder}
+                className="inline-flex items-center gap-1 rounded-lg border border-[#253D63] bg-[#0B172A] px-2.5 py-1 text-[11px] font-semibold text-slate-200 hover:text-white"
+              >
+                <ArrowLeft className="h-3 w-3" />
+                <span>Back to Formations</span>
+              </button>
+            )}
+            <button
+              id="btn-save-formation-builder"
+              type="button"
+              onClick={() => void handleSaveFormationBuilder()}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#B91C1C] px-3 py-1 text-[11px] font-bold text-white hover:bg-[#991B1B]"
+            >
+              <Save className="h-3.5 w-3.5" />
+              <span>Save Formation</span>
+            </button>
+          </div>
+        </div>
+      )}
+
       <CanvasToolbar
         fieldView={c.fieldView}
         ballPlacement={c.ballPlacement}
@@ -619,6 +705,7 @@ export function PlayEditorView({
         snapStepYards={c.snapStepYards}
         showDefense={c.showDefense}
         includeDefenseInExport={c.includeDefenseInExport}
+        activeFormationId={currentPlay.metadata.formationId}
         activeDefenseTemplateId={c.activeDefenseTemplateId}
         canUndo={history.canUndo}
         canRedo={history.canRedo}
@@ -647,12 +734,9 @@ export function PlayEditorView({
         }
         onUndo={history.undo}
         onRedo={history.redo}
-        onApplySavedFormation={(f) => applyFormationSlots(f.name, f.players)}
+        onApplySavedFormation={applySavedFormation}
         onDeleteSavedFormation={(id) => void onDeleteFormation(id)}
-        onOpenSaveFormation={() => {
-          setFormationNameInput(currentPlay.metadata.formationName || '');
-          setSaveFormationOpen(true);
-        }}
+        onOpenSaveFormation={openSaveFormationModal}
         onApplyBlockingScheme={(scheme, flipHorizontal) => {
           updateCanvas(
             (prev) =>
@@ -785,6 +869,10 @@ export function PlayEditorView({
           metadata={currentPlay.metadata}
           offense={c.offense}
           filterOptions={filterOptions}
+          savedFormations={formations}
+          onApplySavedFormation={applySavedFormation}
+          onOpenSaveFormation={openSaveFormationModal}
+          formationBuilderMode={formationBuilderMode}
           onSaveFilterOptions={onSaveFilterOptions}
           onChange={updateMetadata}
           mobileOpen={mobileMetaOpen}
@@ -817,11 +905,41 @@ export function PlayEditorView({
               </button>
             </div>
             <p className="mb-4 text-xs text-slate-300">
-              Saves all 12 offensive player offsets relative to the ball into{' '}
-              <code className="font-mono text-slate-200">/formations/</code> so you can
-              snap into this look on any hash.
+              Saves all 12 offensive player offsets relative to the ball plus base tags,
+              personnel, route structure, strength, and direction into{' '}
+              <code className="font-mono text-slate-200">/formations/</code>.
             </p>
-            <form onSubmit={handleSaveCurrentFormation} className="space-y-4">
+            <form onSubmit={handleSaveCurrentFormation} className="space-y-3">
+              {linkedFormationTemplate &&
+                !(isCoachView && masterFormationIds?.has(linkedFormationTemplate.id)) && (
+                  <div className="grid grid-cols-2 gap-1.5 rounded-lg bg-[#0B172A] p-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFormationOverwriteMode(true);
+                        setFormationNameInput(linkedFormationTemplate.name);
+                      }}
+                      className={`rounded-md py-1.5 text-[11px] font-semibold transition ${
+                        formationOverwriteMode
+                          ? 'bg-[#B91C1C] text-white'
+                          : 'text-slate-300 hover:text-white'
+                      }`}
+                    >
+                      Overwrite Current
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setFormationOverwriteMode(false)}
+                      className={`rounded-md py-1.5 text-[11px] font-semibold transition ${
+                        !formationOverwriteMode
+                          ? 'bg-[#B91C1C] text-white'
+                          : 'text-slate-300 hover:text-white'
+                      }`}
+                    >
+                      Save as New
+                    </button>
+                  </div>
+                )}
               <div>
                 <label
                   htmlFor="input-formation-name"
@@ -836,11 +954,107 @@ export function PlayEditorView({
                   autoFocus
                   value={formationNameInput}
                   onChange={(e) => setFormationNameInput(e.target.value)}
-                  placeholder="e.g., Trips Right Tight"
+                  placeholder="e.g., King-Bunch Right"
                   className="w-full rounded-lg border border-[#253D63] bg-[#0B172A] px-3 py-2 text-sm text-white outline-none focus:border-red-500"
                 />
               </div>
-              <div className="flex justify-end gap-2">
+              <div>
+                <label
+                  htmlFor="input-formation-tags"
+                  className="mb-1 block text-xs font-semibold text-sky-300"
+                >
+                  Base Formation Tags (comma-separated)
+                </label>
+                <input
+                  id="input-formation-tags"
+                  type="text"
+                  value={formationTagsInput}
+                  onChange={(e) => setFormationTagsInput(e.target.value)}
+                  placeholder="Auto from name, e.g. King, Bunch"
+                  className="w-full rounded-lg border border-[#253D63] bg-[#0B172A] px-2.5 py-1.5 text-xs text-white outline-none focus:border-sky-400"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label
+                    htmlFor="select-formation-personnel"
+                    className="mb-1 block text-xs font-semibold text-slate-300"
+                  >
+                    Personnel
+                  </label>
+                  <select
+                    id="select-formation-personnel"
+                    value={formationPersonnelInput}
+                    onChange={(e) => setFormationPersonnelInput(e.target.value)}
+                    className="w-full rounded-lg border border-[#253D63] bg-[#0B172A] px-2 py-1.5 text-xs text-white outline-none"
+                  >
+                    {filterOptions.personnel.map((p) => (
+                      <option key={p} value={p}>
+                        {p}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label
+                    htmlFor="select-formation-structure"
+                    className="mb-1 block text-xs font-semibold text-slate-300"
+                  >
+                    Route Structure
+                  </label>
+                  <select
+                    id="select-formation-structure"
+                    value={formationStructureInput}
+                    onChange={(e) => setFormationStructureInput(e.target.value)}
+                    className="w-full rounded-lg border border-[#253D63] bg-[#0B172A] px-2 py-1.5 text-xs text-white outline-none"
+                  >
+                    {filterOptions.routeStructures.map((s) => (
+                      <option key={s} value={s}>
+                        {s}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label
+                    htmlFor="input-formation-strength"
+                    className="mb-1 block text-xs font-semibold text-amber-300"
+                  >
+                    Strength
+                  </label>
+                  <input
+                    id="input-formation-strength"
+                    type="text"
+                    value={formationStrengthInput}
+                    onChange={(e) => setFormationStrengthInput(e.target.value)}
+                    placeholder="e.g., Right / Field"
+                    className="w-full rounded-lg border border-[#253D63] bg-[#0B172A] px-2.5 py-1.5 text-xs text-white outline-none focus:border-amber-400"
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="select-formation-direction"
+                    className="mb-1 block text-xs font-semibold text-slate-300"
+                  >
+                    Direction
+                  </label>
+                  <select
+                    id="select-formation-direction"
+                    value={formationDirectionInput}
+                    onChange={(e) => setFormationDirectionInput(e.target.value)}
+                    className="w-full rounded-lg border border-[#253D63] bg-[#0B172A] px-2 py-1.5 text-xs text-white outline-none"
+                  >
+                    {filterOptions.directions.map((d) => (
+                      <option key={d} value={d}>
+                        {d}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+              <div className="flex justify-end gap-2 pt-1">
                 <button
                   type="button"
                   onClick={() => setSaveFormationOpen(false)}
@@ -853,7 +1067,9 @@ export function PlayEditorView({
                   type="submit"
                   className="rounded-lg bg-[#B91C1C] px-4 py-2 text-xs font-semibold text-white hover:bg-[#991B1B]"
                 >
-                  Save Formation
+                  {formationOverwriteMode && linkedFormationTemplate
+                    ? 'Overwrite Formation'
+                    : 'Save Formation'}
                 </button>
               </div>
             </form>

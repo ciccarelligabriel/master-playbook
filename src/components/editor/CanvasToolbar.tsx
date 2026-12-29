@@ -34,6 +34,7 @@ interface CanvasToolbarProps {
   snapStepYards: 0.5 | 1;
   showDefense: boolean;
   includeDefenseInExport: boolean;
+  activeFormationId?: string;
   activeDefenseTemplateId?: string;
   canUndo: boolean;
   canRedo: boolean;
@@ -79,6 +80,7 @@ export function CanvasToolbar({
   snapStepYards,
   showDefense,
   includeDefenseInExport,
+  activeFormationId,
   activeDefenseTemplateId,
   canUndo,
   canRedo,
@@ -468,10 +470,16 @@ export function CanvasToolbar({
                     </div>
                   ) : (
                     <div className="space-y-0.5">
-                      {filteredFormations.map((f) => (
+                      {filteredFormations.map((f) => {
+                        const isActive = Boolean(activeFormationId && f.id === activeFormationId);
+                        return (
                         <div
                           key={f.id}
-                          className="flex items-center justify-between gap-1 rounded-lg px-2 py-1.5 hover:bg-[#162C4E]"
+                          className={`flex items-center justify-between gap-1 rounded-lg px-2 py-1.5 ${
+                            isActive
+                              ? 'bg-sky-950/70 ring-1 ring-sky-500/40'
+                              : 'hover:bg-[#162C4E]'
+                          }`}
                         >
                           <button
                             type="button"
@@ -481,12 +489,19 @@ export function CanvasToolbar({
                             }}
                             className="flex min-w-0 flex-1 items-center justify-between gap-2 text-left"
                           >
-                            <span className="truncate text-xs font-medium text-white">
-                              {f.name}
-                            </span>
-                            {(f.personnel || f.routeStructure) && (
+                            <div className="min-w-0">
+                              <div className="truncate text-xs font-medium text-white">
+                                {f.name}
+                              </div>
+                              {(f.formationTags?.length ?? 0) > 0 && (
+                                <div className="truncate text-[9px] text-sky-300">
+                                  {f.formationTags!.join(' · ')}
+                                </div>
+                              )}
+                            </div>
+                            {(f.personnel || f.routeStructure || f.strength) && (
                               <span className="shrink-0 font-mono text-[10px] text-slate-400">
-                                {[f.personnel, f.routeStructure]
+                                {[f.personnel, f.routeStructure, f.strength]
                                   .filter(Boolean)
                                   .join(' · ')}
                               </span>
@@ -503,7 +518,8 @@ export function CanvasToolbar({
                             </button>
                           )}
                         </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   )}
                 </div>

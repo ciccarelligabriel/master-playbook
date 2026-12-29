@@ -7,6 +7,7 @@ import {
   Presentation,
   RotateCcw,
   Trash2,
+  Users,
   X,
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
@@ -15,6 +16,7 @@ import type {
   BrandProfile,
   FilterOptionsConfig,
   FilterState,
+  FormationTemplate,
   InstallManifest,
   PlayCategory,
   PlayDocument,
@@ -29,10 +31,12 @@ import {
 import { AddToInstallModal } from './AddToInstallModal';
 import { FilterBar } from './FilterBar';
 import { FilterManagerModal } from './FilterManagerModal';
+import { FormationsLibraryGrid } from './FormationsLibraryGrid';
 import { PlayCard } from './PlayCard';
 
 interface MasterLibraryViewProps {
   plays: PlayDocument[];
+  formations?: FormationTemplate[];
   thumbnails: Record<string, string>;
   installs: InstallManifest[];
   brands?: BrandProfile[];
@@ -40,6 +44,7 @@ interface MasterLibraryViewProps {
   filterOptions: FilterOptionsConfig;
   isCoachView?: boolean;
   masterPlayIds?: Set<string>;
+  masterFormationIds?: Set<string>;
   masterInstallIds?: Set<string>;
   hasLocalWorkspaceFolder?: boolean;
   fsSupported?: boolean;
@@ -50,6 +55,12 @@ interface MasterLibraryViewProps {
   onDuplicatePlay: (playId: string) => Promise<void>;
   onFlipCopyPlay: (playId: string) => Promise<void>;
   onDeletePlay: (playId: string) => Promise<void>;
+  onNewFormation?: () => void;
+  onNewPlayFromFormation?: (formation: FormationTemplate) => void;
+  onEditFormation?: (formation: FormationTemplate) => void;
+  onDuplicateFormation?: (formationId: string) => Promise<void>;
+  onDeleteFormation?: (formationId: string) => Promise<void>;
+  onImportLegacyFormationPlays?: (legacyPlays: PlayDocument[]) => Promise<void>;
   onAddPlaysToInstall: (
     playIds: string[],
     target: AddToInstallTarget,
@@ -59,6 +70,7 @@ interface MasterLibraryViewProps {
 
 export function MasterLibraryView({
   plays,
+  formations = [],
   thumbnails,
   installs,
   brands = [],
@@ -66,6 +78,7 @@ export function MasterLibraryView({
   filterOptions,
   isCoachView,
   masterPlayIds,
+  masterFormationIds,
   masterInstallIds,
   hasLocalWorkspaceFolder,
   fsSupported,
@@ -76,9 +89,16 @@ export function MasterLibraryView({
   onDuplicatePlay,
   onFlipCopyPlay,
   onDeletePlay,
+  onNewFormation,
+  onNewPlayFromFormation,
+  onEditFormation,
+  onDuplicateFormation,
+  onDeleteFormation,
+  onImportLegacyFormationPlays,
   onAddPlaysToInstall,
   onOpenInstall,
 }: MasterLibraryViewProps) {
+  const [libraryTab, setLibraryTab] = useState<'plays' | 'formations'>('plays');
   const [filters, setFilters] = useState<FilterState>(() => createEmptyFilterState());
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [installModalPlayIds, setInstallModalPlayIds] = useState<string[] | null>(null);
@@ -136,6 +156,80 @@ export function MasterLibraryView({
 
   return (
     <div className="flex flex-1 flex-col overflow-hidden bg-[#0B172A]">
+      {/* Library Sub-Tabs: Plays & Concepts vs Saved Formations */}
+      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[#253D63] bg-[#0F223D] px-4 py-2">
+        <div
+          role="tablist"
+          aria-label="Master Library sections"
+          className="inline-flex items-center gap-1 rounded-lg bg-[#0B172A] p-1"
+        >
+          <button
+            id="tab-library-plays"
+            role="tab"
+            type="button"
+            aria-selected={libraryTab === 'plays'}
+            onClick={() => setLibraryTab('plays')}
+            className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1 text-xs font-semibold transition ${
+              libraryTab === 'plays'
+                ? 'bg-[#162C4E] text-white shadow'
+                : 'text-slate-400 hover:text-white'
+            }`}
+          >
+            <Layers className="h-3.5 w-3.5 text-red-400" />
+            <span>Plays &amp; Concepts</span>
+            <span className="rounded-full bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-slate-300">
+              {plays.length}
+            </span>
+          </button>
+          <button
+            id="tab-library-formations"
+            role="tab"
+            type="button"
+            aria-selected={libraryTab === 'formations'}
+            onClick={() => setLibraryTab('formations')}
+            className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1 text-xs font-semibold transition ${
+              libraryTab === 'formations'
+                ? 'bg-[#162C4E] text-white shadow'
+                : 'text-slate-400 hover:text-white'
+            }`}
+          >
+            <Users className="h-3.5 w-3.5 text-sky-400" />
+            <span>Saved Formations</span>
+            <span className="rounded-full bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-slate-300">
+              {formations.length}
+            </span>
+          </button>
+        </div>
+        <span className="hidden text-[11px] text-slate-400 sm:inline">
+          {libraryTab === 'formations'
+            ? 'Save alignments once — loading one auto-tags personnel, strength, and tags.'
+            : 'Filter and manage your concepts, runs, motions, and protections.'}
+        </span>
+      </div>
+
+      {libraryTab === 'formations' ? (
+        <div className="flex-1 overflow-y-auto px-4 py-5">
+          <div className="mx-auto max-w-[1600px]">
+            <FormationsLibraryGrid
+              formations={formations}
+              plays={plays}
+              isCoachView={isCoachView}
+              masterFormationIds={masterFormationIds}
+              onNewFormation={() => onNewFormation?.()}
+              onNewPlayFromFormation={(fm) => onNewPlayFromFormation?.(fm)}
+              onEditFormation={(fm) => onEditFormation?.(fm)}
+              onDuplicateFormation={async (id) => {
+                await onDuplicateFormation?.(id);
+              }}
+              onDeleteFormation={async (id) => {
+                await onDeleteFormation?.(id);
+              }}
+              onImportLegacyFormationPlays={onImportLegacyFormationPlays}
+            />
+          </div>
+        </div>
+      ) : (
+      <>
       <FilterBar
         filters={filters}
         filterOptions={filterOptions}
@@ -335,6 +429,8 @@ export function MasterLibraryView({
           )}
         </div>
       </div>
+      </>
+      )}
 
       {/* Add to Install Modal */}
       {installModalPlayIds && (
