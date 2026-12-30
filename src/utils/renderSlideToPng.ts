@@ -12,6 +12,7 @@ import type {
   InstallSlidePlayComparison,
   InstallSlidePlayGrid,
   InstallSlideSectionDivider,
+  InstallSlideTable,
   InstallSlideThreeColumnCards,
   InstallSlideTripleDiagramNotes,
   InstallSlideTwoColumnNotes,
@@ -27,12 +28,15 @@ import {
   resolveAssignmentRoleLabel,
 } from './defaults';
 import {
+  computeBodyDensity,
   computeDiagramNotesLayout,
   computeDiagramSpotlightLayout,
   computeDualDiagramLayout,
+  computeIntroBulletDensity,
   computePlayCardLayout,
   computePlayComparisonLayout,
   computePlayGridLayout,
+  computeTableSlideLayout,
   computeTripleDiagramLayout,
   getContrastTextColor,
   getGridSlotCapacity,
@@ -270,12 +274,17 @@ function drawSlideBodyBlocks(
     bulletColor,
     accentTextColor,
     palette,
-    maxItems = 8,
+    maxItems,
     showDividers = false,
     emptyLabel = 'Add points or notes in the Slide Inspector.',
   } = opts;
 
-  const items = parseSlideBodyBlocks(text, listStyle).slice(0, maxItems);
+  const rawItems = parseSlideBodyBlocks(text, listStyle);
+  const items =
+    typeof maxItems === 'number' && Number.isFinite(maxItems)
+      ? rawItems.slice(0, maxItems)
+      : rawItems;
+  const density = computeBodyDensity(items.length, baseFontSize);
 
   if (items.length === 0) {
     ctx.save();
@@ -289,18 +298,18 @@ function drawSlideBodyBlocks(
   }
 
   if (listStyle === 'paragraphs') {
-    const lineH = Math.round(baseFontSize * 1.4);
-    const gap = Math.max(12, Math.round(baseFontSize * 0.65));
+    const lineH = Math.round(density.fontSize * 1.38);
+    const gap = Math.max(8, Math.round(density.fontSize * 0.56));
     let cursorY = y;
     ctx.save();
     ctx.fillStyle = palette.textPrimary;
-    ctx.font = `500 ${baseFontSize}px ${FONT_SANS}`;
+    ctx.font = `500 ${density.fontSize}px ${FONT_SANS}`;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
     for (const para of items) {
       const remainingH = y + maxHeight - cursorY;
       if (remainingH < lineH) break;
-      const allowedLines = Math.max(1, Math.min(6, Math.floor(remainingH / lineH)));
+      const allowedLines = Math.max(1, Math.floor(remainingH / lineH));
       const used = drawWrappedText(ctx, para, x, cursorY, maxWidth, lineH, allowedLines);
       cursorY += used + gap;
     }
@@ -308,52 +317,50 @@ function drawSlideBodyBlocks(
     return;
   }
 
-  const lineH = Math.round(baseFontSize * 1.34);
-  const gap = Math.max(12, Math.round(baseFontSize * 0.6));
-  const stepMin = listStyle === 'numbered' ? Math.max(38, Math.round(baseFontSize * 1.55)) : lineH;
-  const maxStep = Math.max(stepMin + gap, maxHeight / Math.max(items.length, 1));
+  const lineH = Math.round(density.fontSize * 1.32);
+  const gap = showDividers ? density.dividerGap : density.gap;
+  const itemInnerGap = items.length > 9 ? 10 : 14;
   let cursorY = y;
 
   items.forEach((line, idx) => {
     const remainingH = y + maxHeight - cursorY;
     if (remainingH < lineH) return;
+    const maxLines = Math.max(1, Math.min(8, Math.floor(remainingH / lineH)));
 
     ctx.save();
     if (listStyle === 'numbered') {
-      const badgeSize = Math.max(30, Math.round(baseFontSize * 1.42));
+      const badgeSize = density.badgeSize;
       fillRoundedRect(ctx, x, cursorY + 1, badgeSize, badgeSize, 8, bulletColor);
       ctx.fillStyle = accentTextColor;
-      ctx.font = `800 ${Math.max(16, Math.round(baseFontSize * 0.78))}px ${FONT_DISPLAY}`;
+      ctx.font = `800 ${density.badgeFontSize}px ${FONT_DISPLAY}`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(String(idx + 1).padStart(2, '0'), x + badgeSize / 2, cursorY + badgeSize / 2 + 2);
 
-      const textX = x + badgeSize + 14;
+      const textX = x + badgeSize + itemInnerGap;
       ctx.fillStyle = palette.textPrimary;
-      ctx.font = `600 ${baseFontSize}px ${FONT_SANS}`;
+      ctx.font = `600 ${density.fontSize}px ${FONT_SANS}`;
       ctx.textAlign = 'left';
       ctx.textBaseline = 'top';
-      const maxLines = maxStep >= lineH * 2 + gap ? 2 : 1;
-      const used = drawWrappedText(ctx, line, textX, cursorY, maxWidth - (badgeSize + 14), lineH, maxLines);
-      cursorY += Math.max(badgeSize + 4, used) + gap;
+      const used = drawWrappedText(ctx, line, textX, cursorY, maxWidth - (badgeSize + itemInnerGap), lineH, maxLines);
+      cursorY += Math.max(badgeSize + 2, used) + gap;
     } else {
-      const dotR = Math.max(5, Math.round(baseFontSize * 0.24));
+      const dotR = Math.max(3.5, density.bulletDotSize / 2);
       ctx.fillStyle = bulletColor;
       ctx.beginPath();
-      ctx.arc(x + dotR, cursorY + Math.round(baseFontSize * 0.62), dotR, 0, Math.PI * 2);
+      ctx.arc(x + dotR, cursorY + Math.round(density.fontSize * 0.62), dotR, 0, Math.PI * 2);
       ctx.fill();
 
-      const textX = x + dotR * 2 + 14;
+      const textX = x + dotR * 2 + itemInnerGap;
       ctx.fillStyle = palette.textPrimary;
-      ctx.font = `600 ${baseFontSize}px ${FONT_SANS}`;
+      ctx.font = `600 ${density.fontSize}px ${FONT_SANS}`;
       ctx.textAlign = 'left';
       ctx.textBaseline = 'top';
-      const maxLines = maxStep >= lineH * 2 + gap ? 2 : 1;
-      const used = drawWrappedText(ctx, line, textX, cursorY, maxWidth - (dotR * 2 + 14), lineH, maxLines);
+      const used = drawWrappedText(ctx, line, textX, cursorY, maxWidth - (dotR * 2 + itemInnerGap), lineH, maxLines);
       cursorY += used + gap;
     }
 
-    if (showDividers && idx < items.length - 1 && cursorY < y + maxHeight - 8) {
+    if (showDividers && idx < items.length - 1 && cursorY < y + maxHeight - 6) {
       ctx.strokeStyle = palette.dividerColor;
       ctx.lineWidth = 1;
       ctx.beginPath();
@@ -750,7 +757,7 @@ function drawConceptIntroSlide(
   const bulletsAvailH = EXPORT_SLIDE_HEIGHT - 36 - cursorY - (hasCallout ? calloutH + 26 : 0);
 
   const bulletsText = slide.bulletPoints.join('\n');
-  const bullets = parseSlideBodyBlocks(bulletsText, listStyle).slice(0, 6);
+  const bullets = parseSlideBodyBlocks(bulletsText, listStyle);
 
   if (bullets.length === 0) {
     fillRoundedRect(ctx, padX, cursorY, contentW, 120, 16, palette.emptySlotBg);
@@ -766,20 +773,20 @@ function drawConceptIntroSlide(
     ctx.fillText('Add key bullet points (one per line) in the Slide Inspector.', padX + 36, cursorY + 60);
     ctx.restore();
   } else if (listStyle === 'paragraphs') {
-    fillRoundedRect(ctx, padX, cursorY, contentW, Math.min(bulletsAvailH, 420), 16, palette.cardBg);
-    strokeRoundedRect(ctx, padX, cursorY, contentW, Math.min(bulletsAvailH, 420), 16, palette.cardBorder, 2);
+    const boxH = Math.min(bulletsAvailH, 520);
+    fillRoundedRect(ctx, padX, cursorY, contentW, boxH, 16, palette.cardBg);
+    strokeRoundedRect(ctx, padX, cursorY, contentW, boxH, 16, palette.cardBorder, 2);
     drawSlideBodyBlocks(ctx, {
       text: bulletsText,
       listStyle: 'paragraphs',
       x: padX + 34,
       y: cursorY + 28,
       maxWidth: contentW - 68,
-      maxHeight: Math.min(bulletsAvailH, 420) - 56,
+      maxHeight: boxH - 56,
       baseFontSize: Math.round(26 * scale),
       bulletColor: brand.accentColor,
       accentTextColor: accentText,
       palette,
-      maxItems: 6,
     });
   } else {
     const useTwoCols =
@@ -790,13 +797,12 @@ function drawConceptIntroSlide(
           : bullets.length >= 4;
     const cols = useTwoCols ? 2 : 1;
     const rows = Math.ceil(bullets.length / cols);
-    const gapX = 20;
-    const gapY = 18;
+    const bulletDensity = computeIntroBulletDensity(rows, useTwoCols, scale);
+    const gapX = bulletDensity.gap;
+    const gapY = bulletDensity.gap;
     const cardW = (contentW - gapX * (cols - 1)) / cols;
-    const cardH = Math.min(
-      useTwoCols ? 136 : 124,
-      Math.max(88, (bulletsAvailH - gapY * (rows - 1)) / rows),
-    );
+    const rawCardH = (bulletsAvailH - gapY * (rows - 1)) / rows;
+    const cardH = rows <= 3 ? Math.min(useTwoCols ? 156 : 132, Math.max(76, rawCardH)) : Math.max(52, rawCardH);
 
     bullets.forEach((point, idx) => {
       const col = idx % cols;
@@ -808,34 +814,44 @@ function drawConceptIntroSlide(
       strokeRoundedRect(ctx, x, y, cardW, cardH, 16, palette.cardBorder, 2);
 
       ctx.save();
+      const badgeSz = Math.min(bulletDensity.badgeSize, Math.max(24, Math.floor(cardH - 14)));
       if (listStyle === 'numbered') {
-        fillRoundedRect(ctx, x + 26, y + 22, 50, 50, 12, brand.accentColor);
+        const bx = x + bulletDensity.padX;
+        const by = rows >= 5 ? y + (cardH - badgeSz) / 2 : y + bulletDensity.padY;
+        fillRoundedRect(ctx, bx, by, badgeSz, badgeSz, rows >= 5 ? 9 : 12, brand.accentColor);
         ctx.fillStyle = accentText;
-        ctx.font = `800 26px ${FONT_DISPLAY}`;
+        ctx.font = `800 ${bulletDensity.badgeFontSize}px ${FONT_DISPLAY}`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText(String(idx + 1).padStart(2, '0'), x + 51, y + 48);
+        ctx.fillText(String(idx + 1).padStart(2, '0'), bx + badgeSz / 2, by + badgeSz / 2 + 1);
       } else {
+        const dotR = rows >= 5 ? 5.5 : 7;
         ctx.fillStyle = brand.accentColor;
         ctx.beginPath();
-        ctx.arc(x + 36, y + 36, 8, 0, Math.PI * 2);
+        ctx.arc(x + bulletDensity.padX + dotR, rows >= 5 ? y + cardH / 2 : y + bulletDensity.padY + 14, dotR, 0, Math.PI * 2);
         ctx.fill();
       }
 
-      const ptSize = Math.round((useTwoCols ? 23 : 27) * scale);
-      const textOffsetX = listStyle === 'numbered' ? 96 : 62;
+      const ptSize = bulletDensity.fontSize;
+      const lineH = Math.round(ptSize * (rows >= 5 ? 1.24 : 1.32));
+      const textOffsetX =
+        listStyle === 'numbered'
+          ? bulletDensity.padX + badgeSz + bulletDensity.innerGap
+          : bulletDensity.padX + (rows >= 5 ? 11 : 14) + bulletDensity.innerGap;
+      const maxLines = Math.max(1, Math.floor((cardH - bulletDensity.padY * 2) / lineH));
       ctx.fillStyle = palette.textPrimary;
       ctx.font = `600 ${ptSize}px ${FONT_SANS}`;
       ctx.textAlign = 'left';
       ctx.textBaseline = 'top';
+      const textTop = rows >= 5 ? y + Math.max(6, (cardH - lineH) / 2) : y + bulletDensity.padY + 2;
       drawWrappedText(
         ctx,
         point,
         x + textOffsetX,
-        y + 24,
-        cardW - textOffsetX - 24,
-        Math.round(ptSize * 1.34),
-        2,
+        textTop,
+        cardW - textOffsetX - bulletDensity.padX,
+        lineH,
+        maxLines,
       );
       ctx.restore();
     });
@@ -968,7 +984,6 @@ function drawTwoColumnNotesSlide(
       bulletColor,
       accentTextColor: getContrastTextColor(bulletColor),
       palette,
-      maxItems: 8,
       showDividers: listStyle !== 'paragraphs',
       emptyLabel: 'Add points (one per line) in the Slide Inspector.',
     });
@@ -1111,7 +1126,6 @@ function drawThreeColumnCardsSlide(
       bulletColor: st.bullet,
       accentTextColor: getContrastTextColor(st.bullet),
       palette,
-      maxItems: 8,
       showDividers: listStyle !== 'paragraphs',
       emptyLabel: 'Add coaching points here.',
     });
@@ -1198,7 +1212,6 @@ function drawAgendaChecklistSlide(
     bulletColor: brand.accentColor,
     accentTextColor: accentText,
     palette,
-    maxItems: 6,
     emptyLabel: 'Summarize objectives for this install.',
   });
 
@@ -1242,7 +1255,7 @@ function drawAgendaChecklistSlide(
   drawTruncatedText(ctx, (slide.stepsHeading || 'Teaching Sequence').toUpperCase(), rightX + 30, topY + 42, rightW - 60);
   ctx.restore();
 
-  const steps = slide.steps.slice(0, 6);
+  const steps = slide.steps;
   if (steps.length === 0) {
     ctx.save();
     ctx.fillStyle = palette.placeholderText;
@@ -1254,9 +1267,18 @@ function drawAgendaChecklistSlide(
     return;
   }
 
-  const listTop = topY + 106;
-  const listH = availH - 130;
-  const stepGap = 14;
+  const stepDensity =
+    steps.length >= 10
+      ? { padY: 7, gap: 7, badge: 34, badgeFont: 17, titleFont: 19, detailFont: 15, innerGap: 12 }
+      : steps.length >= 7
+        ? { padY: 10, gap: 9, badge: 40, badgeFont: 20, titleFont: 22, detailFont: 17, innerGap: 15 }
+        : steps.length >= 5
+          ? { padY: 14, gap: 12, badge: 48, badgeFont: 24, titleFont: 26, detailFont: 20, innerGap: 18 }
+          : { padY: 18, gap: 14, badge: 58, badgeFont: 28, titleFont: 30, detailFont: 22, innerGap: 20 };
+
+  const listTop = topY + (steps.length >= 7 ? 96 : 106);
+  const listH = availH - (steps.length >= 7 ? 112 : 130);
+  const stepGap = stepDensity.gap;
   const cardH = Math.min(168, (listH - stepGap * (steps.length - 1)) / steps.length);
 
   steps.forEach((step, idx) => {
@@ -1264,28 +1286,36 @@ function drawAgendaChecklistSlide(
     fillRoundedRect(ctx, rightX + 28, sy, rightW - 56, cardH, 14, palette.cardSubBg);
     strokeRoundedRect(ctx, rightX + 28, sy, rightW - 56, cardH, 14, palette.dividerColor, 1.5);
 
-    const badgeSz = steps.length >= 5 ? 48 : 58;
-    fillRoundedRect(ctx, rightX + 48, sy + Math.max(12, (cardH - badgeSz) / 2), badgeSz, badgeSz, 12, brand.accentColor);
+    const badgeSz = Math.min(stepDensity.badge, Math.max(26, Math.floor(cardH - 10)));
+    fillRoundedRect(ctx, rightX + 44, sy + Math.max(6, (cardH - badgeSz) / 2), badgeSz, badgeSz, 10, brand.accentColor);
     ctx.save();
     ctx.fillStyle = accentText;
-    ctx.font = `800 ${steps.length >= 5 ? 24 : 28}px ${FONT_DISPLAY}`;
+    ctx.font = `800 ${stepDensity.badgeFont}px ${FONT_DISPLAY}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(String(idx + 1).padStart(2, '0'), rightX + 48 + badgeSz / 2, sy + cardH / 2 + 2);
+    ctx.fillText(String(idx + 1).padStart(2, '0'), rightX + 44 + badgeSz / 2, sy + cardH / 2 + 1);
 
-    const tx = rightX + 48 + badgeSz + 20;
-    const tw = rightW - 56 - 20 - badgeSz - 42;
-    const titleSz = Math.round((steps.length >= 5 ? 26 : 30) * scale);
+    const tx = rightX + 44 + badgeSz + stepDensity.innerGap;
+    const tw = rightW - 56 - stepDensity.innerGap - badgeSz - 32;
+    const titleSz = Math.round(stepDensity.titleFont * scale);
+    const detSz = Math.round(stepDensity.detailFont * scale);
+    const detLineH = Math.round(detSz * (steps.length >= 7 ? 1.2 : 1.3));
+    const titleY = sy + Math.max(6, stepDensity.padY);
     ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
     ctx.fillStyle = palette.textPrimary;
     ctx.font = `800 ${titleSz}px ${FONT_DISPLAY}`;
-    drawTruncatedText(ctx, (step.title || `Step ${idx + 1}`).toUpperCase(), tx, sy + 16, tw);
+    drawTruncatedText(ctx, (step.title || `Step ${idx + 1}`).toUpperCase(), tx, titleY, tw);
 
-    ctx.fillStyle = palette.textSecondary;
-    const detSz = Math.round((steps.length >= 5 ? 20 : 22) * scale);
-    ctx.font = `500 ${detSz}px ${FONT_SANS}`;
-    drawWrappedText(ctx, step.detail || '', tx, sy + 16 + titleSz + 6, tw, Math.round(detSz * 1.3), 2);
+    if (step.detail) {
+      const detY = titleY + titleSz + (steps.length >= 7 ? 2 : 5);
+      const detAvailH = sy + cardH - 6 - detY;
+      if (detAvailH >= detLineH * 0.9) {
+        ctx.fillStyle = palette.textSecondary;
+        ctx.font = `500 ${detSz}px ${FONT_SANS}`;
+        drawWrappedText(ctx, step.detail, tx, detY, tw, detLineH, Math.max(1, Math.floor(detAvailH / detLineH)));
+      }
+    }
     ctx.restore();
   });
 }
@@ -1389,7 +1419,6 @@ function drawDiagramNotesSlide(
       bulletColor: brand.accentColor,
       accentTextColor: accentText,
       palette,
-      maxItems: 6,
     });
   }
 
@@ -1448,7 +1477,6 @@ function drawDiagramNotesSlide(
     bulletColor: brand.accentColor,
     accentTextColor: accentText,
     palette,
-    maxItems: 11,
     emptyLabel: 'Enter coaching points (one per line) in the Slide Inspector to walk players through this diagram.',
   });
 }
@@ -1532,7 +1560,6 @@ function drawDiagramSpotlightSlide(
       bulletColor: opts.color,
       accentTextColor: accentText,
       palette,
-      maxItems: 8,
       emptyLabel: opts.empty,
     });
   };
@@ -1792,7 +1819,6 @@ function drawDualDiagramNotesSlide(
     bulletColor: brand.accentColor,
     accentTextColor: accentText,
     palette,
-    maxItems: 9,
     emptyLabel: 'Explain how the two looks relate and what stays constant.',
   });
 
@@ -2000,7 +2026,6 @@ function drawTripleDiagramNotesSlide(
       bulletColor: brand.accentColor,
       accentTextColor: accentText,
       palette,
-      maxItems: geo.mode === 'stack' ? 10 : 7,
       emptyLabel: 'Enter coaching notes (one per line) linking the 3 diagrams...',
     });
   };
@@ -2027,7 +2052,6 @@ function drawTripleDiagramNotesSlide(
       bulletColor: brand.accentColor,
       accentTextColor: accentText,
       palette,
-      maxItems: 6,
     });
   };
 
@@ -2620,7 +2644,6 @@ function drawPlayComparisonSlide(
         bulletColor: opts.accent,
         accentTextColor: getContrastTextColor(opts.accent),
         palette,
-        maxItems: 5,
         emptyLabel: opts.empty,
       });
     };
@@ -2837,7 +2860,6 @@ function drawPlayGridSlide(
       bulletColor: brand.accentColor,
       accentTextColor: accentText,
       palette,
-      maxItems: 10,
     });
   } else if (gridGeo.gridLayout === '3x2' && hasNotes) {
     const fy = topY + gridGeo.gridH + gridGeo.footerGap;
@@ -2866,6 +2888,184 @@ function drawPlayGridSlide(
       fy + fh / 2,
       gridGeo.availW - lw - 68,
     );
+    ctx.restore();
+  }
+}
+
+function drawTableSlide(
+  ctx: CanvasRenderingContext2D,
+  slide: InstallSlideTable,
+  brand: BrandProfile,
+  logoImg: HTMLImageElement | null,
+  slideNumber: number,
+  totalSlides: number,
+): void {
+  const palette = resolveSlideSurfacePalette(brand, slide.style?.themeVariant);
+  const scale = getSlideTextScaleMultiplier(slide.style?.textScale);
+  const showBadge = slide.style?.showBadge !== false;
+  const primaryText = getContrastTextColor(brand.primaryColor);
+  const colCount = Math.max(1, slide.headers.length);
+  const rowCount = Math.max(1, slide.rows.length);
+  const hasIntro = Boolean(slide.introText?.trim());
+  const hasFooter = Boolean(slide.footerNote?.trim());
+  const highlightFirst = slide.highlightFirstColumn !== false;
+  const layout = computeTableSlideLayout({
+    colCount,
+    rowCount: slide.rows.length,
+    hasIntro,
+    hasFooter,
+    scale,
+  });
+
+  ctx.fillStyle = palette.slideBg;
+  ctx.fillRect(0, 0, EXPORT_SLIDE_WIDTH, EXPORT_SLIDE_HEIGHT);
+
+  drawSlideHeaderBar(
+    ctx,
+    brand,
+    logoImg,
+    slide.title || 'Rules Table',
+    slide.subtitle || 'Assignments & Adjustments',
+    slide.badge?.trim() || 'Rules Table',
+    slideNumber,
+    totalSlides,
+    showBadge,
+  );
+
+  const tableX = layout.padX;
+  const tableW = layout.contentW;
+  const headerBarH = 120;
+
+  if (hasIntro && slide.introText) {
+    const iy = headerBarH + layout.padTop;
+    fillRoundedRect(ctx, tableX, iy, tableW, layout.introH, 12, palette.cardBg);
+    strokeRoundedRect(ctx, tableX, iy, tableW, layout.introH, 12, palette.cardBorder, 1.5);
+    fillRoundedRect(ctx, tableX, iy, 8, layout.introH, 4, brand.accentColor);
+    ctx.save();
+    ctx.fillStyle = palette.textPrimary;
+    ctx.font = `600 ${Math.round(22 * scale)}px ${FONT_SANS}`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    drawTruncatedText(ctx, slide.introText.trim(), tableX + 26, iy + layout.introH / 2, tableW - 52);
+    ctx.restore();
+  }
+
+  const colW = tableW / colCount;
+  const zebraBg = palette.isDark ? 'rgba(255,255,255,0.035)' : '#F8FAFC';
+  const firstColBg = palette.isDark ? 'rgba(255,255,255,0.065)' : '#F1F5F9';
+  const headerDivider =
+    primaryText === '#0F172A' ? 'rgba(15,23,42,0.16)' : 'rgba(255,255,255,0.18)';
+
+  ctx.save();
+  traceRoundedRect(ctx, tableX, layout.tableTop, tableW, layout.tableH, 16);
+  ctx.clip();
+
+  // Header row
+  ctx.fillStyle = brand.primaryColor;
+  ctx.fillRect(tableX, layout.tableTop, tableW, layout.headerRowH);
+  ctx.fillStyle = brand.accentColor;
+  ctx.fillRect(tableX, layout.tableTop + layout.headerRowH - 4, tableW, 4);
+
+  const headerLineH = Math.round(layout.headerFontSize * 1.15);
+  slide.headers.forEach((header, c) => {
+    const cx = tableX + c * colW;
+    if (c > 0) {
+      ctx.strokeStyle = headerDivider;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(cx, layout.tableTop);
+      ctx.lineTo(cx, layout.tableTop + layout.headerRowH - 4);
+      ctx.stroke();
+    }
+    const label = (header.trim() || `Column ${c + 1}`).toUpperCase();
+    ctx.fillStyle = primaryText;
+    ctx.font = `800 ${layout.headerFontSize}px ${FONT_DISPLAY}`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    const maxHeaderLines = Math.max(1, Math.floor((layout.headerRowH - 12) / headerLineH));
+    if (maxHeaderLines >= 2 && ctx.measureText(label).width > colW - layout.cellPadX * 2) {
+      ctx.textBaseline = 'top';
+      const topY = layout.tableTop + Math.max(6, (layout.headerRowH - 4 - headerLineH * 2) / 2);
+      drawWrappedText(ctx, label, cx + layout.cellPadX, topY, colW - layout.cellPadX * 2, headerLineH, 2);
+    } else {
+      drawTruncatedText(
+        ctx,
+        label,
+        cx + layout.cellPadX,
+        layout.tableTop + (layout.headerRowH - 4) / 2 + 1,
+        colW - layout.cellPadX * 2,
+      );
+    }
+  });
+
+  // Body rows
+  const bodyTop = layout.tableTop + layout.headerRowH;
+  const bodyTotalH = layout.tableH - layout.headerRowH;
+  const rowH = bodyTotalH / rowCount;
+  const bodyLineH = Math.round(layout.bodyFontSize * 1.25);
+
+  slide.rows.forEach((row, r) => {
+    const ry = bodyTop + r * rowH;
+    ctx.fillStyle = r % 2 === 0 ? palette.cardBg : zebraBg;
+    ctx.fillRect(tableX, ry, tableW, rowH);
+
+    for (let c = 0; c < colCount; c += 1) {
+      const cx = tableX + c * colW;
+      const isFirstHighlighted = highlightFirst && c === 0;
+      if (isFirstHighlighted) {
+        ctx.fillStyle = firstColBg;
+        ctx.fillRect(cx, ry, colW, rowH);
+        ctx.fillStyle = brand.accentColor;
+        ctx.fillRect(cx, ry, 5, rowH);
+      } else if (c > 0) {
+        ctx.strokeStyle = palette.dividerColor;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(cx, ry);
+        ctx.lineTo(cx, ry + rowH);
+        ctx.stroke();
+      }
+
+      const cellText = row[c] ?? '';
+      if (cellText.trim()) {
+        ctx.fillStyle = palette.textPrimary;
+        ctx.font = `${isFirstHighlighted ? 800 : 500} ${layout.bodyFontSize}px ${FONT_SANS}`;
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'top';
+        const availW = colW - layout.cellPadX * 2 - (isFirstHighlighted ? 3 : 0);
+        const maxLines = Math.max(1, Math.floor((rowH - layout.cellPadY * 2) / bodyLineH));
+        const textLines = wrapTextLines(ctx, cellText, availW, maxLines);
+        const blockH = textLines.length * bodyLineH;
+        const startY = ry + Math.max(layout.cellPadY, (rowH - blockH) / 2);
+        textLines.forEach((line, li) => {
+          ctx.fillText(line, cx + layout.cellPadX + (isFirstHighlighted ? 3 : 0), startY + li * bodyLineH);
+        });
+      }
+    }
+
+    if (r < slide.rows.length - 1) {
+      ctx.strokeStyle = palette.dividerColor;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(tableX, ry + rowH);
+      ctx.lineTo(tableX + tableW, ry + rowH);
+      ctx.stroke();
+    }
+  });
+
+  ctx.restore();
+  strokeRoundedRect(ctx, tableX, layout.tableTop, tableW, layout.tableH, 16, palette.cardBorder, 2);
+
+  if (hasFooter && slide.footerNote) {
+    const fy = layout.tableTop + layout.tableH + layout.footerGap;
+    fillRoundedRect(ctx, tableX, fy, tableW, layout.footerH, 10, palette.cardSubBg);
+    strokeRoundedRect(ctx, tableX, fy, tableW, layout.footerH, 10, palette.cardBorder, 1.5);
+    ctx.save();
+    ctx.fillStyle = palette.textSecondary;
+    ctx.font = `600 ${Math.round(19 * scale)}px ${FONT_SANS}`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    drawTruncatedText(ctx, slide.footerNote.trim(), tableX + 24, fy + layout.footerH / 2, tableW - 48);
     ctx.restore();
   }
 }
@@ -2996,6 +3196,9 @@ export async function renderSlideToCanvas(
       drawPlayGridSlide(ctx, opts.slide, opts.brand, logoImg, opts.playsById, diagramImages, opts.slideNumber, opts.totalSlides);
       break;
     }
+    case 'table':
+      drawTableSlide(ctx, opts.slide, opts.brand, logoImg, opts.slideNumber, opts.totalSlides);
+      break;
   }
 
   return canvas;

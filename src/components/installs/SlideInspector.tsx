@@ -1,4 +1,4 @@
-import { ExternalLink, Grid2x2, MousePointerClick, Plus, Trash2 } from 'lucide-react';
+import { ExternalLink, Grid2x2, Minus, MousePointerClick, Plus, Trash2 } from 'lucide-react';
 import {
   DEFAULT_PASS_TEMPO_BUCKETS,
   DEFAULT_PROTECTIONS,
@@ -15,7 +15,15 @@ import {
   type SlideThemeVariant,
   type TripleDiagramLayout,
 } from '../../types/playbook';
-import { getGridSlotCapacity, getSlideTypeLabel } from '../../utils/installDeck';
+import {
+  MAX_TABLE_COLUMNS,
+  MAX_TABLE_ROWS,
+  MIN_TABLE_COLUMNS,
+  MIN_TABLE_ROWS,
+  getGridSlotCapacity,
+  getSlideTypeLabel,
+  resizeTableSlide,
+} from '../../utils/installDeck';
 import { InstallPlayPicker } from './InstallPlayPicker';
 
 interface SlideInspectorProps {
@@ -25,6 +33,48 @@ interface SlideInspectorProps {
   onUpdateSlide: (updated: InstallSlide) => void;
   onOpenPlayInEditor: (playId: string) => void;
 }
+
+const TABLE_PRESETS = [
+  {
+    id: 'front-rules',
+    label: 'Front / Blocking',
+    title: 'Front & Blocking Rules',
+    subtitle: 'Line Calls by Defensive Structure',
+    headers: ['Front / Look', 'Center', 'Guards', 'Tackles', 'RB / TE'],
+    rows: [
+      ['4-3 Over (4i/3)', 'ID Mike, combo Nose', 'Base climb / hinge', 'Kick / reach C-gap', 'Insert or seal edge'],
+      ['3-4 Odd (Zero)', 'Reach / block Zero', 'Double to Mike / Will', 'Seal C-gap outside', 'Arc / check Sam'],
+      ['Bear / 46 Front', 'Base Zero Nose', 'Lock on 3-techs', 'Fan edge defender', 'Lead weak / alert'],
+      ['Blitz / Overload', 'Reset Mike call', 'Slide to pressure', 'Hinge backside edge', 'Scan edge to A-gap'],
+    ],
+  },
+  {
+    id: 'formation-rules',
+    label: 'Formation Rules',
+    title: 'Formation Alignment Rules',
+    subtitle: 'Strength, Backfield & Splits',
+    headers: ['Formation', 'Strength', 'Personnel', 'WR Splits'],
+    rows: [
+      ['Base Twins', 'Field', '11 / 21', 'Numbers / Top of letters'],
+      ['Trips Field', 'Field (3x1)', '10 / 11', 'Wide #1, Compressed #2/#3'],
+      ['Bunch', 'Call Side', '11', 'Point 1 yd off ball, tight'],
+      ['Empty', 'Field', '10', 'Widen to stretch seams'],
+    ],
+  },
+  {
+    id: 'coverage-tells',
+    label: 'Coverage Tells',
+    title: 'Coverage Reads & Answers',
+    subtitle: 'Pre-Snap Shell to Post-Snap Trigger',
+    headers: ['Coverage', 'Pre-Snap Shell', 'Post-Snap Key', 'Primary Answer'],
+    rows: [
+      ['Cover 0 / Blitz', 'Walked-up LBs, no deep S', 'Blitzer replaces zone', 'Hot slant / seam / fade'],
+      ['Cover 1 / Man', '1-High Safety, tight CBs', 'DB eyes on receiver', 'Crossers / rubs / corner'],
+      ['Cover 2 / Tampa', '2-High, flat-footed CBs', 'CB sits at 5 yds', 'Hole shot / smash / post'],
+      ['Cover 3 / Zone', '1-High, deep bail CBs', 'Curl-flat defender', 'Flood / curl-flat / seam'],
+    ],
+  },
+] as const;
 
 const INTRO_BADGE_PRESETS = [
   'Concept Intro',
@@ -708,7 +758,7 @@ export function SlideInspector({
 
           <div>
             <label htmlFor="input-slide-intro-bullets" className="mb-1.5 block text-xs font-semibold text-slate-300">
-              Key Points (One per line, up to 6)
+              Key Points (One per line)
             </label>
             <textarea
               id="input-slide-intro-bullets"
@@ -1144,9 +1194,9 @@ export function SlideInspector({
           <div className="space-y-2 rounded-xl border border-[#253D63] bg-[#0B172A]/60 p-3">
             <div className="flex items-center justify-between">
               <span className="text-[10px] font-bold tracking-wider text-slate-400 uppercase">
-                Steps ({slide.steps.length}/6)
+                Steps ({slide.steps.length}/12)
               </span>
-              {slide.steps.length < 6 && (
+              {slide.steps.length < 12 && (
                 <button
                   type="button"
                   onClick={() =>
@@ -2299,6 +2349,341 @@ export function SlideInspector({
               }
               className="w-full rounded-md border border-[#253D63] bg-[#0F223D] px-2.5 py-1.5 text-xs leading-relaxed text-white outline-none focus:border-[#B91C1C]"
             />
+          </div>
+        </div>
+      )}
+
+      {slide.type === 'table' && (
+        <div className="space-y-4">
+          <div>
+            <label htmlFor="input-slide-table-title" className="mb-1.5 block text-xs font-semibold text-slate-300">
+              Slide Title
+            </label>
+            <input
+              id="input-slide-table-title"
+              type="text"
+              value={slide.title}
+              onChange={(e) => onUpdateSlide({ ...slide, title: e.target.value })}
+              placeholder="e.g., Assignment Matrix"
+              className="w-full rounded-lg border border-[#253D63] bg-[#0B172A] px-3 py-2 text-sm text-white outline-none focus:border-[#B91C1C]"
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label htmlFor="input-slide-table-subtitle" className="mb-1.5 block text-xs font-semibold text-slate-300">
+                Subtitle
+              </label>
+              <input
+                id="input-slide-table-subtitle"
+                type="text"
+                value={slide.subtitle}
+                onChange={(e) => onUpdateSlide({ ...slide, subtitle: e.target.value })}
+                placeholder="Position Rules"
+                className="w-full rounded-lg border border-[#253D63] bg-[#0B172A] px-2.5 py-1.5 text-xs text-white outline-none focus:border-[#B91C1C]"
+              />
+            </div>
+            <div>
+              <label htmlFor="input-slide-table-badge" className="mb-1.5 block text-xs font-semibold text-slate-300">
+                Badge Label
+              </label>
+              <input
+                id="input-slide-table-badge"
+                type="text"
+                value={slide.badge ?? ''}
+                onChange={(e) => onUpdateSlide({ ...slide, badge: e.target.value })}
+                placeholder="Rules Table"
+                className="w-full rounded-lg border border-[#253D63] bg-[#0B172A] px-2.5 py-1.5 text-xs text-white outline-none focus:border-[#B91C1C]"
+              />
+            </div>
+          </div>
+
+          <div>
+            <span className="mb-1.5 block text-[10px] font-bold tracking-wider text-slate-400 uppercase">
+              Quick Football Presets
+            </span>
+            <div className="flex flex-wrap gap-1.5">
+              {TABLE_PRESETS.map((preset) => (
+                <button
+                  key={preset.id}
+                  type="button"
+                  onClick={() =>
+                    onUpdateSlide({
+                      ...slide,
+                      title: preset.title,
+                      subtitle: preset.subtitle,
+                      headers: [...preset.headers],
+                      rows: preset.rows.map((r) => [...r]),
+                    })
+                  }
+                  className="rounded-md border border-[#253D63] bg-[#0B172A] px-2.5 py-1 text-[10px] font-semibold text-slate-200 transition hover:border-[#B91C1C] hover:text-white"
+                >
+                  {preset.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="space-y-3 rounded-xl border border-[#253D63] bg-[#0B172A]/60 p-3">
+            <span className="block text-[10px] font-bold tracking-wider text-slate-400 uppercase">
+              Table Size &amp; Style
+            </span>
+            <div className="grid grid-cols-2 gap-2">
+              <div className="flex items-center justify-between rounded-lg border border-[#253D63] bg-[#0F223D] px-2 py-1.5">
+                <span className="text-[11px] font-semibold text-slate-300">Cols</span>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    id="btn-table-cols-dec"
+                    type="button"
+                    disabled={slide.headers.length <= MIN_TABLE_COLUMNS}
+                    onClick={() =>
+                      onUpdateSlide(
+                        resizeTableSlide(slide, slide.headers.length - 1, slide.rows.length),
+                      )
+                    }
+                    aria-label="Remove column"
+                    className="rounded border border-[#253D63] bg-[#0B172A] p-0.5 text-slate-200 hover:border-[#B91C1C] disabled:opacity-40"
+                  >
+                    <Minus className="h-3 w-3" />
+                  </button>
+                  <span
+                    id="table-cols-count"
+                    className="w-5 text-center font-mono text-xs font-bold text-white"
+                  >
+                    {slide.headers.length}
+                  </span>
+                  <button
+                    id="btn-table-cols-inc"
+                    type="button"
+                    disabled={slide.headers.length >= MAX_TABLE_COLUMNS}
+                    onClick={() =>
+                      onUpdateSlide(
+                        resizeTableSlide(slide, slide.headers.length + 1, slide.rows.length),
+                      )
+                    }
+                    aria-label="Add column"
+                    className="rounded border border-[#253D63] bg-[#0B172A] p-0.5 text-slate-200 hover:border-[#B91C1C] disabled:opacity-40"
+                  >
+                    <Plus className="h-3 w-3" />
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between rounded-lg border border-[#253D63] bg-[#0F223D] px-2 py-1.5">
+                <span className="text-[11px] font-semibold text-slate-300">Rows</span>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    id="btn-table-rows-dec"
+                    type="button"
+                    disabled={slide.rows.length <= MIN_TABLE_ROWS}
+                    onClick={() =>
+                      onUpdateSlide(
+                        resizeTableSlide(slide, slide.headers.length, slide.rows.length - 1),
+                      )
+                    }
+                    aria-label="Remove row"
+                    className="rounded border border-[#253D63] bg-[#0B172A] p-0.5 text-slate-200 hover:border-[#B91C1C] disabled:opacity-40"
+                  >
+                    <Minus className="h-3 w-3" />
+                  </button>
+                  <span
+                    id="table-rows-count"
+                    className="w-5 text-center font-mono text-xs font-bold text-white"
+                  >
+                    {slide.rows.length}
+                  </span>
+                  <button
+                    id="btn-table-rows-inc"
+                    type="button"
+                    disabled={slide.rows.length >= MAX_TABLE_ROWS}
+                    onClick={() =>
+                      onUpdateSlide(
+                        resizeTableSlide(slide, slide.headers.length, slide.rows.length + 1),
+                      )
+                    }
+                    aria-label="Add row"
+                    className="rounded border border-[#253D63] bg-[#0B172A] p-0.5 text-slate-200 hover:border-[#B91C1C] disabled:opacity-40"
+                  >
+                    <Plus className="h-3 w-3" />
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-200">
+              <input
+                type="checkbox"
+                checked={slide.highlightFirstColumn !== false}
+                onChange={(e) =>
+                  onUpdateSlide({ ...slide, highlightFirstColumn: e.target.checked })
+                }
+                className="h-3.5 w-3.5 accent-[#B91C1C]"
+              />
+              <span>Highlight first column (row labels)</span>
+            </label>
+          </div>
+
+          <div className="space-y-2">
+            <div>
+              <label htmlFor="input-slide-table-intro" className="mb-1 block text-[11px] font-semibold text-slate-300">
+                Intro Note (Optional)
+              </label>
+              <textarea
+                id="input-slide-table-intro"
+                rows={2}
+                value={slide.introText ?? ''}
+                onChange={(e) => onUpdateSlide({ ...slide, introText: e.target.value })}
+                placeholder="Optional line above the table..."
+                className="w-full rounded-lg border border-[#253D63] bg-[#0B172A] px-2.5 py-1.5 text-xs text-white outline-none focus:border-[#B91C1C]"
+              />
+            </div>
+            <div>
+              <label htmlFor="input-slide-table-footer" className="mb-1 block text-[11px] font-semibold text-slate-300">
+                Footer Note (Optional)
+              </label>
+              <input
+                id="input-slide-table-footer"
+                type="text"
+                value={slide.footerNote ?? ''}
+                onChange={(e) => onUpdateSlide({ ...slide, footerNote: e.target.value })}
+                placeholder="Optional key reminder below the table..."
+                className="w-full rounded-lg border border-[#253D63] bg-[#0B172A] px-2.5 py-1.5 text-xs text-white outline-none focus:border-[#B91C1C]"
+              />
+            </div>
+          </div>
+
+          <div className="space-y-2 rounded-xl border border-[#253D63] bg-[#0B172A]/60 p-3">
+            <div className="flex items-center justify-between">
+              <span className="text-[10px] font-bold tracking-wider text-slate-400 uppercase">
+                Column Headers ({slide.headers.length}/{MAX_TABLE_COLUMNS})
+              </span>
+              {slide.headers.length < MAX_TABLE_COLUMNS && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onUpdateSlide(
+                      resizeTableSlide(slide, slide.headers.length + 1, slide.rows.length),
+                    )
+                  }
+                  className="inline-flex items-center gap-1 rounded border border-sky-500/40 bg-[#0F223D] px-2 py-0.5 text-[10px] font-semibold text-sky-200 hover:border-sky-400 hover:text-white"
+                >
+                  <Plus className="h-3 w-3" />
+                  <span>Col</span>
+                </button>
+              )}
+            </div>
+            <div className="space-y-1.5">
+              {slide.headers.map((header, c) => (
+                <div key={`tbl-hdr-${c}`} className="flex items-center gap-1.5">
+                  <span className="w-5 shrink-0 text-center font-mono text-[10px] font-bold text-slate-400">
+                    C{c + 1}
+                  </span>
+                  <input
+                    type="text"
+                    value={header}
+                    onChange={(e) =>
+                      onUpdateSlide({
+                        ...slide,
+                        headers: slide.headers.map((h, i) => (i === c ? e.target.value : h)),
+                      })
+                    }
+                    placeholder={`Column ${c + 1}`}
+                    className="min-w-0 flex-1 rounded-md border border-[#253D63] bg-[#0F223D] px-2 py-1 text-xs text-white outline-none focus:border-[#B91C1C]"
+                  />
+                  {slide.headers.length > MIN_TABLE_COLUMNS && (
+                    <button
+                      type="button"
+                      aria-label={`Remove column ${c + 1}`}
+                      onClick={() => {
+                        const nextHeaders = slide.headers.filter((_, i) => i !== c);
+                        const nextRows = slide.rows.map((r) =>
+                          nextHeaders.map((_, newIdx) => {
+                            const oldIdx = newIdx >= c ? newIdx + 1 : newIdx;
+                            return r[oldIdx] ?? '';
+                          }),
+                        );
+                        onUpdateSlide({ ...slide, headers: nextHeaders, rows: nextRows });
+                      }}
+                      className="rounded border border-transparent p-1 text-slate-400 hover:border-red-500/40 hover:text-red-300"
+                    >
+                      <Trash2 className="h-3 w-3" />
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="space-y-2 rounded-xl border border-[#253D63] bg-[#0B172A]/60 p-3">
+            <div className="flex items-center justify-between">
+              <span className="text-[10px] font-bold tracking-wider text-slate-400 uppercase">
+                Rows ({slide.rows.length}/{MAX_TABLE_ROWS})
+              </span>
+              {slide.rows.length < MAX_TABLE_ROWS && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onUpdateSlide(
+                      resizeTableSlide(slide, slide.headers.length, slide.rows.length + 1),
+                    )
+                  }
+                  className="inline-flex items-center gap-1 rounded border border-sky-500/40 bg-[#0F223D] px-2 py-0.5 text-[10px] font-semibold text-sky-200 hover:border-sky-400 hover:text-white"
+                >
+                  <Plus className="h-3 w-3" />
+                  <span>Add Row</span>
+                </button>
+              )}
+            </div>
+            <div className="space-y-2">
+              {slide.rows.map((row, r) => (
+                <div
+                  key={`tbl-row-${r}`}
+                  className="space-y-1.5 rounded-lg border border-[#253D63] bg-[#0F223D]/80 p-2"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="font-mono text-[10px] font-bold text-red-400">
+                      Row {String(r + 1).padStart(2, '0')}
+                    </span>
+                    {slide.rows.length > MIN_TABLE_ROWS && (
+                      <button
+                        type="button"
+                        aria-label={`Remove row ${r + 1}`}
+                        onClick={() =>
+                          onUpdateSlide({
+                            ...slide,
+                            rows: slide.rows.filter((_, idx) => idx !== r),
+                          })
+                        }
+                        className="rounded p-0.5 text-slate-400 hover:text-red-300"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                      </button>
+                    )}
+                  </div>
+                  <div className="space-y-1">
+                    {slide.headers.map((header, c) => (
+                      <input
+                        key={`tbl-cell-${r}-${c}`}
+                        type="text"
+                        value={row[c] ?? ''}
+                        onChange={(e) => {
+                          const nextRows = slide.rows.map((rw, ri) =>
+                            ri === r
+                              ? slide.headers.map((_, ci) =>
+                                  ci === c ? e.target.value : (rw[ci] ?? ''),
+                                )
+                              : rw,
+                          );
+                          onUpdateSlide({ ...slide, rows: nextRows });
+                        }}
+                        placeholder={header.trim() || `Column ${c + 1}`}
+                        className="w-full rounded border border-[#253D63] bg-[#0B172A] px-2 py-1 text-[11px] text-white outline-none focus:border-[#B91C1C]"
+                      />
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
           </div>
         </div>
       )}

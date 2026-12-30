@@ -694,6 +694,20 @@ export interface InstallSlidePlayGrid {
   style?: SlideStyleOptions;
 }
 
+export interface InstallSlideTable {
+  id: string;
+  type: 'table';
+  title: string;
+  subtitle: string;
+  badge?: string;
+  introText?: string;
+  headers: string[];
+  rows: string[][];
+  highlightFirstColumn?: boolean;
+  footerNote?: string;
+  style?: Pick<SlideStyleOptions, 'themeVariant' | 'textScale' | 'showBadge'>;
+}
+
 export type InstallSlide =
   | InstallSlideCover
   | InstallSlideSectionDivider
@@ -707,7 +721,8 @@ export type InstallSlide =
   | InstallSlideTripleDiagramNotes
   | InstallSlidePlayCard
   | InstallSlidePlayComparison
-  | InstallSlidePlayGrid;
+  | InstallSlidePlayGrid
+  | InstallSlideTable;
 
 export interface InstallManifest {
   schemaVersion: 1;

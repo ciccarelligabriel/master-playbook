@@ -13,6 +13,7 @@ import type {
   InstallSlidePlayComparison,
   InstallSlidePlayGrid,
   InstallSlideSectionDivider,
+  InstallSlideTable,
   InstallSlideThreeColumnCards,
   InstallSlideTripleDiagramNotes,
   InstallSlideTwoColumnNotes,
@@ -680,6 +681,198 @@ export function createTripleDiagramNotesSlide(
   };
 }
 
+export const MIN_TABLE_COLUMNS = 2;
+export const MAX_TABLE_COLUMNS = 8;
+export const MIN_TABLE_ROWS = 1;
+export const MAX_TABLE_ROWS = 12;
+
+export function createTableSlide(
+  opts?: Partial<Omit<InstallSlideTable, 'id' | 'type'>> & { id?: string },
+): InstallSlideTable {
+  const defaultHeaders = ['Position', 'Base Rule', 'vs Blitz / Press', 'Alert / Tag'];
+  const defaultRows = [
+    ['OL / Protection', 'Slide to Mike / stay firm', 'Pick up edge pressure', 'Echo front call'],
+    ['QB', 'Base footwork & key read', 'Hot to built-in answer', 'Eyes to conflict defender'],
+    ['RB', 'Check-release or insert', 'Scan edge to A-gap', 'Protect inside-out'],
+    ['Receivers', 'Win leverage & tempo', 'Convert vs press / zero', 'Respect spacing landmark'],
+  ];
+  const headers = opts?.headers && opts.headers.length > 0 ? [...opts.headers] : defaultHeaders;
+  const rows =
+    opts?.rows && opts.rows.length > 0
+      ? opts.rows.map((r) => headers.map((_, c) => r[c] ?? ''))
+      : defaultRows;
+
+  return {
+    id: opts?.id ?? crypto.randomUUID(),
+    type: 'table',
+    title: opts?.title ?? 'Assignment Matrix',
+    subtitle: opts?.subtitle ?? 'Position Rules & Adjustments',
+    badge: opts?.badge ?? 'Rules Table',
+    introText: opts?.introText ?? '',
+    headers,
+    rows,
+    highlightFirstColumn: opts?.highlightFirstColumn ?? true,
+    footerNote: opts?.footerNote ?? '',
+    ...(opts?.style ? { style: opts.style } : {}),
+  };
+}
+
+export function resizeTableSlide(
+  slide: InstallSlideTable,
+  nextCols: number,
+  nextRows: number,
+): InstallSlideTable {
+  const cols = Math.max(MIN_TABLE_COLUMNS, Math.min(MAX_TABLE_COLUMNS, Math.round(nextCols)));
+  const rowsCount = Math.max(MIN_TABLE_ROWS, Math.min(MAX_TABLE_ROWS, Math.round(nextRows)));
+  const headers = Array.from({ length: cols }, (_, c) =>
+    c < slide.headers.length ? slide.headers[c] : `Column ${c + 1}`,
+  );
+  const rows = Array.from({ length: rowsCount }, (_, r) => {
+    const existingRow = r < slide.rows.length ? slide.rows[r] : [];
+    return Array.from({ length: cols }, (_, c) =>
+      c < existingRow.length ? existingRow[c] : '',
+    );
+  });
+  return {
+    ...slide,
+    headers,
+    rows,
+  };
+}
+
+export function computeTableSlideLayout(opts: {
+  colCount: number;
+  rowCount: number;
+  hasIntro: boolean;
+  hasFooter: boolean;
+  scale: number;
+}) {
+  const headerBarH = 120;
+  const padX = 48;
+  const padTop = 26;
+  const padBottom = 26;
+  const contentW = 1920 - padX * 2;
+  const introH = opts.hasIntro ? Math.round(58 * Math.min(1.15, opts.scale)) : 0;
+  const introGap = opts.hasIntro ? 16 : 0;
+  const footerH = opts.hasFooter ? Math.round(50 * Math.min(1.15, opts.scale)) : 0;
+  const footerGap = opts.hasFooter ? 16 : 0;
+  const tableTop = headerBarH + padTop + introH + introGap;
+  const tableH = 1080 - tableTop - padBottom - footerH - footerGap;
+
+  const colCount = Math.max(1, opts.colCount);
+  const rowCount = Math.max(1, opts.rowCount);
+  const colFactor =
+    colCount <= 4 ? 1.0 : colCount === 5 ? 0.92 : colCount === 6 ? 0.84 : colCount === 7 ? 0.78 : 0.72;
+  const rowFactor =
+    rowCount <= 5 ? 1.0 : rowCount <= 7 ? 0.92 : rowCount <= 9 ? 0.84 : 0.76;
+  const density = Math.min(colFactor, rowFactor);
+
+  const headerFontSize = Math.max(15, Math.min(28, Math.round(23 * density * opts.scale)));
+  const bodyFontSize = Math.max(14, Math.min(26, Math.round(21 * density * opts.scale)));
+  const headerRowH = Math.max(48, Math.min(76, Math.round(64 * rowFactor)));
+  const bodyRowH = Math.max(36, Math.floor((tableH - headerRowH) / rowCount));
+  const cellPadX = colCount >= 7 ? 12 : colCount >= 5 ? 16 : 22;
+  const cellPadY = rowCount >= 10 ? 6 : rowCount >= 7 ? 10 : 14;
+
+  return {
+    padX,
+    padTop,
+    padBottom,
+    contentW,
+    introH,
+    introGap,
+    footerH,
+    footerGap,
+    tableTop,
+    tableH,
+    headerRowH,
+    bodyRowH,
+    headerFontSize,
+    bodyFontSize,
+    cellPadX,
+    cellPadY,
+  };
+}
+
+export function computeBodyDensity(itemCount: number, baseFontSize: number) {
+  const factor =
+    itemCount <= 6
+      ? 1.0
+      : itemCount <= 9
+        ? 0.9
+        : itemCount <= 13
+          ? 0.8
+          : itemCount <= 18
+            ? 0.72
+            : 0.66;
+  const fontSize = Math.max(14, Math.round(baseFontSize * factor));
+  const gap = Math.max(5, Math.round(fontSize * (itemCount > 9 ? 0.36 : 0.52)));
+  const dividerGap = Math.max(6, Math.round(fontSize * (itemCount > 9 ? 0.4 : 0.58)));
+  const dividerPad = Math.max(5, Math.round(fontSize * (itemCount > 9 ? 0.34 : 0.48)));
+  const badgeSize = Math.max(22, Math.round(fontSize * 1.32));
+  const badgeFontSize = Math.max(13, Math.round(fontSize * 0.74));
+  const bulletDotSize = Math.max(7, Math.round(fontSize * 0.36));
+
+  return {
+    fontSize,
+    gap,
+    dividerGap,
+    dividerPad,
+    badgeSize,
+    badgeFontSize,
+    bulletDotSize,
+  };
+}
+
+export function computeIntroBulletDensity(
+  rowCount: number,
+  useTwoCols: boolean,
+  scale: number,
+) {
+  if (rowCount <= 3) {
+    return {
+      fontSize: Math.round((useTwoCols ? 25 : 27) * scale),
+      padY: useTwoCols ? 20 : 24,
+      padX: useTwoCols ? 26 : 30,
+      gap: 18,
+      badgeSize: 42,
+      badgeFontSize: 20,
+      innerGap: 20,
+    };
+  }
+  if (rowCount === 4) {
+    return {
+      fontSize: Math.round((useTwoCols ? 22 : 24) * scale),
+      padY: 16,
+      padX: 22,
+      gap: 14,
+      badgeSize: 36,
+      badgeFontSize: 18,
+      innerGap: 16,
+    };
+  }
+  if (rowCount === 5) {
+    return {
+      fontSize: Math.round((useTwoCols ? 20 : 21) * scale),
+      padY: 12,
+      padX: 20,
+      gap: 12,
+      badgeSize: 32,
+      badgeFontSize: 16,
+      innerGap: 14,
+    };
+  }
+  return {
+    fontSize: Math.max(15, Math.round((useTwoCols ? 18 : 19) * scale)),
+    padY: 9,
+    padX: 16,
+    gap: 10,
+    badgeSize: 28,
+    badgeFontSize: 15,
+    innerGap: 12,
+  };
+}
+
 /**
  * Creates a side-by-side 2-Play Comparison slide for showing base vs. adjustment or variation.
  */
@@ -1005,6 +1198,8 @@ export function getSlideTypeLabel(slide: InstallSlide): string {
       return '2-Play Compare';
     case 'play-grid':
       return slide.gridLayout === '3x2' ? '3×2 Grid' : '2×2 Grid';
+    case 'table':
+      return 'Table';
   }
 }
 

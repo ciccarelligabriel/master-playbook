@@ -13,6 +13,7 @@ import type {
   InstallSlidePlayComparison,
   InstallSlidePlayGrid,
   InstallSlideSectionDivider,
+  InstallSlideTable,
   InstallSlideThreeColumnCards,
   InstallSlideTripleDiagramNotes,
   InstallSlideTwoColumnNotes,
@@ -28,12 +29,15 @@ import {
   resolveAssignmentRoleLabel,
 } from '../../utils/defaults';
 import {
+  computeBodyDensity,
   computeDiagramNotesLayout,
   computeDiagramSpotlightLayout,
   computeDualDiagramLayout,
+  computeIntroBulletDensity,
   computePlayCardLayout,
   computePlayComparisonLayout,
   computePlayGridLayout,
+  computeTableSlideLayout,
   computeTripleDiagramLayout,
   getContrastTextColor,
   getGridSlotCapacity,
@@ -128,7 +132,7 @@ function SlideBodyContent({
   accentTextColor,
   palette,
   baseFontSize,
-  maxItems = 8,
+  maxItems,
   showDividers = false,
   emptyLabel = 'Click to add points or notes...',
 }: {
@@ -142,7 +146,12 @@ function SlideBodyContent({
   showDividers?: boolean;
   emptyLabel?: string;
 }) {
-  const items = parseSlideBodyBlocks(text, listStyle).slice(0, maxItems);
+  const rawItems = parseSlideBodyBlocks(text, listStyle);
+  const items =
+    typeof maxItems === 'number' && Number.isFinite(maxItems)
+      ? rawItems.slice(0, maxItems)
+      : rawItems;
+  const density = computeBodyDensity(items.length, baseFontSize);
 
   if (items.length === 0) {
     return (
@@ -165,7 +174,7 @@ function SlideBodyContent({
         style={{
           display: 'flex',
           flexDirection: 'column',
-          gap: Math.max(12, Math.round(baseFontSize * 0.65)),
+          gap: Math.max(8, Math.round(density.fontSize * 0.56)),
         }}
       >
         {items.map((para, idx) => (
@@ -173,8 +182,8 @@ function SlideBodyContent({
             key={`${idx}-${para.slice(0, 14)}`}
             style={{
               margin: 0,
-              fontSize: baseFontSize,
-              lineHeight: 1.4,
+              fontSize: density.fontSize,
+              lineHeight: 1.38,
               fontWeight: 500,
               color: palette.textPrimary,
               whiteSpace: 'pre-wrap',
@@ -192,7 +201,7 @@ function SlideBodyContent({
       style={{
         display: 'flex',
         flexDirection: 'column',
-        gap: showDividers ? Math.max(12, Math.round(baseFontSize * 0.62)) : Math.max(10, Math.round(baseFontSize * 0.56)),
+        gap: showDividers ? density.dividerGap : density.gap,
       }}
     >
       {items.map((line, idx) => (
@@ -201,10 +210,10 @@ function SlideBodyContent({
           style={{
             display: 'flex',
             alignItems: 'flex-start',
-            gap: listStyle === 'numbered' ? 14 : 14,
+            gap: items.length > 9 ? 10 : 14,
             paddingBottom:
               showDividers && idx < items.length - 1
-                ? Math.max(10, Math.round(baseFontSize * 0.52))
+                ? density.dividerPad
                 : 0,
             borderBottom:
               showDividers && idx < items.length - 1
@@ -216,8 +225,8 @@ function SlideBodyContent({
             <span
               style={{
                 flexShrink: 0,
-                minWidth: Math.max(30, Math.round(baseFontSize * 1.42)),
-                height: Math.max(30, Math.round(baseFontSize * 1.42)),
+                minWidth: density.badgeSize,
+                height: density.badgeSize,
                 borderRadius: 8,
                 backgroundColor: bulletColor,
                 color: accentTextColor,
@@ -225,9 +234,9 @@ function SlideBodyContent({
                 alignItems: 'center',
                 justifyContent: 'center',
                 fontFamily: 'var(--font-display)',
-                fontSize: Math.max(16, Math.round(baseFontSize * 0.78)),
+                fontSize: density.badgeFontSize,
                 fontWeight: 800,
-                marginTop: 2,
+                marginTop: 1,
               }}
             >
               {String(idx + 1).padStart(2, '0')}
@@ -235,19 +244,19 @@ function SlideBodyContent({
           ) : (
             <span
               style={{
-                width: Math.max(10, Math.round(baseFontSize * 0.48)),
-                height: Math.max(10, Math.round(baseFontSize * 0.48)),
+                width: density.bulletDotSize,
+                height: density.bulletDotSize,
                 borderRadius: 999,
                 backgroundColor: bulletColor,
-                marginTop: Math.max(7, Math.round(baseFontSize * 0.44)),
+                marginTop: Math.max(6, Math.round(density.fontSize * 0.46)),
                 flexShrink: 0,
               }}
             />
           )}
           <span
             style={{
-              fontSize: baseFontSize,
-              lineHeight: 1.35,
+              fontSize: density.fontSize,
+              lineHeight: 1.32,
               fontWeight: 600,
               color: palette.textPrimary,
             }}
@@ -1044,7 +1053,7 @@ function ConceptIntroSlide({
   const primaryText = getContrastTextColor(brand.primaryColor);
   const accentText = getContrastTextColor(brand.accentColor);
   const bulletsText = slide.bulletPoints.join('\n');
-  const bullets = parseSlideBodyBlocks(bulletsText, listStyle).slice(0, 6);
+  const bullets = parseSlideBodyBlocks(bulletsText, listStyle);
   const hasCallout = Boolean(slide.calloutTitle?.trim() || slide.calloutBody?.trim());
   const useTwoCols =
     slide.bulletColumns === 2
@@ -1052,6 +1061,8 @@ function ConceptIntroSlide({
       : slide.bulletColumns === 1
         ? false
         : bullets.length >= 4;
+  const bulletRowCount = useTwoCols ? Math.ceil(bullets.length / 2) : bullets.length;
+  const bulletDensity = computeIntroBulletDensity(bulletRowCount, useTwoCols, scale);
 
   return (
     <div
@@ -1219,16 +1230,18 @@ function ConceptIntroSlide({
                 accentTextColor={accentText}
                 palette={palette}
                 baseFontSize={Math.round(26 * scale)}
-                maxItems={6}
               />
             </div>
           ) : (
             <div
               style={{
+                flex: 1,
+                minHeight: 0,
                 display: 'grid',
                 gridTemplateColumns: useTwoCols ? 'repeat(2, minmax(0, 1fr))' : '1fr',
-                gap: 18,
-                alignContent: 'start',
+                gap: bulletDensity.gap,
+                alignContent: bulletRowCount >= 4 ? 'stretch' : 'start',
+                gridAutoRows: bulletRowCount >= 4 ? 'minmax(0, 1fr)' : 'auto',
               }}
             >
               {bullets.map((point, idx) => (
@@ -1238,10 +1251,11 @@ function ConceptIntroSlide({
                     backgroundColor: palette.cardBg,
                     borderRadius: 16,
                     border: `2px solid ${palette.cardBorder}`,
-                    padding: useTwoCols ? '20px 26px' : '24px 30px',
+                    padding: `${bulletDensity.padY}px ${bulletDensity.padX}px`,
                     display: 'flex',
-                    alignItems: 'flex-start',
-                    gap: 20,
+                    alignItems: bulletRowCount >= 5 ? 'center' : 'flex-start',
+                    gap: bulletDensity.innerGap,
+                    minHeight: 0,
                     boxShadow: '0 2px 10px rgba(15,23,42,0.04)',
                   }}
                 >
@@ -1249,16 +1263,16 @@ function ConceptIntroSlide({
                     <span
                       style={{
                         flexShrink: 0,
-                        minWidth: 50,
-                        height: 50,
-                        borderRadius: 12,
+                        minWidth: bulletDensity.badgeSize,
+                        height: bulletDensity.badgeSize,
+                        borderRadius: bulletRowCount >= 5 ? 9 : 12,
                         backgroundColor: brand.accentColor,
                         color: accentText,
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'center',
                         fontFamily: 'var(--font-display)',
-                        fontSize: 26,
+                        fontSize: bulletDensity.badgeFontSize,
                         fontWeight: 800,
                         letterSpacing: '0.04em',
                       }}
@@ -1269,21 +1283,21 @@ function ConceptIntroSlide({
                     <span
                       style={{
                         flexShrink: 0,
-                        width: 16,
-                        height: 16,
+                        width: bulletRowCount >= 5 ? 11 : 14,
+                        height: bulletRowCount >= 5 ? 11 : 14,
                         borderRadius: 999,
                         backgroundColor: brand.accentColor,
-                        marginTop: 12,
+                        marginTop: bulletRowCount >= 5 ? 0 : 10,
                       }}
                     />
                   )}
                   <span
                     style={{
-                      fontSize: Math.round((useTwoCols ? 23 : 27) * scale),
-                      lineHeight: 1.35,
+                      fontSize: bulletDensity.fontSize,
+                      lineHeight: bulletRowCount >= 5 ? 1.24 : 1.32,
                       fontWeight: 600,
                       color: palette.textPrimary,
-                      paddingTop: listStyle === 'numbered' ? 4 : 0,
+                      paddingTop: listStyle === 'numbered' && bulletRowCount < 5 ? 3 : 0,
                     }}
                   >
                     {point}
@@ -1509,7 +1523,6 @@ function TwoColumnNotesSlide({
             accentTextColor={getContrastTextColor(bulletColor)}
             palette={palette}
             baseFontSize={Math.round(26 * scale)}
-            maxItems={8}
             showDividers={listStyle !== 'paragraphs'}
             emptyLabel="Add points (one per line) here."
           />
@@ -1927,7 +1940,6 @@ function ThreeColumnCardsSlide({
                       accentTextColor={getContrastTextColor(st.bullet)}
                       palette={palette}
                       baseFontSize={Math.round(24 * scale)}
-                      maxItems={8}
                       showDividers={listStyle !== 'paragraphs'}
                       emptyLabel="Add coaching points here."
                     />
@@ -2002,7 +2014,15 @@ function AgendaChecklistSlide({
   const primaryText = getContrastTextColor(brand.primaryColor);
   const accentText = getContrastTextColor(brand.accentColor);
   const hasCallout = Boolean(slide.calloutHeading?.trim() || slide.calloutBody?.trim());
-  const visibleSteps = slide.steps.slice(0, 6);
+  const visibleSteps = slide.steps;
+  const stepDensity =
+    visibleSteps.length >= 10
+      ? { padY: 7, padX: 16, gap: 7, badge: 34, badgeFont: 17, titleFont: 19, detailFont: 15, innerGap: 12 }
+      : visibleSteps.length >= 7
+        ? { padY: 10, padX: 18, gap: 9, badge: 40, badgeFont: 20, titleFont: 22, detailFont: 17, innerGap: 15 }
+        : visibleSteps.length >= 5
+          ? { padY: 14, padX: 20, gap: 12, badge: 48, badgeFont: 24, titleFont: 26, detailFont: 20, innerGap: 18 }
+          : { padY: 20, padX: 24, gap: 14, badge: 58, badgeFont: 28, titleFont: 30, detailFont: 22, innerGap: 20 };
 
   const updateStep = (idx: number, patch: Partial<InstallSlideAgendaChecklist['steps'][number]>) => {
     if (!onUpdate) return;
@@ -2128,7 +2148,6 @@ function AgendaChecklistSlide({
                 accentTextColor={accentText}
                 palette={palette}
                 baseFontSize={Math.round(27 * scale)}
-                maxItems={6}
                 emptyLabel="Click to summarize objectives for this install..."
               />
             </EditableSlideText>
@@ -2250,11 +2269,11 @@ function AgendaChecklistSlide({
           <div
             style={{
               flex: 1,
-              padding: '22px 28px',
+              padding: visibleSteps.length >= 7 ? '14px 22px' : '22px 28px',
               display: 'flex',
               flexDirection: 'column',
               justifyContent: visibleSteps.length <= 4 ? 'space-evenly' : 'space-between',
-              gap: 14,
+              gap: stepDensity.gap,
               minHeight: 0,
               overflow: 'hidden',
             }}
@@ -2271,25 +2290,26 @@ function AgendaChecklistSlide({
                     backgroundColor: palette.cardSubBg,
                     border: `1.5px solid ${palette.dividerColor}`,
                     borderRadius: 14,
-                    padding: visibleSteps.length >= 5 ? '14px 20px' : '20px 24px',
+                    padding: `${stepDensity.padY}px ${stepDensity.padX}px`,
                     display: 'flex',
-                    alignItems: 'flex-start',
-                    gap: 20,
+                    alignItems: visibleSteps.length >= 7 ? 'center' : 'flex-start',
+                    gap: stepDensity.innerGap,
+                    minHeight: 0,
                   }}
                 >
                   <span
                     style={{
                       flexShrink: 0,
-                      minWidth: visibleSteps.length >= 5 ? 48 : 58,
-                      height: visibleSteps.length >= 5 ? 48 : 58,
-                      borderRadius: 12,
+                      minWidth: stepDensity.badge,
+                      height: stepDensity.badge,
+                      borderRadius: 10,
                       backgroundColor: brand.accentColor,
                       color: accentText,
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'center',
                       fontFamily: 'var(--font-display)',
-                      fontSize: visibleSteps.length >= 5 ? 24 : 28,
+                      fontSize: stepDensity.badgeFont,
                       fontWeight: 800,
                     }}
                   >
@@ -2308,14 +2328,14 @@ function AgendaChecklistSlide({
                       darkSurface={palette.isDark}
                       inputStyle={{
                         fontFamily: 'var(--font-display)',
-                        fontSize: Math.round((visibleSteps.length >= 5 ? 24 : 28) * scale),
+                        fontSize: Math.round(Math.max(16, stepDensity.titleFont - 2) * scale),
                         fontWeight: 800,
                       }}
                     >
                       <div
                         style={{
                           fontFamily: 'var(--font-display)',
-                          fontSize: Math.round((visibleSteps.length >= 5 ? 26 : 30) * scale),
+                          fontSize: Math.round(stepDensity.titleFont * scale),
                           fontWeight: 800,
                           lineHeight: 1.05,
                           letterSpacing: '0.02em',
@@ -2336,16 +2356,16 @@ function AgendaChecklistSlide({
                       onActivateField={editCtx.onActivateField}
                       onChangeValue={(v) => updateStep(idx, { detail: v })}
                       darkSurface={palette.isDark}
-                      style={{ marginTop: 4 }}
+                      style={{ marginTop: visibleSteps.length >= 7 ? 2 : 4 }}
                       inputStyle={{
-                        fontSize: Math.round((visibleSteps.length >= 5 ? 19 : 22) * scale),
+                        fontSize: Math.round(stepDensity.detailFont * scale),
                         fontWeight: 500,
                       }}
                     >
                       <div
                         style={{
-                          fontSize: Math.round((visibleSteps.length >= 5 ? 20 : 22) * scale),
-                          lineHeight: 1.32,
+                          fontSize: Math.round(stepDensity.detailFont * scale),
+                          lineHeight: visibleSteps.length >= 7 ? 1.22 : 1.32,
                           fontWeight: 500,
                           color: palette.textSecondary,
                         }}
@@ -2477,7 +2497,6 @@ function DiagramNotesSlide({
           accentTextColor={accentText}
           palette={palette}
           baseFontSize={Math.round(22 * scale)}
-          maxItems={6}
           emptyLabel="Click to add coach tip, check, or key emphasis..."
         />
       </EditableSlideText>
@@ -2646,7 +2665,6 @@ function DiagramNotesSlide({
             accentTextColor={accentText}
             palette={palette}
             baseFontSize={Math.round(24 * scale)}
-            maxItems={11}
             emptyLabel="Enter coaching points (one per line) to walk players through this diagram."
           />
         </EditableSlideText>
@@ -2835,7 +2853,6 @@ function DiagramSpotlightSlide({
           accentTextColor={accentText}
           palette={palette}
           baseFontSize={Math.round(22 * scale)}
-          maxItems={8}
           emptyLabel={placeholder}
         />
       </EditableSlideText>
@@ -3331,7 +3348,6 @@ function DualDiagramNotesSlide({
               accentTextColor={accentText}
               palette={palette}
               baseFontSize={Math.round(24 * scale)}
-              maxItems={9}
               emptyLabel="Explain how the two looks relate and what stays constant."
             />
           </EditableSlideText>
@@ -3786,7 +3802,6 @@ function TripleDiagramNotesSlide({
             accentTextColor={accentText}
             palette={palette}
             baseFontSize={Math.round((geo.mode === 'stack' ? 24 : 23) * scale)}
-            maxItems={geo.mode === 'stack' ? 10 : 7}
             emptyLabel="Enter coaching notes (one per line) linking the 3 diagrams..."
           />
         </EditableSlideText>
@@ -3859,7 +3874,6 @@ function TripleDiagramNotesSlide({
           accentTextColor={accentText}
           palette={palette}
           baseFontSize={Math.round(22 * scale)}
-          maxItems={6}
           emptyLabel="Click to add coach tip, read key, or blitz alert..."
         />
       </EditableSlideText>
@@ -5050,7 +5064,6 @@ function PlayComparisonSlide({
                   accentTextColor={accentText}
                   palette={palette}
                   baseFontSize={Math.round(21 * scale)}
-                  maxItems={5}
                   emptyLabel="Click to compare what changes between these two plays..."
                 />
               </EditableSlideText>
@@ -5121,7 +5134,6 @@ function PlayComparisonSlide({
                     accentTextColor={getContrastTextColor(brand.primaryColor)}
                     palette={palette}
                     baseFontSize={Math.round(21 * scale)}
-                    maxItems={5}
                     emptyLabel="Click to add coach tip, read key, or blitz alert..."
                   />
                 </EditableSlideText>
@@ -5473,7 +5485,6 @@ function PlayGridSlide({
                     accentTextColor={accentText}
                     palette={palette}
                     baseFontSize={Math.round(22 * scale)}
-                    maxItems={10}
                     emptyLabel="Click to add package notes, rules, or coach tips..."
                   />
                 </EditableSlideText>
@@ -5585,6 +5596,341 @@ const ROOT_WRAPPER_STYLE: CSSProperties = {
   height: LOGICAL_SLIDE_HEIGHT,
   position: 'relative',
 };
+
+function TableSlide({
+  slide,
+  brand,
+  brandLogoUrl,
+  slideNumber,
+  totalSlides,
+  editCtx,
+  onUpdate,
+}: {
+  slide: InstallSlideTable;
+  brand: BrandProfile;
+  brandLogoUrl?: string;
+  slideNumber: number;
+  totalSlides: number;
+  editCtx: InlineEditContext;
+  onUpdate?: (next: InstallSlideTable) => void;
+}) {
+  const palette = resolveSlideSurfacePalette(brand, slide.style?.themeVariant);
+  const scale = getSlideTextScaleMultiplier(slide.style?.textScale);
+  const showBadge = slide.style?.showBadge !== false;
+  const primaryText = getContrastTextColor(brand.primaryColor);
+  const colCount = Math.max(1, slide.headers.length);
+  const rowCount = Math.max(1, slide.rows.length);
+  const hasIntro = Boolean(slide.introText?.trim());
+  const hasFooter = Boolean(slide.footerNote?.trim());
+  const highlightFirst = slide.highlightFirstColumn !== false;
+  const layout = computeTableSlideLayout({
+    colCount,
+    rowCount: slide.rows.length,
+    hasIntro,
+    hasFooter,
+    scale,
+  });
+
+  const zebraBg = palette.isDark ? 'rgba(255,255,255,0.035)' : '#F8FAFC';
+  const firstColBg = palette.isDark ? 'rgba(255,255,255,0.065)' : '#F1F5F9';
+  const headerDivider =
+    primaryText === '#0F172A' ? 'rgba(15,23,42,0.16)' : 'rgba(255,255,255,0.18)';
+
+  const updateHeader = (colIdx: number, value: string) => {
+    if (!onUpdate) return;
+    const headers = slide.headers.map((h, i) => (i === colIdx ? value : h));
+    onUpdate({ ...slide, headers });
+  };
+
+  const updateCell = (rowIdx: number, colIdx: number, value: string) => {
+    if (!onUpdate) return;
+    const rows = slide.rows.map((row, r) =>
+      r === rowIdx
+        ? Array.from({ length: colCount }, (_, c) => (c === colIdx ? value : (row[c] ?? '')))
+        : row,
+    );
+    onUpdate({ ...slide, rows });
+  };
+
+  return (
+    <div
+      style={{
+        width: LOGICAL_SLIDE_WIDTH,
+        height: LOGICAL_SLIDE_HEIGHT,
+        backgroundColor: palette.slideBg,
+        display: 'flex',
+        flexDirection: 'column',
+        overflow: 'hidden',
+      }}
+    >
+      <SlideHeaderBar
+        brand={brand}
+        brandLogoUrl={brandLogoUrl}
+        title={slide.title || 'Rules Table'}
+        titleValue={slide.title}
+        subtitle={slide.subtitle || 'Assignments & Adjustments'}
+        subtitleValue={slide.subtitle}
+        badgeText={slide.badge?.trim() || 'Rules Table'}
+        badgeValue={slide.badge ?? 'Rules Table'}
+        showBadge={showBadge}
+        slideNumber={slideNumber}
+        totalSlides={totalSlides}
+        editCtx={editCtx}
+        onChangeTitle={onUpdate ? (v) => onUpdate({ ...slide, title: v }) : undefined}
+        onChangeSubtitle={onUpdate ? (v) => onUpdate({ ...slide, subtitle: v }) : undefined}
+        onChangeBadge={onUpdate ? (v) => onUpdate({ ...slide, badge: v }) : undefined}
+      />
+
+      <div
+        style={{
+          flex: 1,
+          display: 'flex',
+          flexDirection: 'column',
+          padding: `${layout.padTop}px ${layout.padX}px ${layout.padBottom}px`,
+          minHeight: 0,
+        }}
+      >
+        {hasIntro && (
+          <div
+            style={{
+              height: layout.introH,
+              marginBottom: layout.introGap,
+              backgroundColor: palette.cardBg,
+              borderRadius: 12,
+              borderTop: `1.5px solid ${palette.cardBorder}`,
+              borderRight: `1.5px solid ${palette.cardBorder}`,
+              borderBottom: `1.5px solid ${palette.cardBorder}`,
+              borderLeft: `8px solid ${brand.accentColor}`,
+              padding: '0 24px',
+              display: 'flex',
+              alignItems: 'center',
+              flexShrink: 0,
+              boxShadow: '0 2px 8px rgba(15,23,42,0.05)',
+            }}
+          >
+            <EditableSlideText
+              fieldKey="table-intro"
+              label="Table Intro"
+              value={slide.introText ?? ''}
+              interactive={editCtx.interactive && Boolean(onUpdate)}
+              activeFieldKey={editCtx.activeFieldKey}
+              onActivateField={editCtx.onActivateField}
+              onChangeValue={onUpdate ? (v) => onUpdate({ ...slide, introText: v }) : undefined}
+              darkSurface={palette.isDark}
+              style={{ flex: 1, minWidth: 0 }}
+              inputStyle={{ fontSize: Math.round(21 * scale), fontWeight: 600 }}
+            >
+              <div
+                style={{
+                  fontSize: Math.round(22 * scale),
+                  fontWeight: 600,
+                  color: palette.textPrimary,
+                  lineHeight: 1.25,
+                }}
+              >
+                {slide.introText}
+              </div>
+            </EditableSlideText>
+          </div>
+        )}
+
+        <div
+          style={{
+            flex: 1,
+            minHeight: 0,
+            display: 'flex',
+            flexDirection: 'column',
+            backgroundColor: palette.cardBg,
+            borderRadius: 16,
+            border: `2px solid ${palette.cardBorder}`,
+            overflow: 'hidden',
+            boxShadow: '0 6px 20px rgba(15,23,42,0.08)',
+          }}
+        >
+          {/* Header Row */}
+          <div
+            style={{
+              height: layout.headerRowH,
+              flexShrink: 0,
+              display: 'grid',
+              gridTemplateColumns: `repeat(${colCount}, minmax(0, 1fr))`,
+              backgroundColor: brand.primaryColor,
+              color: primaryText,
+              borderBottom: `4px solid ${brand.accentColor}`,
+            }}
+          >
+            {slide.headers.map((header, c) => (
+              <div
+                key={`th-${c}`}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  padding: `0 ${layout.cellPadX}px`,
+                  borderLeft: c > 0 ? `1px solid ${headerDivider}` : 'none',
+                  minWidth: 0,
+                  overflow: 'hidden',
+                }}
+              >
+                <EditableSlideText
+                  fieldKey={`table-header-${c}`}
+                  label={`Column ${c + 1} Header`}
+                  value={header}
+                  interactive={editCtx.interactive && Boolean(onUpdate)}
+                  activeFieldKey={editCtx.activeFieldKey}
+                  onActivateField={editCtx.onActivateField}
+                  onChangeValue={(v) => updateHeader(c, v)}
+                  darkSurface={primaryText !== '#0F172A'}
+                  style={{ width: '100%' }}
+                  inputStyle={{
+                    fontFamily: 'var(--font-display)',
+                    fontSize: layout.headerFontSize,
+                    fontWeight: 800,
+                  }}
+                >
+                  <div
+                    style={{
+                      fontFamily: 'var(--font-display)',
+                      fontSize: layout.headerFontSize,
+                      fontWeight: 800,
+                      letterSpacing: '0.04em',
+                      textTransform: 'uppercase',
+                      lineHeight: 1.15,
+                      wordBreak: 'break-word',
+                    }}
+                  >
+                    {header.trim() || `Column ${c + 1}`}
+                  </div>
+                </EditableSlideText>
+              </div>
+            ))}
+          </div>
+
+          {/* Body Rows */}
+          <div
+            style={{
+              flex: 1,
+              minHeight: 0,
+              display: 'grid',
+              gridTemplateRows: `repeat(${rowCount}, minmax(0, 1fr))`,
+            }}
+          >
+            {slide.rows.map((row, r) => {
+              const isLastRow = r === slide.rows.length - 1;
+              const rowBg = r % 2 === 0 ? palette.cardBg : zebraBg;
+              return (
+                <div
+                  key={`tr-${r}`}
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: `repeat(${colCount}, minmax(0, 1fr))`,
+                    backgroundColor: rowBg,
+                    borderBottom: isLastRow ? 'none' : `1px solid ${palette.dividerColor}`,
+                    minHeight: 0,
+                  }}
+                >
+                  {Array.from({ length: colCount }, (_, c) => {
+                    const cellValue = row[c] ?? '';
+                    const isFirstColHighlighted = highlightFirst && c === 0;
+                    return (
+                      <div
+                        key={`td-${r}-${c}`}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          padding: `${layout.cellPadY}px ${layout.cellPadX}px`,
+                          backgroundColor: isFirstColHighlighted ? firstColBg : 'transparent',
+                          borderLeft: isFirstColHighlighted
+                            ? `5px solid ${brand.accentColor}`
+                            : c > 0
+                              ? `1px solid ${palette.dividerColor}`
+                              : 'none',
+                          minWidth: 0,
+                          minHeight: 0,
+                          overflow: 'hidden',
+                        }}
+                      >
+                        <EditableSlideText
+                          fieldKey={`table-cell-${r}-${c}`}
+                          label={`Row ${r + 1}, Column ${c + 1}`}
+                          value={cellValue}
+                          multiline
+                          interactive={editCtx.interactive && Boolean(onUpdate)}
+                          activeFieldKey={editCtx.activeFieldKey}
+                          onActivateField={editCtx.onActivateField}
+                          onChangeValue={(v) => updateCell(r, c, v)}
+                          darkSurface={palette.isDark}
+                          style={{ width: '100%' }}
+                          inputStyle={{
+                            fontSize: layout.bodyFontSize,
+                            fontWeight: isFirstColHighlighted ? 800 : 500,
+                            lineHeight: 1.25,
+                          }}
+                        >
+                          <div
+                            style={{
+                              fontSize: layout.bodyFontSize,
+                              fontWeight: isFirstColHighlighted ? 800 : 500,
+                              color: cellValue.trim() ? palette.textPrimary : palette.placeholderText,
+                              lineHeight: 1.25,
+                              whiteSpace: 'pre-wrap',
+                              wordBreak: 'break-word',
+                            }}
+                          >
+                            {cellValue || (editCtx.interactive ? '—' : '')}
+                          </div>
+                        </EditableSlideText>
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {hasFooter && (
+          <div
+            style={{
+              height: layout.footerH,
+              marginTop: layout.footerGap,
+              backgroundColor: palette.cardSubBg,
+              borderRadius: 10,
+              border: `1.5px solid ${palette.cardBorder}`,
+              padding: '0 22px',
+              display: 'flex',
+              alignItems: 'center',
+              flexShrink: 0,
+            }}
+          >
+            <EditableSlideText
+              fieldKey="table-footer"
+              label="Table Footer Note"
+              value={slide.footerNote ?? ''}
+              interactive={editCtx.interactive && Boolean(onUpdate)}
+              activeFieldKey={editCtx.activeFieldKey}
+              onActivateField={editCtx.onActivateField}
+              onChangeValue={onUpdate ? (v) => onUpdate({ ...slide, footerNote: v }) : undefined}
+              darkSurface={palette.isDark}
+              style={{ flex: 1, minWidth: 0 }}
+              inputStyle={{ fontSize: Math.round(18 * scale), fontWeight: 600 }}
+            >
+              <div
+                style={{
+                  fontSize: Math.round(19 * scale),
+                  fontWeight: 600,
+                  color: palette.textSecondary,
+                  lineHeight: 1.2,
+                }}
+              >
+                {slide.footerNote}
+              </div>
+            </EditableSlideText>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
 
 export function SlideRenderer({
   slide,
@@ -5791,6 +6137,19 @@ export function SlideRenderer({
           brandLogoUrl={brandLogoUrl}
           playsById={playsById}
           thumbnails={thumbnails}
+          slideNumber={slideNumber}
+          totalSlides={totalSlides}
+          editCtx={editCtx}
+          onUpdate={onUpdateSlide}
+        />
+      );
+      break;
+    case 'table':
+      content = (
+        <TableSlide
+          slide={slide}
+          brand={brand}
+          brandLogoUrl={brandLogoUrl}
           slideNumber={slideNumber}
           totalSlides={totalSlides}
           editCtx={editCtx}

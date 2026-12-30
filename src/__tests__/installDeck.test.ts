@@ -6,13 +6,20 @@ import {
 } from '../utils/defaults';
 import {
   DIAGRAM_ASPECT_RATIO,
+  MAX_TABLE_COLUMNS,
+  MAX_TABLE_ROWS,
+  MIN_TABLE_COLUMNS,
+  MIN_TABLE_ROWS,
   collectInstallFilterOptions,
+  computeBodyDensity,
   computeDiagramNotesLayout,
   computeDiagramSpotlightLayout,
   computeDualDiagramLayout,
+  computeIntroBulletDensity,
   computePlayCardLayout,
   computePlayComparisonLayout,
   computePlayGridLayout,
+  computeTableSlideLayout,
   computeTripleDiagramLayout,
   countActiveInstallFilters,
   createAgendaChecklistSlide,
@@ -28,6 +35,7 @@ import {
   createPlayComparisonSlide,
   createPlayGridSlide,
   createSectionDividerSlide,
+  createTableSlide,
   createThreeColumnCardsSlide,
   createTripleDiagramNotesSlide,
   createTwoColumnNotesSlide,
@@ -40,6 +48,7 @@ import {
   parseSlideBodyBlocks,
   parseSlideTextLines,
   reorderSlides,
+  resizeTableSlide,
   resolveBrandForInstall,
   resolveSlideSurfacePalette,
   sanitizeBrandLogoFileName,
@@ -453,5 +462,78 @@ describe('installDeck utilities', () => {
       g3.cellH - g3.headerH - g3.imgPad * 2,
       'play-grid:3x2',
     );
+  });
+
+  it('creates, resizes, clamps, labels, and lays out table slides cleanly', () => {
+    const table = createTableSlide();
+    expect(table.type).toBe('table');
+    expect(table.headers.length).toBe(4);
+    expect(table.rows.length).toBe(4);
+    expect(table.highlightFirstColumn).toBe(true);
+    expect(getSlideTypeLabel(table)).toBe('Table');
+
+    // Expand preserving existing data
+    const expanded = resizeTableSlide(table, 6, 7);
+    expect(expanded.headers.length).toBe(6);
+    expect(expanded.headers[0]).toBe(table.headers[0]);
+    expect(expanded.headers[4]).toBe('Column 5');
+    expect(expanded.rows.length).toBe(7);
+    expect(expanded.rows[0][1]).toBe(table.rows[0][1]);
+    expect(expanded.rows[6]).toEqual(['', '', '', '', '', '']);
+
+    // Shrink + clamp below minimum and above maximum
+    const minClamped = resizeTableSlide(expanded, 1, 0);
+    expect(minClamped.headers.length).toBe(MIN_TABLE_COLUMNS);
+    expect(minClamped.rows.length).toBe(MIN_TABLE_ROWS);
+    const maxClamped = resizeTableSlide(table, 20, 30);
+    expect(maxClamped.headers.length).toBe(MAX_TABLE_COLUMNS);
+    expect(maxClamped.rows.length).toBe(MAX_TABLE_ROWS);
+
+    // Normalize ragged rows
+    const ragged = createTableSlide({
+      headers: ['A', 'B', 'C'],
+      rows: [['only-a']],
+    });
+    expect(ragged.rows[0]).toEqual(['only-a', '', '']);
+
+    // Layout fits inside 1920x1080 across small and maximum tables
+    const small = computeTableSlideLayout({
+      colCount: 2,
+      rowCount: 2,
+      hasIntro: false,
+      hasFooter: false,
+      scale: 1,
+    });
+    const large = computeTableSlideLayout({
+      colCount: 8,
+      rowCount: 12,
+      hasIntro: true,
+      hasFooter: true,
+      scale: 1,
+    });
+    expect(small.bodyRowH).toBeGreaterThan(large.bodyRowH);
+    expect(large.bodyRowH).toBeGreaterThanOrEqual(36);
+    expect(large.headerFontSize).toBeGreaterThanOrEqual(15);
+    expect(large.bodyFontSize).toBeGreaterThanOrEqual(14);
+    expect(large.tableTop + large.tableH + large.footerGap + large.footerH + large.padBottom).toBeLessThanOrEqual(1080);
+  });
+
+  it('scales body and intro bullet densities smoothly for high line counts', () => {
+    const d4 = computeBodyDensity(4, 24);
+    const d8 = computeBodyDensity(8, 24);
+    const d12 = computeBodyDensity(12, 24);
+    const d18 = computeBodyDensity(18, 24);
+    expect(d4.fontSize).toBe(24);
+    expect(d8.fontSize).toBeLessThan(d4.fontSize);
+    expect(d12.fontSize).toBeLessThan(d8.fontSize);
+    expect(d18.fontSize).toBeLessThanOrEqual(d12.fontSize);
+    expect(d18.fontSize).toBeGreaterThanOrEqual(14);
+
+    const i3 = computeIntroBulletDensity(3, true, 1);
+    const i5 = computeIntroBulletDensity(5, true, 1);
+    const i7 = computeIntroBulletDensity(7, true, 1);
+    expect(i5.fontSize).toBeLessThan(i3.fontSize);
+    expect(i7.fontSize).toBeLessThan(i5.fontSize);
+    expect(i7.gap).toBeLessThan(i3.gap);
   });
 });

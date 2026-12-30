@@ -30,6 +30,7 @@ import {
   Save,
   Scissors,
   SplitSquareHorizontal,
+  Table,
   Tag,
   Trash2,
 } from 'lucide-react';
@@ -54,6 +55,7 @@ import {
   createPlayComparisonSlide,
   createPlayGridSlide,
   createSectionDividerSlide,
+  createTableSlide,
   createThreeColumnCardsSlide,
   createTripleDiagramNotesSlide,
   createTwoColumnNotesSlide,
@@ -878,7 +880,7 @@ export function InstallsView({
                   <span className="mb-1 block text-[9px] font-bold tracking-wider text-slate-500 uppercase">
                     Text &amp; Rules
                   </span>
-                  <div className="grid grid-cols-3 gap-1">
+                  <div className="grid grid-cols-2 gap-1">
                     <button
                       id="btn-add-slide-concept-intro"
                       type="button"
@@ -905,6 +907,15 @@ export function InstallsView({
                     >
                       <Columns3 className="h-3.5 w-3.5 text-sky-400" />
                       <span>3-Col</span>
+                    </button>
+                    <button
+                      id="btn-add-slide-table"
+                      type="button"
+                      onClick={() => handleAddSlide(createTableSlide())}
+                      className="flex flex-col items-center gap-0.5 rounded-lg border border-[#253D63] bg-[#0B172A] px-1.5 py-1.5 text-[10px] font-semibold text-slate-200 transition hover:border-[#B91C1C] hover:text-white"
+                    >
+                      <Table className="h-3.5 w-3.5 text-sky-400" />
+                      <span>Table</span>
                     </button>
                   </div>
                 </div>
