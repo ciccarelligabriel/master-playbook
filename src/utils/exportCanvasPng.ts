@@ -299,9 +299,20 @@ function populateFieldLayer(layer: Konva.Layer, play: PlayDocument): void {
   );
 }
 
-function populateDiagramLayer(layer: Konva.Layer, play: PlayDocument): void {
-  const { zones, routes, offense, defense, showDefense, includeDefenseInExport, annotations } =
-    play.canvas;
+export function shouldIncludeDefenseInDiagram(play: PlayDocument): boolean {
+  return Boolean(play.canvas.showDefense && play.canvas.defense.length > 0);
+}
+
+export function needsDefenseThumbnailRefresh(play: PlayDocument): boolean {
+  return Boolean(
+    play.canvas.showDefense &&
+      play.canvas.defense.length > 0 &&
+      !play.canvas.includeDefenseInExport,
+  );
+}
+
+export function populateDiagramLayer(layer: Konva.Layer, play: PlayDocument): void {
+  const { zones, routes, offense, defense, annotations } = play.canvas;
 
   // 1. Shaded Zones
   for (const zone of zones) {
@@ -446,8 +457,8 @@ function populateDiagramLayer(layer: Konva.Layer, play: PlayDocument): void {
     layer.add(group);
   }
 
-  // 4. Defensive Overlay (only if toggled on & includeDefenseInExport is true)
-  if (showDefense && includeDefenseInExport) {
+  // 4. Defensive Overlay (rendered whenever Defense is toggled on)
+  if (shouldIncludeDefenseInDiagram(play)) {
     for (const def of defense) {
       const { cx, cy } = yardToCanvas(def.x, def.y);
       const defShape = def.shape ?? 'circle';

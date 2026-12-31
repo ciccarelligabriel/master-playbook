@@ -711,7 +711,7 @@ export function createNewPlay(
       gridSnap,
       snapStepYards,
       showDefense: false,
-      includeDefenseInExport: false,
+      includeDefenseInExport: true,
       defenseFront: '4-3',
       defensePreset: 'cover3',
       offense: createDefaultOffense(ballPlacement),

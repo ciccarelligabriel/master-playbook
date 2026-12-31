@@ -33,7 +33,6 @@ interface CanvasToolbarProps {
   gridSnap: boolean;
   snapStepYards: 0.5 | 1;
   showDefense: boolean;
-  includeDefenseInExport: boolean;
   activeFormationId?: string;
   activeDefenseTemplateId?: string;
   canUndo: boolean;
@@ -62,7 +61,6 @@ interface CanvasToolbarProps {
   onDeleteTemplate: (templateId: string) => void;
   onOpenSaveBlockingScheme: () => void;
   onToggleDefense: () => void;
-  onToggleIncludeDefenseExport: () => void;
   onApplyDefenseTemplate: (template: DefenseTemplate) => void;
   onDeleteDefenseTemplate: (defenseId: string) => void;
   onAddDefender: () => void;
@@ -79,7 +77,6 @@ export function CanvasToolbar({
   gridSnap,
   snapStepYards,
   showDefense,
-  includeDefenseInExport,
   activeFormationId,
   activeDefenseTemplateId,
   canUndo,
@@ -108,7 +105,6 @@ export function CanvasToolbar({
   onDeleteTemplate,
   onOpenSaveBlockingScheme,
   onToggleDefense,
-  onToggleIncludeDefenseExport,
   onApplyDefenseTemplate,
   onDeleteDefenseTemplate,
   onAddDefender,
@@ -770,20 +766,6 @@ export function CanvasToolbar({
                 <BookmarkPlus className="h-3 w-3" />
                 <span className="hidden xl:inline">Save</span>
               </button>
-
-              <label
-                className="flex cursor-pointer items-center gap-1 border-l border-[#253D63] pl-1.5 text-[10px] text-slate-300"
-                title="Include defensive players when exporting PNG"
-              >
-                <input
-                  id="chk-export-defense"
-                  type="checkbox"
-                  checked={includeDefenseInExport}
-                  onChange={onToggleIncludeDefenseExport}
-                  className="accent-[#B91C1C]"
-                />
-                <span>Export</span>
-              </label>
 
               {defenseMenuOpen && (
                 <>

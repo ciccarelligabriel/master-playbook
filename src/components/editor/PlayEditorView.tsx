@@ -704,7 +704,6 @@ export function PlayEditorView({
         gridSnap={c.gridSnap}
         snapStepYards={c.snapStepYards}
         showDefense={c.showDefense}
-        includeDefenseInExport={c.includeDefenseInExport}
         activeFormationId={currentPlay.metadata.formationId}
         activeDefenseTemplateId={c.activeDefenseTemplateId}
         canUndo={history.canUndo}
@@ -768,23 +767,23 @@ export function PlayEditorView({
         }}
         onToggleDefense={() =>
           updateCanvas(
-            (prev) => ({ ...prev, showDefense: !prev.showDefense }),
+            (prev) => {
+              const nextShow = !prev.showDefense;
+              return {
+                ...prev,
+                showDefense: nextShow,
+                includeDefenseInExport: nextShow,
+              };
+            },
             true,
-          )
-        }
-        onToggleIncludeDefenseExport={() =>
-          updateCanvas(
-            (prev) => ({
-              ...prev,
-              includeDefenseInExport: !prev.includeDefenseInExport,
-            }),
-            false,
           )
         }
         onApplyDefenseTemplate={(defTpl) =>
           updateCanvas(
             (prev) => ({
               ...prev,
+              showDefense: true,
+              includeDefenseInExport: true,
               activeDefenseTemplateId: defTpl.id,
               defense: instantiateDefenseTemplate(defTpl, prev.ballPlacement),
             }),

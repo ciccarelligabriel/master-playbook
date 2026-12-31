@@ -125,6 +125,8 @@ export function usePlaybookStore() {
   const thumbnailsRef = useRef<Record<string, string>>({});
   const brandLogosRef = useRef<Record<string, string>>({});
   const configRef = useRef<PlaybookConfig | null>(null);
+  const connectGenerationRef = useRef(0);
+  const defenseRefreshPromiseRef = useRef<Promise<void>>(Promise.resolve());
 
   useEffect(() => {
     thumbnailsRef.current = thumbnails;
@@ -292,6 +294,9 @@ export function usePlaybookStore() {
           }
         }
 
+        connectGenerationRef.current += 1;
+        const connectGen = connectGenerationRef.current;
+
         revokeAllThumbnails();
         revokeAllBrandLogos();
         configRef.current = loadedConfig;
@@ -306,6 +311,42 @@ export function usePlaybookStore() {
         setInstalls(loadedInstalls);
         setPlaybooks(loadedPlaybooks);
         syncMasterIdSets(nextAdapter);
+
+        const staleDefensePlays = loadedPlays.filter(
+          (p) =>
+            p.canvas.showDefense &&
+            p.canvas.defense.length > 0 &&
+            !p.canvas.includeDefenseInExport,
+        );
+        if (staleDefensePlays.length > 0) {
+          defenseRefreshPromiseRef.current = (async () => {
+            try {
+              const { renderPlayToPngBlob } = await import('../utils/exportCanvasPng');
+              for (const stalePlay of staleDefensePlays) {
+                if (connectGenerationRef.current !== connectGen) return;
+                try {
+                  const blob = await renderPlayToPngBlob(stalePlay);
+                  if (connectGenerationRef.current !== connectGen) return;
+                  const nextUrl = URL.createObjectURL(blob);
+                  setThumbnails((prev) => {
+                    if (prev[stalePlay.id]) {
+                      URL.revokeObjectURL(prev[stalePlay.id]);
+                    }
+                    const next = { ...prev, [stalePlay.id]: nextUrl };
+                    thumbnailsRef.current = next;
+                    return next;
+                  });
+                } catch {
+                  continue;
+                }
+              }
+            } catch {
+              // Keep existing thumbnails if background refresh fails
+            }
+          })();
+        } else {
+          defenseRefreshPromiseRef.current = Promise.resolve();
+        }
 
         if (options?.mode) {
           setAccessMode(options.mode);
@@ -687,6 +728,8 @@ export function usePlaybookStore() {
   }, [adapter, hydrateFromAdapter, pushToast]);
 
   const disconnectFolder = useCallback(async () => {
+    connectGenerationRef.current += 1;
+    defenseRefreshPromiseRef.current = Promise.resolve();
     revokeAllThumbnails();
     revokeAllBrandLogos();
     setAdapter(null);
@@ -722,8 +765,10 @@ export function usePlaybookStore() {
       if (!adapter) {
         throw new Error('No workspace connected.');
       }
+      const cloned = structuredClone(play);
+      cloned.canvas.includeDefenseInExport = cloned.canvas.showDefense;
       const nextPlay: PlayDocument = {
-        ...structuredClone(play),
+        ...cloned,
         updatedAt: new Date().toISOString(),
       };
       const { renderPlayToPngBlob } = await import('../utils/exportCanvasPng');
@@ -792,6 +837,7 @@ export function usePlaybookStore() {
         ? (folder: string, slides: Array<{ fileName: string; blob: Blob }>) =>
             adapter.exportSlidePngs!(folder, slides)
         : undefined;
+      await defenseRefreshPromiseRef.current.catch(() => undefined);
       return exportInstallSlidesAsPngs({
         manifest: opts.manifest,
         brand: opts.brand,
