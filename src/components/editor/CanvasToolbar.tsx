@@ -10,6 +10,7 @@ import {
   Save,
   Search,
   ShieldAlert,
+  Star,
   Trash2,
   Undo2,
   X,
@@ -67,6 +68,8 @@ interface CanvasToolbarProps {
   onOpenSaveDefense: () => void;
   onMirrorPlay: () => void;
   onSavePlay: () => void;
+  isFavorite?: boolean;
+  onToggleFavorite?: () => void;
   onOpenMobileMetadata?: () => void;
   mobileMetadataOpen?: boolean;
 }
@@ -111,6 +114,8 @@ export function CanvasToolbar({
   onOpenSaveDefense,
   onMirrorPlay,
   onSavePlay,
+  isFavorite = false,
+  onToggleFavorite,
   onOpenMobileMetadata,
   mobileMetadataOpen,
 }: CanvasToolbarProps) {
@@ -891,6 +896,26 @@ export function CanvasToolbar({
           >
             <PanelRightOpen className="h-3.5 w-3.5" />
             <span className="hidden sm:inline">Details</span>
+          </button>
+        )}
+
+        {onToggleFavorite && (
+          <button
+            id="btn-editor-favorite"
+            type="button"
+            aria-label={isFavorite ? 'Remove play from favorites' : 'Add play to favorites'}
+            aria-pressed={isFavorite}
+            title={isFavorite ? 'Remove from favorites' : 'Add to favorites'}
+            onClick={onToggleFavorite}
+            className={`flex items-center justify-center rounded-lg border px-2 py-1.5 transition ${
+              isFavorite
+                ? 'border-amber-400/70 bg-amber-500/20 text-amber-300 hover:bg-amber-500/30'
+                : 'border-[#253D63] bg-[#0B172A] text-slate-300 hover:border-amber-400/60 hover:text-amber-300'
+            }`}
+          >
+            <Star
+              className={`h-3.5 w-3.5 ${isFavorite ? 'fill-amber-400 text-amber-400' : ''}`}
+            />
           </button>
         )}
 

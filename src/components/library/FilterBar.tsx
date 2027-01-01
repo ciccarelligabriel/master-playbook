@@ -6,6 +6,7 @@ import {
   RotateCcw,
   Search,
   SlidersHorizontal,
+  Star,
   X,
 } from 'lucide-react';
 import { useState } from 'react';
@@ -38,6 +39,7 @@ interface FilterBarProps {
   };
   totalCount: number;
   filteredCount: number;
+  favoriteCount?: number;
   categoryCounts?: Partial<Record<PlayCategory, number>>;
   onChange: (next: FilterState) => void;
   onClearAll: () => void;
@@ -120,6 +122,7 @@ export function FilterBar({
   usedCategoryValues,
   totalCount,
   filteredCount,
+  favoriteCount = 0,
   categoryCounts,
   onChange,
   onClearAll,
@@ -252,6 +255,39 @@ export function FilterBar({
               <strong className="font-mono text-white">{filteredCount}</strong> of{' '}
               <strong className="font-mono text-white">{totalCount}</strong> plays
             </span>
+
+            <button
+              id="btn-filter-favorites"
+              type="button"
+              aria-pressed={filters.favoritesOnly}
+              onClick={() =>
+                onChange({ ...filters, favoritesOnly: !filters.favoritesOnly })
+              }
+              className={`flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
+                filters.favoritesOnly
+                  ? 'border-amber-400 bg-amber-500/20 text-amber-200 shadow-sm'
+                  : 'border-[#253D63] bg-[#0B172A] text-slate-200 hover:border-amber-400/60 hover:text-amber-200'
+              }`}
+            >
+              <Star
+                className={`h-3.5 w-3.5 ${
+                  filters.favoritesOnly ? 'fill-amber-400 text-amber-400' : 'text-amber-400/80'
+                }`}
+              />
+              <span>Favorites</span>
+              {favoriteCount > 0 && (
+                <span
+                  data-testid="favorite-filter-count"
+                  className={`rounded-full px-1.5 py-0.5 font-mono text-[10px] font-bold ${
+                    filters.favoritesOnly
+                      ? 'bg-amber-400 text-[#0B172A]'
+                      : 'bg-slate-800 text-amber-300'
+                  }`}
+                >
+                  {favoriteCount}
+                </span>
+              )}
+            </button>
 
             <button
               id="btn-manage-filters"

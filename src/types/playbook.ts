@@ -824,6 +824,7 @@ export interface PlaybookConfig {
   activeBrandId: string;
   brands: BrandProfile[];
   googleOAuthClientId?: string;
+  favoritePlayIds?: string[];
   filterOptions?: FilterOptionsConfig;
   seededDefaults?: {
     defenses?: boolean;
@@ -840,6 +841,7 @@ export interface PlaybookConfig {
 
 export interface FilterState {
   search: string;
+  favoritesOnly: boolean;
   playCategory: PlayCategory[];
   runScheme: RunScheme[];
   runOption: ActiveRunOptionFilter[];

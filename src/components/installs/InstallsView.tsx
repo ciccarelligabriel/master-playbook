@@ -76,6 +76,7 @@ interface InstallsViewProps {
   onSelectInstallId: (installId: string | null) => void;
   plays: PlayDocument[];
   thumbnails: Record<string, string>;
+  favoritePlayIds?: ReadonlySet<string>;
   config: PlaybookConfig | null;
   brandLogos: Record<string, string>;
   filterOptions: FilterOptionsConfig;
@@ -119,6 +120,7 @@ export function InstallsView({
   onSelectInstallId,
   plays,
   thumbnails,
+  favoritePlayIds,
   config,
   brandLogos,
   filterOptions,
@@ -1386,6 +1388,7 @@ export function InstallsView({
               slide={selectedSlide}
               plays={plays}
               thumbnails={thumbnails}
+              favoritePlayIds={favoritePlayIds}
               onUpdateSlide={handleUpdateSlide}
               onOpenPlayInEditor={onOpenPlayInEditor}
             />

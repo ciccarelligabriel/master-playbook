@@ -4,6 +4,7 @@ import {
   FlipHorizontal2,
   FolderPlus,
   PenTool,
+  Star,
   Trash2,
 } from 'lucide-react';
 import type { PlayDocument } from '../../types/playbook';
@@ -20,6 +21,8 @@ interface PlayCardProps {
   selected: boolean;
   isCoachView?: boolean;
   isMasterPlay?: boolean;
+  isFavorite?: boolean;
+  onToggleFavorite?: (playId: string) => void;
   onToggleSelect: (playId: string) => void;
   onOpenEditor: (playId: string) => void;
   onDuplicate: (playId: string) => void;
@@ -43,6 +46,8 @@ export function PlayCard({
   selected,
   isCoachView,
   isMasterPlay,
+  isFavorite = false,
+  onToggleFavorite,
   onToggleSelect,
   onOpenEditor,
   onDuplicate,
@@ -142,6 +147,30 @@ export function PlayCard({
             >
               {m.name}
             </button>
+            {onToggleFavorite && (
+              <button
+                id={`btn-favorite-play-${play.id}`}
+                type="button"
+                aria-label={
+                  isFavorite ? `Remove ${m.name} from favorites` : `Favorite ${m.name}`
+                }
+                aria-pressed={isFavorite}
+                title={isFavorite ? 'Remove from favorites' : 'Add to favorites'}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onToggleFavorite(play.id);
+                }}
+                className={`shrink-0 rounded-md border p-1 transition ${
+                  isFavorite
+                    ? 'border-amber-400/60 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25'
+                    : 'border-transparent text-slate-400 hover:border-[#253D63] hover:bg-[#162C4E] hover:text-amber-300'
+                }`}
+              >
+                <Star
+                  className={`h-3.5 w-3.5 ${isFavorite ? 'fill-amber-400 text-amber-400' : ''}`}
+                />
+              </button>
+            )}
           </div>
           <p className="mt-0.5 truncate text-xs text-slate-400">
             {[m.formationName || 'Custom Alignment', m.family].filter(Boolean).join(' · ')}

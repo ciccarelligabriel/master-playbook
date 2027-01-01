@@ -65,6 +65,8 @@ interface PlayEditorViewProps {
   masterTemplateIds?: Set<string>;
   onSavePlay: (play: PlayDocument) => Promise<PlayDocument>;
   onSaveLocalCopy?: (play: PlayDocument) => Promise<PlayDocument>;
+  isFavorite?: boolean;
+  onToggleFavorite?: (playId: string) => void | Promise<void>;
   onSaveFormation: (formation: FormationTemplate) => Promise<void>;
   onDeleteFormation: (formationId: string) => Promise<void>;
   onSaveDefense: (defense: DefenseTemplate) => Promise<void>;
@@ -92,6 +94,8 @@ export function PlayEditorView({
   masterTemplateIds,
   onSavePlay,
   onSaveLocalCopy,
+  isFavorite,
+  onToggleFavorite,
   onSaveFormation,
   onDeleteFormation,
   onSaveDefense,
@@ -818,6 +822,12 @@ export function PlayEditorView({
           history.set((prev) => mirrorPlayDocument(prev, { asCopy: false }), true);
         }}
         onSavePlay={() => void handleSavePlay()}
+        isFavorite={isFavorite}
+        onToggleFavorite={
+          !formationBuilderMode && onToggleFavorite
+            ? () => void onToggleFavorite(currentPlay.id)
+            : undefined
+        }
         onOpenMobileMetadata={() => setMobileMetaOpen(true)}
         mobileMetadataOpen={mobileMetaOpen}
       />

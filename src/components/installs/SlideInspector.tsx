@@ -30,6 +30,7 @@ interface SlideInspectorProps {
   slide: InstallSlide | null;
   plays: PlayDocument[];
   thumbnails?: Record<string, string>;
+  favoritePlayIds?: ReadonlySet<string>;
   onUpdateSlide: (updated: InstallSlide) => void;
   onOpenPlayInEditor: (playId: string) => void;
 }
@@ -368,6 +369,7 @@ export function SlideInspector({
   slide,
   plays,
   thumbnails,
+  favoritePlayIds,
   onUpdateSlide,
   onOpenPlayInEditor,
 }: SlideInspectorProps) {
@@ -1285,6 +1287,7 @@ export function SlideInspector({
             label="Assigned Diagram"
             plays={plays}
             thumbnails={thumbnails}
+  favoritePlayIds={favoritePlayIds}
             selectedPlayId={slide.playId}
             onSelectPlay={(playId) => onUpdateSlide({ ...slide, playId })}
           />
@@ -1455,6 +1458,7 @@ export function SlideInspector({
             label="Hero Diagram"
             plays={plays}
             thumbnails={thumbnails}
+  favoritePlayIds={favoritePlayIds}
             selectedPlayId={slide.playId}
             onSelectPlay={(playId) => onUpdateSlide({ ...slide, playId })}
           />
@@ -1652,6 +1656,7 @@ export function SlideInspector({
               label="Top Diagram"
               plays={plays}
               thumbnails={thumbnails}
+  favoritePlayIds={favoritePlayIds}
               selectedPlayId={slide.topPlayId}
               onSelectPlay={(topPlayId) => onUpdateSlide({ ...slide, topPlayId })}
             />
@@ -1677,6 +1682,7 @@ export function SlideInspector({
               label="Bottom Diagram"
               plays={plays}
               thumbnails={thumbnails}
+  favoritePlayIds={favoritePlayIds}
               selectedPlayId={slide.bottomPlayId}
               onSelectPlay={(bottomPlayId) => onUpdateSlide({ ...slide, bottomPlayId })}
             />
@@ -1810,6 +1816,7 @@ export function SlideInspector({
                   label={`Diagram ${idx + 1}`}
                   plays={plays}
                   thumbnails={thumbnails}
+  favoritePlayIds={favoritePlayIds}
                   selectedPlayId={slot.playId}
                   onSelectPlay={(playId) => updateSlot({ playId })}
                 />
@@ -1881,6 +1888,7 @@ export function SlideInspector({
             label="Assigned Master Play"
             plays={plays}
             thumbnails={thumbnails}
+  favoritePlayIds={favoritePlayIds}
             selectedPlayId={slide.playId}
             onSelectPlay={(playId) => onUpdateSlide({ ...slide, playId })}
           />
@@ -2068,6 +2076,7 @@ export function SlideInspector({
               label="Left Diagram"
               plays={plays}
               thumbnails={thumbnails}
+  favoritePlayIds={favoritePlayIds}
               selectedPlayId={slide.leftPlayId}
               onSelectPlay={(leftPlayId) => onUpdateSlide({ ...slide, leftPlayId })}
             />
@@ -2103,6 +2112,7 @@ export function SlideInspector({
               label="Right Diagram"
               plays={plays}
               thumbnails={thumbnails}
+  favoritePlayIds={favoritePlayIds}
               selectedPlayId={slide.rightPlayId}
               onSelectPlay={(rightPlayId) => onUpdateSlide({ ...slide, rightPlayId })}
             />
@@ -2282,6 +2292,7 @@ export function SlideInspector({
               variant="inline"
               plays={plays}
               thumbnails={thumbnails}
+  favoritePlayIds={favoritePlayIds}
               selectedPlayIds={slide.playIds}
               maxSelection={getGridSlotCapacity(slide.gridLayout)}
               onChangeSelectedPlayIds={(nextIds) => onUpdateSlide({ ...slide, playIds: nextIds })}

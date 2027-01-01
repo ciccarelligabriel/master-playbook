@@ -4,6 +4,7 @@ import { getPlayCategory } from './defaults';
 export function createEmptyFilterState(): FilterState {
   return {
     search: '',
+    favoritesOnly: false,
     playCategory: [],
     runScheme: [],
     runOption: [],
@@ -22,6 +23,7 @@ export function createEmptyFilterState(): FilterState {
 export function countActiveFilters(filters: FilterState): number {
   let count = 0;
   if (filters.search.trim().length > 0) count += 1;
+  if (filters.favoritesOnly) count += 1;
   count += filters.playCategory.length;
   count += filters.runScheme.length;
   count += filters.runOption.length;
@@ -143,10 +145,22 @@ export function collectUsedCategoryValues(plays: PlayDocument[]) {
   };
 }
 
-export function filterPlays(plays: PlayDocument[], filters: FilterState): PlayDocument[] {
+export function filterPlays(
+  plays: PlayDocument[],
+  filters: FilterState,
+  favoritePlayIds?: ReadonlySet<string> | readonly string[],
+): PlayDocument[] {
   const query = filters.search.trim().toLowerCase();
+  const favSet = favoritePlayIds
+    ? favoritePlayIds instanceof Set
+      ? favoritePlayIds
+      : new Set(favoritePlayIds)
+    : null;
 
   return plays.filter((play) => {
+    if (filters.favoritesOnly && (!favSet || !favSet.has(play.id))) {
+      return false;
+    }
     const m = play.metadata;
     const category = getPlayCategory(m);
 

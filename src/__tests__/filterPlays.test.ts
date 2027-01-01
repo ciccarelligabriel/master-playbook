@@ -344,4 +344,30 @@ describe('filterPlays', () => {
     expect(countActiveFilters(empty)).toBe(0);
     expect(filterPlays(catalog, empty)).toHaveLength(7);
   });
+
+  it('filters favoritesOnly using Set or array and combines with other filters', () => {
+    const favFilters = {
+      ...createEmptyFilterState(),
+      favoritesOnly: true,
+    };
+    expect(countActiveFilters(favFilters)).toBe(1);
+    expect(filterPlays(catalog, favFilters)).toEqual([]);
+    expect(filterPlays(catalog, favFilters, new Set(['p1', 'p3'])).map((p) => p.id)).toEqual([
+      'p1',
+      'p3',
+    ]);
+    expect(filterPlays(catalog, favFilters, ['p2', 'p4']).map((p) => p.id)).toEqual([
+      'p2',
+      'p4',
+    ]);
+
+    const combined = {
+      ...favFilters,
+      playCategory: ['Pass' as const],
+    };
+    expect(countActiveFilters(combined)).toBe(2);
+    expect(
+      filterPlays(catalog, combined, new Set(['p1', 'p2', 'p3'])).map((p) => p.id),
+    ).toEqual(['p1', 'p3']);
+  });
 });

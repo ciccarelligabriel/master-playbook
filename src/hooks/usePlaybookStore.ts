@@ -599,15 +599,36 @@ export function usePlaybookStore() {
 
       // Migrate any in-memory local installs/playbooks/plays created during this session
       if (prevLocal.mode === 'memory') {
-        const [memPlays, memInstalls, memPlaybooks, memFormations, memDefenses, memTemplates] =
-          await Promise.all([
-            prevLocal.listPlays(),
-            prevLocal.listInstalls(),
-            prevLocal.listPlaybooks(),
-            prevLocal.listFormations(),
-            prevLocal.listDefenses(),
-            prevLocal.listTemplates(),
-          ]);
+        const [
+          prevConfig,
+          nextConfig,
+          memPlays,
+          memInstalls,
+          memPlaybooks,
+          memFormations,
+          memDefenses,
+          memTemplates,
+        ] = await Promise.all([
+          prevLocal.initStructure(),
+          nextLocal.initStructure(),
+          prevLocal.listPlays(),
+          prevLocal.listInstalls(),
+          prevLocal.listPlaybooks(),
+          prevLocal.listFormations(),
+          prevLocal.listDefenses(),
+          prevLocal.listTemplates(),
+        ]);
+        const memFavs = prevConfig.favoritePlayIds ?? [];
+        if (memFavs.length > 0) {
+          const mergedFavs = Array.from(
+            new Set([...(nextConfig.favoritePlayIds ?? []), ...memFavs]),
+          );
+          await nextLocal.saveConfig({
+            ...nextConfig,
+            favoritePlayIds: mergedFavs,
+            updatedAt: new Date().toISOString(),
+          });
+        }
         for (const p of memPlays) {
           const blob = (await prevLocal.getPlayPngBlob(p.id)) ?? new Blob([], { type: 'image/png' });
           await nextLocal.savePlay(p, blob);
@@ -897,6 +918,21 @@ export function usePlaybookStore() {
         delete next[playId];
         return next;
       });
+      const currentConfig = configRef.current;
+      if (currentConfig?.favoritePlayIds?.includes(playId)) {
+        try {
+          const nextConfig: PlaybookConfig = {
+            ...structuredClone(currentConfig),
+            favoritePlayIds: currentConfig.favoritePlayIds.filter((id) => id !== playId),
+            updatedAt: new Date().toISOString(),
+          };
+          await adapter.saveConfig(nextConfig);
+          configRef.current = nextConfig;
+          setConfig(nextConfig);
+        } catch {
+          // Non-fatal: play itself is already deleted
+        }
+      }
       pushToast('info', `Deleted "${target?.metadata.name ?? 'play'}"`);
     },
     [adapter, plays, pushToast],
@@ -1033,6 +1069,27 @@ export function usePlaybookStore() {
       return updated;
     },
     [adapter],
+  );
+
+  const favoritePlayIds = useMemo(
+    () => new Set(config?.favoritePlayIds ?? []),
+    [config?.favoritePlayIds],
+  );
+
+  const toggleFavoritePlay = useCallback(
+    async (playId: string) => {
+      const currentConfig = configRef.current;
+      if (!currentConfig) return;
+      const existing = currentConfig.favoritePlayIds ?? [];
+      const nextFavoriteIds = existing.includes(playId)
+        ? existing.filter((id) => id !== playId)
+        : [...existing, playId];
+      await persistConfig({
+        ...currentConfig,
+        favoritePlayIds: nextFavoriteIds,
+      });
+    },
+    [persistConfig],
   );
 
   const saveBrandProfile = useCallback(
@@ -1494,6 +1551,7 @@ export function usePlaybookStore() {
     config,
     activeBrand,
     plays,
+    favoritePlayIds,
     thumbnails,
     brandLogos,
     formations,
@@ -1519,6 +1577,7 @@ export function usePlaybookStore() {
     duplicatePlay,
     flipCopyPlay,
     deletePlay,
+    toggleFavoritePlay,
     saveFormation,
     duplicateFormation,
     deleteFormation,

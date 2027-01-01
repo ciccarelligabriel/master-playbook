@@ -55,6 +55,8 @@ interface MasterLibraryViewProps {
   onDuplicatePlay: (playId: string) => Promise<void>;
   onFlipCopyPlay: (playId: string) => Promise<void>;
   onDeletePlay: (playId: string) => Promise<void>;
+  favoritePlayIds?: ReadonlySet<string>;
+  onToggleFavoritePlay?: (playId: string) => void | Promise<void>;
   onNewFormation?: () => void;
   onNewPlayFromFormation?: (formation: FormationTemplate) => void;
   onEditFormation?: (formation: FormationTemplate) => void;
@@ -89,6 +91,8 @@ export function MasterLibraryView({
   onDuplicatePlay,
   onFlipCopyPlay,
   onDeletePlay,
+  favoritePlayIds,
+  onToggleFavoritePlay,
   onNewFormation,
   onNewPlayFromFormation,
   onEditFormation,
@@ -107,7 +111,14 @@ export function MasterLibraryView({
   const [filterManagerOpen, setFilterManagerOpen] = useState(false);
   const [localBannerDismissed, setLocalBannerDismissed] = useState(false);
 
-  const filteredPlays = useMemo(() => filterPlays(plays, filters), [plays, filters]);
+  const filteredPlays = useMemo(
+    () => filterPlays(plays, filters, favoritePlayIds),
+    [plays, filters, favoritePlayIds],
+  );
+  const favoriteCount = useMemo(
+    () => plays.reduce((acc, p) => acc + (favoritePlayIds?.has(p.id) ? 1 : 0), 0),
+    [plays, favoritePlayIds],
+  );
   const editableInstalls = useMemo(
     () =>
       isCoachView && masterInstallIds
@@ -237,6 +248,7 @@ export function MasterLibraryView({
         usedCategoryValues={usedCategoryValues}
         totalCount={plays.length}
         filteredCount={filteredPlays.length}
+        favoriteCount={favoriteCount}
         categoryCounts={categoryCounts}
         onChange={setFilters}
         onClearAll={() => setFilters(createEmptyFilterState())}
@@ -393,9 +405,15 @@ export function MasterLibraryView({
           ) : filteredPlays.length === 0 ? (
             /* Empty State: Filter returned 0 plays */
             <div className="mx-auto mt-12 max-w-md rounded-2xl border border-[#253D63] bg-[#0F223D]/70 p-8 text-center">
-              <h2 className="text-lg font-bold text-white">No Plays Match Filters</h2>
+              <h2 className="text-lg font-bold text-white">
+                {filters.favoritesOnly && favoriteCount === 0
+                  ? 'No Favorite Plays Yet'
+                  : 'No Plays Match Filters'}
+              </h2>
               <p className="mt-1.5 text-sm text-slate-400">
-                Try clearing one or more filter categories or search keywords.
+                {filters.favoritesOnly && favoriteCount === 0
+                  ? 'No favorite plays yet. Click the star icon on any play card to add it to your favorites.'
+                  : 'Try clearing one or more filter categories or search keywords.'}
               </p>
               <button
                 type="button"
@@ -417,6 +435,10 @@ export function MasterLibraryView({
                     selected={selectedSet.has(play.id)}
                     isCoachView={isCoachView}
                     isMasterPlay={masterPlayIds?.has(play.id)}
+                    isFavorite={favoritePlayIds?.has(play.id) ?? false}
+                    onToggleFavorite={
+                      onToggleFavoritePlay ? (id) => void onToggleFavoritePlay(id) : undefined
+                    }
                     onToggleSelect={toggleSelect}
                   onOpenEditor={onOpenEditor}
                   onDuplicate={(id) => void onDuplicatePlay(id)}

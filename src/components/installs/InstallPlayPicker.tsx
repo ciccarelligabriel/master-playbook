@@ -1,4 +1,4 @@
-import { Check, RotateCcw, Search, X } from 'lucide-react';
+import { Check, RotateCcw, Search, Star, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import {
   PLAY_CATEGORIES,
@@ -16,15 +16,20 @@ export interface InstallPlayPickerFilters {
   formation: string;
   tag: string;
   personnel: string;
+  favoritesOnly?: boolean;
 }
 
 function filterInstallPickerPlays(
   plays: PlayDocument[],
   query: string,
   filters: InstallPlayPickerFilters,
+  favoritePlayIds?: ReadonlySet<string>,
 ): PlayDocument[] {
   const q = query.trim().toLowerCase();
   return plays.filter((play) => {
+    if (filters.favoritesOnly && (!favoritePlayIds || !favoritePlayIds.has(play.id))) {
+      return false;
+    }
     const m = play.metadata;
     const category = getPlayCategory(m);
 
@@ -124,6 +129,7 @@ interface FilterControlsProps {
   filters: InstallPlayPickerFilters;
   onChangeFilters: (next: InstallPlayPickerFilters) => void;
   options: { formations: string[]; tags: string[]; personnel: string[] };
+  hasFavoritesSupport?: boolean;
   compact?: boolean;
 }
 
@@ -135,6 +141,7 @@ function PickerFilterControls({
   filters,
   onChangeFilters,
   options,
+  hasFavoritesSupport,
   compact,
 }: FilterControlsProps) {
   const hasActiveFilter =
@@ -142,7 +149,8 @@ function PickerFilterControls({
     filters.category !== 'All' ||
     Boolean(filters.formation) ||
     Boolean(filters.tag) ||
-    Boolean(filters.personnel);
+    Boolean(filters.personnel) ||
+    Boolean(filters.favoritesOnly);
 
   return (
     <div className="space-y-2">
@@ -169,6 +177,25 @@ function PickerFilterControls({
 
       {/* Category Pills */}
       <div className="flex flex-wrap gap-1">
+        {hasFavoritesSupport && (
+          <button
+            type="button"
+            aria-pressed={Boolean(filters.favoritesOnly)}
+            onClick={() =>
+              onChangeFilters({ ...filters, favoritesOnly: !filters.favoritesOnly })
+            }
+            className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[10px] font-semibold transition ${
+              filters.favoritesOnly
+                ? 'border-amber-400 bg-amber-500/20 text-amber-200'
+                : 'border-[#253D63] bg-[#0B172A] text-amber-300/90 hover:border-amber-400/60 hover:text-amber-200'
+            }`}
+          >
+            <Star
+              className={`h-2.5 w-2.5 ${filters.favoritesOnly ? 'fill-amber-400 text-amber-400' : ''}`}
+            />
+            <span>Favorites</span>
+          </button>
+        )}
         {(['All', ...PLAY_CATEGORIES] as Array<PlayCategory | 'All'>).map((cat) => {
           const active = filters.category === cat;
           return (
@@ -249,6 +276,7 @@ function PickerFilterControls({
                 formation: '',
                 tag: '',
                 personnel: '',
+                favoritesOnly: false,
               });
             }}
             className="inline-flex items-center gap-1 font-semibold text-sky-300 hover:text-sky-200"
@@ -266,6 +294,7 @@ interface SinglePlayPickerProps {
   mode: 'single';
   plays: PlayDocument[];
   thumbnails?: Record<string, string>;
+  favoritePlayIds?: ReadonlySet<string>;
   selectedPlayId: string;
   onSelectPlay: (playId: string) => void;
   label?: string;
@@ -277,6 +306,7 @@ interface MultiPlayPickerProps {
   mode: 'multi';
   plays: PlayDocument[];
   thumbnails?: Record<string, string>;
+  favoritePlayIds?: ReadonlySet<string>;
   selectedPlayIds: string[];
   onChangeSelectedPlayIds: (nextIds: string[]) => void;
   maxSelection?: number;
@@ -314,8 +344,8 @@ export function InstallPlayPicker(props: InstallPlayPickerProps) {
   );
 
   const filteredPlays = useMemo(
-    () => filterInstallPickerPlays(props.plays, query, filters),
-    [props.plays, query, filters],
+    () => filterInstallPickerPlays(props.plays, query, filters, props.favoritePlayIds),
+    [props.plays, query, filters, props.favoritePlayIds],
   );
 
   if (props.mode === 'single') {
@@ -407,6 +437,7 @@ export function InstallPlayPicker(props: InstallPlayPickerProps) {
                   filters={filters}
                   onChangeFilters={setFilters}
                   options={options}
+                  hasFavoritesSupport={Boolean(props.favoritePlayIds)}
                 />
               </div>
 
@@ -624,6 +655,7 @@ export function InstallPlayPicker(props: InstallPlayPickerProps) {
               filters={filters}
               onChangeFilters={setFilters}
               options={options}
+              hasFavoritesSupport={Boolean(props.favoritePlayIds)}
             />
           </div>
 
@@ -669,6 +701,7 @@ export function InstallPlayPicker(props: InstallPlayPickerProps) {
         filters={filters}
         onChangeFilters={setFilters}
         options={options}
+        hasFavoritesSupport={Boolean(props.favoritePlayIds)}
         compact
       />
       <div className="max-h-64 overflow-y-auto pr-1">{listBody}</div>

@@ -244,6 +244,8 @@ export function App() {
             await store.flipCopyPlay(id);
           }}
           onDeletePlay={store.deletePlay}
+          favoritePlayIds={store.favoritePlayIds}
+          onToggleFavoritePlay={store.toggleFavoritePlay}
           onNewFormation={handleNewFormation}
           onNewPlayFromFormation={handleNewPlayFromFormation}
           onEditFormation={handleEditFormation}
@@ -289,6 +291,8 @@ export function App() {
               setEditingPlay(saved);
               return saved;
             }}
+            isFavorite={store.favoritePlayIds.has(editingPlay.id)}
+            onToggleFavorite={store.toggleFavoritePlay}
             onSaveFormation={store.saveFormation}
             onDeleteFormation={store.deleteFormation}
             onSaveDefense={store.saveDefense}
@@ -335,6 +339,7 @@ export function App() {
             onSelectInstallId={setSelectedInstallId}
             plays={store.plays}
             thumbnails={store.thumbnails}
+            favoritePlayIds={store.favoritePlayIds}
             config={store.config}
             brandLogos={store.brandLogos}
             filterOptions={filterOptions}
